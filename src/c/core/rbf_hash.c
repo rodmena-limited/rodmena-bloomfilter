@@ -6,8 +6,8 @@
 #define XXH_INLINE_ALL
 #include "xxhash.h"
 
-static const uint64_t rbf_tag1[3] = {RBF_TAG1_BYTES, RBF_TAG1_INT, RBF_TAG1_BIGINT};
-static const uint64_t rbf_tag2[3] = {RBF_TAG2_BYTES, RBF_TAG2_INT, RBF_TAG2_BIGINT};
+static const uint64_t rbf_tag1[] = {RBF_TAG1_BYTES, RBF_TAG1_INT, RBF_TAG1_BIGINT};
+static const uint64_t rbf_tag2[] = {RBF_TAG2_BYTES, RBF_TAG2_INT, RBF_TAG2_BIGINT};
 
 RBF_INTERNAL void rbf_xxh128(const void *data, size_t len, uint64_t seed, uint64_t *low, uint64_t *high) {
     XXH128_hash_t h = XXH3_128bits_withSeed(len ? data : "", len, seed);

@@ -12,6 +12,7 @@
 #endif
 
 #include "ext/ext_key.c"
+#include "ext/ext_filter.c"
 #include "ext/ext_testhooks.c"
 
 static PyObject *ext_build_info(PyObject *self, PyObject *noargs) {
@@ -28,10 +29,7 @@ static PyMethodDef ext_methods[] = {
     {NULL, NULL, 0, NULL},
 };
 
-static int ext_exec(PyObject *module) {
-    (void)module;
-    return 0;
-}
+static int ext_exec(PyObject *module) { return ext_filter_register(module); }
 
 static PyModuleDef_Slot ext_slots[] = {
     {Py_mod_exec, ext_exec},

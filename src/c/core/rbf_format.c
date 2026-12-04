@@ -1,0 +1,108 @@
+/* The 128-byte header (SPEC 4), little-endian:
+ *
+ *   0  magic "RDMNBLM\0"      16  seed u64            48  reserved, zero
+ *   8  format version u16     24  capacity u64       120  XXH3-64 of bytes 0..119
+ *  10  kind u8                32  units u64
+ *  11  scheme u8              40  payload bytes u64
+ *  12  file type u8
+ *  13  k or s u8
+ *  14  grid index u16
+ *
+ * Every later format version keeps the magic, the version field and the checksum where
+ * they are, so a reader can tell "a newer format" from "a damaged file". */
+#define RBF_SCHEME 1
+#define RBF_HEADER_SUM_AT 120
+
+static const uint8_t rbf_magic[8] = {'R', 'D', 'M', 'N', 'B', 'L', 'M', 0};
+
+/* Little-endian hosts only (rbf_core.h refuses the rest): an integer's bytes in memory
+ * are its bytes in the file. */
+static void rbf_put16(uint8_t *out, uint16_t v) { memcpy(out, &v, sizeof v); }
+static void rbf_put64(uint8_t *out, uint64_t v) { memcpy(out, &v, sizeof v); }
+
+static uint16_t rbf_get16(const uint8_t *in) {
+    uint16_t v;
+    memcpy(&v, in, sizeof v);
+    return v;
+}
+
+static uint64_t rbf_get64(const uint8_t *in) {
+    uint64_t v;
+    memcpy(&v, in, sizeof v);
+    return v;
+}
+
+RBF_INTERNAL void rbf_header_encode(const rbf_params *p, uint8_t file_type, uint8_t out[RBF_HEADER_BYTES]) {
+    memset(out, 0, RBF_HEADER_BYTES);
+    memcpy(out, rbf_magic, sizeof rbf_magic);
+    rbf_put16(out + 8, RBF_FORMAT_VERSION);
+    out[10] = p->kind;
+    out[11] = RBF_SCHEME;
+    out[12] = file_type;
+    out[13] = p->k_or_s;
+    rbf_put16(out + 14, p->grid);
+    rbf_put64(out + 16, p->seed);
+    rbf_put64(out + 24, p->capacity);
+    rbf_put64(out + 32, p->units);
+    rbf_put64(out + 40, p->payload_bytes);
+    rbf_put64(out + RBF_HEADER_SUM_AT, rbf_checksum64(out, RBF_HEADER_SUM_AT));
+}
+
+RBF_INTERNAL rbf_status rbf_header_decode(const uint8_t in[RBF_HEADER_BYTES], rbf_params *p, uint8_t *file_type) {
+    if (memcmp(in, rbf_magic, sizeof rbf_magic) != 0) return RBF_E_MAGIC;
+    if (rbf_get64(in + RBF_HEADER_SUM_AT) != rbf_checksum64(in, RBF_HEADER_SUM_AT)) return RBF_E_CHECKSUM;
+    if (rbf_get16(in + 8) != RBF_FORMAT_VERSION) return RBF_E_VERSION;
+
+    /* The checksum only says the bytes are the ones that were written. Everything below
+     * is recomputed from (kind, capacity, grid) and must agree, so a sealed header with
+     * invented sizes is rejected before anyone allocates from it. */
+    uint8_t kind = in[10], type = in[12], k = in[13];
+    unsigned grid = rbf_get16(in + 14);
+    uint64_t capacity = rbf_get64(in + 24);
+    if (kind != RBF_KIND_CLASSIC || in[11] != RBF_SCHEME) return RBF_E_FIELD;
+    if (type != RBF_FILE_SNAPSHOT && type != RBF_FILE_LIVE) return RBF_E_FIELD;
+    if (grid < RBF_GRID_MIN || grid > RBF_GRID_USER_MAX) return RBF_E_FIELD;
+    if (capacity < 1 || capacity > RBF_CAPACITY_MAX) return RBF_E_FIELD;
+    for (int i = 48; i < RBF_HEADER_SUM_AT; i++) {
+        if (in[i] != 0) return RBF_E_FIELD;
+    }
+    uint64_t units = rbf_classic_units(capacity, grid);
+    if (k != rbf_classic_k_table[grid - RBF_GRID_MIN]) return RBF_E_FIELD;
+    if (rbf_get64(in + 32) != units || rbf_get64(in + 40) != units / 8) return RBF_E_FIELD;
+
+    *p = (rbf_params){.kind = kind, .k_or_s = k, .grid = (uint16_t)grid, .seed = rbf_get64(in + 16),
+                      .capacity = capacity, .units = units, .payload_bytes = units / 8};
+    *file_type = type;
+    return RBF_OK;
+}
+
+RBF_INTERNAL unsigned rbf_header_version(const uint8_t in[RBF_HEADER_BYTES]) { return rbf_get16(in + 8); }
+
+RBF_INTERNAL uint64_t rbf_snapshot_bytes(const rbf_params *p) {
+    return RBF_HEADER_BYTES + p->payload_bytes + RBF_TRAILER_BYTES;
+}
+
+RBF_INTERNAL void rbf_snapshot_write(const rbf_params *p, const void *payload, uint8_t *out) {
+    uint8_t *body = out + RBF_HEADER_BYTES;
+    rbf_header_encode(p, RBF_FILE_SNAPSHOT, out);
+    memcpy(body, payload, (size_t)p->payload_bytes);
+    rbf_put64(body + p->payload_bytes, rbf_checksum64(body, (size_t)p->payload_bytes));
+}
+
+RBF_INTERNAL rbf_status rbf_snapshot_check(const uint8_t *data, size_t len, rbf_params *p) {
+    rbf_params decoded;
+    uint8_t file_type;
+    if (len < RBF_HEADER_BYTES) return RBF_E_SHORT;
+    rbf_status status = rbf_header_decode(data, &decoded, &file_type);
+    if (status != RBF_OK) return status;
+    if (file_type != RBF_FILE_SNAPSHOT) return RBF_E_FILETYPE;
+    /* The header's sizes were recomputed from its own capacity and rate, so this
+     * comparison cannot be steered by a forged length field. */
+    if (len != rbf_snapshot_bytes(&decoded)) return RBF_E_LENGTH;
+    const uint8_t *body = data + RBF_HEADER_BYTES;
+    if (rbf_get64(body + decoded.payload_bytes) != rbf_checksum64(body, (size_t)decoded.payload_bytes)) {
+        return RBF_E_PAYLOAD;
+    }
+    *p = decoded;
+    return RBF_OK;
+}

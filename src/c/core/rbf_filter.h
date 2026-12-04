@@ -1,0 +1,76 @@
+/* Filter parameters, sizing (SPEC 3.4), header format (SPEC 4), Classic probes (SPEC 3.2). */
+#ifndef RBF_FILTER_H
+#define RBF_FILTER_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define RBF_HEADER_BYTES 128
+#define RBF_FORMAT_VERSION 1
+#define RBF_KIND_CLASSIC 1
+#define RBF_KIND_BLOCKED 2
+#define RBF_KIND_COUNTING 3
+#define RBF_KIND_SCALABLE 4
+#define RBF_FILE_SNAPSHOT 1
+#define RBF_FILE_LIVE 2
+#define RBF_CAPACITY_MAX (UINT64_C(1) << 40)
+
+typedef enum {
+    RBF_OK = 0,
+    RBF_E_CAPACITY, /* capacity outside 1 .. 2^40 */
+    RBF_E_FPR,      /* fpr outside [2^-30, 0.5], or not a number */
+    RBF_E_MAGIC,    /* not one of our files */
+    RBF_E_VERSION,  /* a format version this build does not read */
+    RBF_E_CHECKSUM, /* header checksum mismatch */
+    RBF_E_FIELD,    /* checksum fine, but a field is out of range or inconsistent */
+    RBF_E_SHORT,    /* fewer bytes than a header */
+    RBF_E_FILETYPE, /* a live file where a snapshot is expected, or the reverse */
+    RBF_E_LENGTH,   /* the length differs from what the header declares */
+    RBF_E_PAYLOAD   /* payload checksum mismatch */
+} rbf_status;
+
+typedef struct {
+    uint8_t kind;   /* RBF_KIND_* */
+    uint8_t k_or_s; /* probes per key (Classic, Counting) or bits per sector (Blocked) */
+    uint16_t grid;  /* fpr grid index j: fpr = 2^(-j/32) */
+    uint64_t seed;
+    uint64_t capacity;
+    uint64_t units;         /* bits (Classic), counters (Counting), blocks (Blocked) */
+    uint64_t payload_bytes; /* always a multiple of 8 */
+} rbf_params;
+
+/* Grid index of the largest grid fpr <= `fpr`; -1 unless 2^-30 <= fpr <= 0.5. */
+RBF_INTERNAL int rbf_grid_index(double fpr);
+/* The fpr of a grid index in RBF_GRID_MIN .. RBF_GRID_MAX. */
+RBF_INTERNAL double rbf_grid_fpr(unsigned grid);
+/* Size in bits of a Classic filter: ceil(capacity * bpk_q16 / 65536) + k, rounded up to 64. */
+RBF_INTERNAL uint64_t rbf_classic_units(uint64_t capacity, unsigned grid);
+/* Fill in every field for a Classic filter. RBF_E_CAPACITY / RBF_E_FPR leave *p untouched. */
+RBF_INTERNAL rbf_status rbf_params_classic(rbf_params *p, uint64_t capacity, double fpr, uint64_t seed);
+
+RBF_INTERNAL void rbf_header_encode(const rbf_params *p, uint8_t file_type, uint8_t out[RBF_HEADER_BYTES]);
+/* Decode and fully validate a header. On RBF_OK every field of *p is consistent with the
+ * sizing table, so payload_bytes can be trusted before anything is allocated. */
+RBF_INTERNAL rbf_status rbf_header_decode(const uint8_t in[RBF_HEADER_BYTES], rbf_params *p, uint8_t *file_type);
+
+/* The format version a header claims (meaningful once magic and checksum are known good). */
+RBF_INTERNAL unsigned rbf_header_version(const uint8_t in[RBF_HEADER_BYTES]);
+
+/* A snapshot is header + payload + XXH3-64 of the payload (integrity, not authentication). */
+#define RBF_TRAILER_BYTES 8
+RBF_INTERNAL uint64_t rbf_snapshot_bytes(const rbf_params *p);
+/* Write a snapshot of `payload` into `out` (rbf_snapshot_bytes(p) bytes). The checksum is taken
+ * over the copy, so a writer racing with this cannot produce a snapshot that fails to load. */
+RBF_INTERNAL void rbf_snapshot_write(const rbf_params *p, const void *payload, uint8_t *out);
+/* Validate a complete snapshot image without allocating anything. On RBF_OK *p is filled and
+ * the payload is the p->payload_bytes bytes at data + RBF_HEADER_BYTES; otherwise *p is untouched. */
+RBF_INTERNAL rbf_status rbf_snapshot_check(const uint8_t *data, size_t len, rbf_params *p);
+
+/* Probe i of a key in a Classic filter of `units` bits. */
+RBF_INTERNAL uint64_t rbf_classic_position(rbf_pair h, unsigned i, uint64_t units);
+/* Set the key's k bits. Returns 1 if at least one was not set before (the key was definitely new). */
+RBF_INTERNAL int rbf_classic_add(uint64_t *words, uint64_t units, unsigned k, rbf_pair h);
+/* 1 if all of the key's k bits are set. */
+RBF_INTERNAL int rbf_classic_contains(const uint64_t *words, uint64_t units, unsigned k, rbf_pair h);
+
+#endif

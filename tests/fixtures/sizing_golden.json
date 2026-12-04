@@ -1,0 +1,938 @@
+[
+ {
+  "capacity": 1,
+  "fpr": "0x1.0000000000000p-1",
+  "grid": 32,
+  "grid_fpr": "0x1.0000000000000p-1",
+  "num_hashes": 1,
+  "num_bits": 64
+ },
+ {
+  "capacity": 2,
+  "fpr": "0x1.0000000000000p-1",
+  "grid": 32,
+  "grid_fpr": "0x1.0000000000000p-1",
+  "num_hashes": 1,
+  "num_bits": 64
+ },
+ {
+  "capacity": 7,
+  "fpr": "0x1.0000000000000p-1",
+  "grid": 32,
+  "grid_fpr": "0x1.0000000000000p-1",
+  "num_hashes": 1,
+  "num_bits": 64
+ },
+ {
+  "capacity": 64,
+  "fpr": "0x1.0000000000000p-1",
+  "grid": 32,
+  "grid_fpr": "0x1.0000000000000p-1",
+  "num_hashes": 1,
+  "num_bits": 128
+ },
+ {
+  "capacity": 1000,
+  "fpr": "0x1.0000000000000p-1",
+  "grid": 32,
+  "grid_fpr": "0x1.0000000000000p-1",
+  "num_hashes": 1,
+  "num_bits": 1472
+ },
+ {
+  "capacity": 12345,
+  "fpr": "0x1.0000000000000p-1",
+  "grid": 32,
+  "grid_fpr": "0x1.0000000000000p-1",
+  "num_hashes": 1,
+  "num_bits": 17856
+ },
+ {
+  "capacity": 100000,
+  "fpr": "0x1.0000000000000p-1",
+  "grid": 32,
+  "grid_fpr": "0x1.0000000000000p-1",
+  "num_hashes": 1,
+  "num_bits": 144320
+ },
+ {
+  "capacity": 1000000,
+  "fpr": "0x1.0000000000000p-1",
+  "grid": 32,
+  "grid_fpr": "0x1.0000000000000p-1",
+  "num_hashes": 1,
+  "num_bits": 1442752
+ },
+ {
+  "capacity": 10000000,
+  "fpr": "0x1.0000000000000p-1",
+  "grid": 32,
+  "grid_fpr": "0x1.0000000000000p-1",
+  "num_hashes": 1,
+  "num_bits": 14427072
+ },
+ {
+  "capacity": 1,
+  "fpr": "0x1.3333333333333p-2",
+  "grid": 56,
+  "grid_fpr": "0x1.306fe0a31b715p-2",
+  "num_hashes": 2,
+  "num_bits": 64
+ },
+ {
+  "capacity": 2,
+  "fpr": "0x1.3333333333333p-2",
+  "grid": 56,
+  "grid_fpr": "0x1.306fe0a31b715p-2",
+  "num_hashes": 2,
+  "num_bits": 64
+ },
+ {
+  "capacity": 7,
+  "fpr": "0x1.3333333333333p-2",
+  "grid": 56,
+  "grid_fpr": "0x1.306fe0a31b715p-2",
+  "num_hashes": 2,
+  "num_bits": 64
+ },
+ {
+  "capacity": 64,
+  "fpr": "0x1.3333333333333p-2",
+  "grid": 56,
+  "grid_fpr": "0x1.306fe0a31b715p-2",
+  "num_hashes": 2,
+  "num_bits": 192
+ },
+ {
+  "capacity": 1000,
+  "fpr": "0x1.3333333333333p-2",
+  "grid": 56,
+  "grid_fpr": "0x1.306fe0a31b715p-2",
+  "num_hashes": 2,
+  "num_bits": 2560
+ },
+ {
+  "capacity": 12345,
+  "fpr": "0x1.3333333333333p-2",
+  "grid": 56,
+  "grid_fpr": "0x1.306fe0a31b715p-2",
+  "num_hashes": 2,
+  "num_bits": 31360
+ },
+ {
+  "capacity": 100000,
+  "fpr": "0x1.3333333333333p-2",
+  "grid": 56,
+  "grid_fpr": "0x1.306fe0a31b715p-2",
+  "num_hashes": 2,
+  "num_bits": 253824
+ },
+ {
+  "capacity": 1000000,
+  "fpr": "0x1.3333333333333p-2",
+  "grid": 56,
+  "grid_fpr": "0x1.306fe0a31b715p-2",
+  "num_hashes": 2,
+  "num_bits": 2538048
+ },
+ {
+  "capacity": 10000000,
+  "fpr": "0x1.3333333333333p-2",
+  "grid": 56,
+  "grid_fpr": "0x1.306fe0a31b715p-2",
+  "num_hashes": 2,
+  "num_bits": 25380288
+ },
+ {
+  "capacity": 1,
+  "fpr": "0x1.999999999999ap-4",
+  "grid": 107,
+  "grid_fpr": "0x1.93737b0cdc5e5p-4",
+  "num_hashes": 3,
+  "num_bits": 64
+ },
+ {
+  "capacity": 2,
+  "fpr": "0x1.999999999999ap-4",
+  "grid": 107,
+  "grid_fpr": "0x1.93737b0cdc5e5p-4",
+  "num_hashes": 3,
+  "num_bits": 64
+ },
+ {
+  "capacity": 7,
+  "fpr": "0x1.999999999999ap-4",
+  "grid": 107,
+  "grid_fpr": "0x1.93737b0cdc5e5p-4",
+  "num_hashes": 3,
+  "num_bits": 64
+ },
+ {
+  "capacity": 64,
+  "fpr": "0x1.999999999999ap-4",
+  "grid": 107,
+  "grid_fpr": "0x1.93737b0cdc5e5p-4",
+  "num_hashes": 3,
+  "num_bits": 320
+ },
+ {
+  "capacity": 1000,
+  "fpr": "0x1.999999999999ap-4",
+  "grid": 107,
+  "grid_fpr": "0x1.93737b0cdc5e5p-4",
+  "num_hashes": 3,
+  "num_bits": 4864
+ },
+ {
+  "capacity": 12345,
+  "fpr": "0x1.999999999999ap-4",
+  "grid": 107,
+  "grid_fpr": "0x1.93737b0cdc5e5p-4",
+  "num_hashes": 3,
+  "num_bits": 59840
+ },
+ {
+  "capacity": 100000,
+  "fpr": "0x1.999999999999ap-4",
+  "grid": 107,
+  "grid_fpr": "0x1.93737b0cdc5e5p-4",
+  "num_hashes": 3,
+  "num_bits": 484224
+ },
+ {
+  "capacity": 1000000,
+  "fpr": "0x1.999999999999ap-4",
+  "grid": 107,
+  "grid_fpr": "0x1.93737b0cdc5e5p-4",
+  "num_hashes": 3,
+  "num_bits": 4842112
+ },
+ {
+  "capacity": 10000000,
+  "fpr": "0x1.999999999999ap-4",
+  "grid": 107,
+  "grid_fpr": "0x1.93737b0cdc5e5p-4",
+  "num_hashes": 3,
+  "num_bits": 48420736
+ },
+ {
+  "capacity": 1,
+  "fpr": "0x1.999999999999ap-5",
+  "grid": 139,
+  "grid_fpr": "0x1.93737b0cdc5e5p-5",
+  "num_hashes": 4,
+  "num_bits": 64
+ },
+ {
+  "capacity": 2,
+  "fpr": "0x1.999999999999ap-5",
+  "grid": 139,
+  "grid_fpr": "0x1.93737b0cdc5e5p-5",
+  "num_hashes": 4,
+  "num_bits": 64
+ },
+ {
+  "capacity": 7,
+  "fpr": "0x1.999999999999ap-5",
+  "grid": 139,
+  "grid_fpr": "0x1.93737b0cdc5e5p-5",
+  "num_hashes": 4,
+  "num_bits": 64
+ },
+ {
+  "capacity": 64,
+  "fpr": "0x1.999999999999ap-5",
+  "grid": 139,
+  "grid_fpr": "0x1.93737b0cdc5e5p-5",
+  "num_hashes": 4,
+  "num_bits": 448
+ },
+ {
+  "capacity": 1000,
+  "fpr": "0x1.999999999999ap-5",
+  "grid": 139,
+  "grid_fpr": "0x1.93737b0cdc5e5p-5",
+  "num_hashes": 4,
+  "num_bits": 6336
+ },
+ {
+  "capacity": 12345,
+  "fpr": "0x1.999999999999ap-5",
+  "grid": 139,
+  "grid_fpr": "0x1.93737b0cdc5e5p-5",
+  "num_hashes": 4,
+  "num_bits": 77568
+ },
+ {
+  "capacity": 100000,
+  "fpr": "0x1.999999999999ap-5",
+  "grid": 139,
+  "grid_fpr": "0x1.93737b0cdc5e5p-5",
+  "num_hashes": 4,
+  "num_bits": 628032
+ },
+ {
+  "capacity": 1000000,
+  "fpr": "0x1.999999999999ap-5",
+  "grid": 139,
+  "grid_fpr": "0x1.93737b0cdc5e5p-5",
+  "num_hashes": 4,
+  "num_bits": 6280192
+ },
+ {
+  "capacity": 10000000,
+  "fpr": "0x1.999999999999ap-5",
+  "grid": 139,
+  "grid_fpr": "0x1.93737b0cdc5e5p-5",
+  "num_hashes": 4,
+  "num_bits": 62801408
+ },
+ {
+  "capacity": 1,
+  "fpr": "0x1.47ae147ae147bp-7",
+  "grid": 213,
+  "grid_fpr": "0x1.44e086061892dp-7",
+  "num_hashes": 7,
+  "num_bits": 64
+ },
+ {
+  "capacity": 2,
+  "fpr": "0x1.47ae147ae147bp-7",
+  "grid": 213,
+  "grid_fpr": "0x1.44e086061892dp-7",
+  "num_hashes": 7,
+  "num_bits": 64
+ },
+ {
+  "capacity": 7,
+  "fpr": "0x1.47ae147ae147bp-7",
+  "grid": 213,
+  "grid_fpr": "0x1.44e086061892dp-7",
+  "num_hashes": 7,
+  "num_bits": 128
+ },
+ {
+  "capacity": 64,
+  "fpr": "0x1.47ae147ae147bp-7",
+  "grid": 213,
+  "grid_fpr": "0x1.44e086061892dp-7",
+  "num_hashes": 7,
+  "num_bits": 640
+ },
+ {
+  "capacity": 1000,
+  "fpr": "0x1.47ae147ae147bp-7",
+  "grid": 213,
+  "grid_fpr": "0x1.44e086061892dp-7",
+  "num_hashes": 7,
+  "num_bits": 9664
+ },
+ {
+  "capacity": 12345,
+  "fpr": "0x1.47ae147ae147bp-7",
+  "grid": 213,
+  "grid_fpr": "0x1.44e086061892dp-7",
+  "num_hashes": 7,
+  "num_bits": 118656
+ },
+ {
+  "capacity": 100000,
+  "fpr": "0x1.47ae147ae147bp-7",
+  "grid": 213,
+  "grid_fpr": "0x1.44e086061892dp-7",
+  "num_hashes": 7,
+  "num_bits": 961088
+ },
+ {
+  "capacity": 1000000,
+  "fpr": "0x1.47ae147ae147bp-7",
+  "grid": 213,
+  "grid_fpr": "0x1.44e086061892dp-7",
+  "num_hashes": 7,
+  "num_bits": 9610368
+ },
+ {
+  "capacity": 10000000,
+  "fpr": "0x1.47ae147ae147bp-7",
+  "grid": 213,
+  "grid_fpr": "0x1.44e086061892dp-7",
+  "num_hashes": 7,
+  "num_bits": 96103104
+ },
+ {
+  "capacity": 1,
+  "fpr": "0x1.0624dd2f1a9fcp-10",
+  "grid": 319,
+  "grid_fpr": "0x1.059b0d3158574p-10",
+  "num_hashes": 10,
+  "num_bits": 64
+ },
+ {
+  "capacity": 2,
+  "fpr": "0x1.0624dd2f1a9fcp-10",
+  "grid": 319,
+  "grid_fpr": "0x1.059b0d3158574p-10",
+  "num_hashes": 10,
+  "num_bits": 64
+ },
+ {
+  "capacity": 7,
+  "fpr": "0x1.0624dd2f1a9fcp-10",
+  "grid": 319,
+  "grid_fpr": "0x1.059b0d3158574p-10",
+  "num_hashes": 10,
+  "num_bits": 128
+ },
+ {
+  "capacity": 64,
+  "fpr": "0x1.0624dd2f1a9fcp-10",
+  "grid": 319,
+  "grid_fpr": "0x1.059b0d3158574p-10",
+  "num_hashes": 10,
+  "num_bits": 960
+ },
+ {
+  "capacity": 1000,
+  "fpr": "0x1.0624dd2f1a9fcp-10",
+  "grid": 319,
+  "grid_fpr": "0x1.059b0d3158574p-10",
+  "num_hashes": 10,
+  "num_bits": 14400
+ },
+ {
+  "capacity": 12345,
+  "fpr": "0x1.0624dd2f1a9fcp-10",
+  "grid": 319,
+  "grid_fpr": "0x1.059b0d3158574p-10",
+  "num_hashes": 10,
+  "num_bits": 177600
+ },
+ {
+  "capacity": 100000,
+  "fpr": "0x1.0624dd2f1a9fcp-10",
+  "grid": 319,
+  "grid_fpr": "0x1.059b0d3158574p-10",
+  "num_hashes": 10,
+  "num_bits": 1438208
+ },
+ {
+  "capacity": 1000000,
+  "fpr": "0x1.0624dd2f1a9fcp-10",
+  "grid": 319,
+  "grid_fpr": "0x1.059b0d3158574p-10",
+  "num_hashes": 10,
+  "num_bits": 14381952
+ },
+ {
+  "capacity": 10000000,
+  "fpr": "0x1.0624dd2f1a9fcp-10",
+  "grid": 319,
+  "grid_fpr": "0x1.059b0d3158574p-10",
+  "num_hashes": 10,
+  "num_bits": 143819136
+ },
+ {
+  "capacity": 1,
+  "fpr": "0x1.a36e2eb1c432dp-14",
+  "grid": 426,
+  "grid_fpr": "0x1.9c49182a3f090p-14",
+  "num_hashes": 13,
+  "num_bits": 64
+ },
+ {
+  "capacity": 2,
+  "fpr": "0x1.a36e2eb1c432dp-14",
+  "grid": 426,
+  "grid_fpr": "0x1.9c49182a3f090p-14",
+  "num_hashes": 13,
+  "num_bits": 64
+ },
+ {
+  "capacity": 7,
+  "fpr": "0x1.a36e2eb1c432dp-14",
+  "grid": 426,
+  "grid_fpr": "0x1.9c49182a3f090p-14",
+  "num_hashes": 13,
+  "num_bits": 192
+ },
+ {
+  "capacity": 64,
+  "fpr": "0x1.a36e2eb1c432dp-14",
+  "grid": 426,
+  "grid_fpr": "0x1.9c49182a3f090p-14",
+  "num_hashes": 13,
+  "num_bits": 1280
+ },
+ {
+  "capacity": 1000,
+  "fpr": "0x1.a36e2eb1c432dp-14",
+  "grid": 426,
+  "grid_fpr": "0x1.9c49182a3f090p-14",
+  "num_hashes": 13,
+  "num_bits": 19264
+ },
+ {
+  "capacity": 12345,
+  "fpr": "0x1.a36e2eb1c432dp-14",
+  "grid": 426,
+  "grid_fpr": "0x1.9c49182a3f090p-14",
+  "num_hashes": 13,
+  "num_bits": 237184
+ },
+ {
+  "capacity": 100000,
+  "fpr": "0x1.a36e2eb1c432dp-14",
+  "grid": 426,
+  "grid_fpr": "0x1.9c49182a3f090p-14",
+  "num_hashes": 13,
+  "num_bits": 1920960
+ },
+ {
+  "capacity": 1000000,
+  "fpr": "0x1.a36e2eb1c432dp-14",
+  "grid": 426,
+  "grid_fpr": "0x1.9c49182a3f090p-14",
+  "num_hashes": 13,
+  "num_bits": 19209280
+ },
+ {
+  "capacity": 10000000,
+  "fpr": "0x1.a36e2eb1c432dp-14",
+  "grid": 426,
+  "grid_fpr": "0x1.9c49182a3f090p-14",
+  "num_hashes": 13,
+  "num_bits": 192092352
+ },
+ {
+  "capacity": 1,
+  "fpr": "0x1.4f8b588e368f1p-17",
+  "grid": 532,
+  "grid_fpr": "0x1.4bfdad5362a27p-17",
+  "num_hashes": 17,
+  "num_bits": 64
+ },
+ {
+  "capacity": 2,
+  "fpr": "0x1.4f8b588e368f1p-17",
+  "grid": 532,
+  "grid_fpr": "0x1.4bfdad5362a27p-17",
+  "num_hashes": 17,
+  "num_bits": 128
+ },
+ {
+  "capacity": 7,
+  "fpr": "0x1.4f8b588e368f1p-17",
+  "grid": 532,
+  "grid_fpr": "0x1.4bfdad5362a27p-17",
+  "num_hashes": 17,
+  "num_bits": 192
+ },
+ {
+  "capacity": 64,
+  "fpr": "0x1.4f8b588e368f1p-17",
+  "grid": 532,
+  "grid_fpr": "0x1.4bfdad5362a27p-17",
+  "num_hashes": 17,
+  "num_bits": 1600
+ },
+ {
+  "capacity": 1000,
+  "fpr": "0x1.4f8b588e368f1p-17",
+  "grid": 532,
+  "grid_fpr": "0x1.4bfdad5362a27p-17",
+  "num_hashes": 17,
+  "num_bits": 24064
+ },
+ {
+  "capacity": 12345,
+  "fpr": "0x1.4f8b588e368f1p-17",
+  "grid": 532,
+  "grid_fpr": "0x1.4bfdad5362a27p-17",
+  "num_hashes": 17,
+  "num_bits": 296192
+ },
+ {
+  "capacity": 100000,
+  "fpr": "0x1.4f8b588e368f1p-17",
+  "grid": 532,
+  "grid_fpr": "0x1.4bfdad5362a27p-17",
+  "num_hashes": 17,
+  "num_bits": 2398912
+ },
+ {
+  "capacity": 1000000,
+  "fpr": "0x1.4f8b588e368f1p-17",
+  "grid": 532,
+  "grid_fpr": "0x1.4bfdad5362a27p-17",
+  "num_hashes": 17,
+  "num_bits": 23988480
+ },
+ {
+  "capacity": 10000000,
+  "fpr": "0x1.4f8b588e368f1p-17",
+  "grid": 532,
+  "grid_fpr": "0x1.4bfdad5362a27p-17",
+  "num_hashes": 17,
+  "num_bits": 239884544
+ },
+ {
+  "capacity": 1,
+  "fpr": "0x1.0c6f7a0b5ed8dp-20",
+  "grid": 638,
+  "grid_fpr": "0x1.0b5586cf9890fp-20",
+  "num_hashes": 20,
+  "num_bits": 64
+ },
+ {
+  "capacity": 2,
+  "fpr": "0x1.0c6f7a0b5ed8dp-20",
+  "grid": 638,
+  "grid_fpr": "0x1.0b5586cf9890fp-20",
+  "num_hashes": 20,
+  "num_bits": 128
+ },
+ {
+  "capacity": 7,
+  "fpr": "0x1.0c6f7a0b5ed8dp-20",
+  "grid": 638,
+  "grid_fpr": "0x1.0b5586cf9890fp-20",
+  "num_hashes": 20,
+  "num_bits": 256
+ },
+ {
+  "capacity": 64,
+  "fpr": "0x1.0c6f7a0b5ed8dp-20",
+  "grid": 638,
+  "grid_fpr": "0x1.0b5586cf9890fp-20",
+  "num_hashes": 20,
+  "num_bits": 1920
+ },
+ {
+  "capacity": 1000,
+  "fpr": "0x1.0c6f7a0b5ed8dp-20",
+  "grid": 638,
+  "grid_fpr": "0x1.0b5586cf9890fp-20",
+  "num_hashes": 20,
+  "num_bits": 28800
+ },
+ {
+  "capacity": 12345,
+  "fpr": "0x1.0c6f7a0b5ed8dp-20",
+  "grid": 638,
+  "grid_fpr": "0x1.0b5586cf9890fp-20",
+  "num_hashes": 20,
+  "num_bits": 355136
+ },
+ {
+  "capacity": 100000,
+  "fpr": "0x1.0c6f7a0b5ed8dp-20",
+  "grid": 638,
+  "grid_fpr": "0x1.0b5586cf9890fp-20",
+  "num_hashes": 20,
+  "num_bits": 2876416
+ },
+ {
+  "capacity": 1000000,
+  "fpr": "0x1.0c6f7a0b5ed8dp-20",
+  "grid": 638,
+  "grid_fpr": "0x1.0b5586cf9890fp-20",
+  "num_hashes": 20,
+  "num_bits": 28763904
+ },
+ {
+  "capacity": 10000000,
+  "fpr": "0x1.0c6f7a0b5ed8dp-20",
+  "grid": 638,
+  "grid_fpr": "0x1.0b5586cf9890fp-20",
+  "num_hashes": 20,
+  "num_bits": 287638272
+ },
+ {
+  "capacity": 1,
+  "fpr": "0x1.ad7f29abcaf48p-24",
+  "grid": 745,
+  "grid_fpr": "0x1.a5503b23e255dp-24",
+  "num_hashes": 23,
+  "num_bits": 64
+ },
+ {
+  "capacity": 2,
+  "fpr": "0x1.ad7f29abcaf48p-24",
+  "grid": 745,
+  "grid_fpr": "0x1.a5503b23e255dp-24",
+  "num_hashes": 23,
+  "num_bits": 128
+ },
+ {
+  "capacity": 7,
+  "fpr": "0x1.ad7f29abcaf48p-24",
+  "grid": 745,
+  "grid_fpr": "0x1.a5503b23e255dp-24",
+  "num_hashes": 23,
+  "num_bits": 320
+ },
+ {
+  "capacity": 64,
+  "fpr": "0x1.ad7f29abcaf48p-24",
+  "grid": 745,
+  "grid_fpr": "0x1.a5503b23e255dp-24",
+  "num_hashes": 23,
+  "num_bits": 2176
+ },
+ {
+  "capacity": 1000,
+  "fpr": "0x1.ad7f29abcaf48p-24",
+  "grid": 745,
+  "grid_fpr": "0x1.a5503b23e255dp-24",
+  "num_hashes": 23,
+  "num_bits": 33664
+ },
+ {
+  "capacity": 12345,
+  "fpr": "0x1.ad7f29abcaf48p-24",
+  "grid": 745,
+  "grid_fpr": "0x1.a5503b23e255dp-24",
+  "num_hashes": 23,
+  "num_bits": 414720
+ },
+ {
+  "capacity": 100000,
+  "fpr": "0x1.ad7f29abcaf48p-24",
+  "grid": 745,
+  "grid_fpr": "0x1.a5503b23e255dp-24",
+  "num_hashes": 23,
+  "num_bits": 3358976
+ },
+ {
+  "capacity": 1000000,
+  "fpr": "0x1.ad7f29abcaf48p-24",
+  "grid": 745,
+  "grid_fpr": "0x1.a5503b23e255dp-24",
+  "num_hashes": 23,
+  "num_bits": 33589312
+ },
+ {
+  "capacity": 10000000,
+  "fpr": "0x1.ad7f29abcaf48p-24",
+  "grid": 745,
+  "grid_fpr": "0x1.a5503b23e255dp-24",
+  "num_hashes": 23,
+  "num_bits": 335892864
+ },
+ {
+  "capacity": 1,
+  "fpr": "0x1.5798ee2308c3ap-27",
+  "grid": 851,
+  "grid_fpr": "0x1.5342b569d4f82p-27",
+  "num_hashes": 27,
+  "num_bits": 128
+ },
+ {
+  "capacity": 2,
+  "fpr": "0x1.5798ee2308c3ap-27",
+  "grid": 851,
+  "grid_fpr": "0x1.5342b569d4f82p-27",
+  "num_hashes": 27,
+  "num_bits": 128
+ },
+ {
+  "capacity": 7,
+  "fpr": "0x1.5798ee2308c3ap-27",
+  "grid": 851,
+  "grid_fpr": "0x1.5342b569d4f82p-27",
+  "num_hashes": 27,
+  "num_bits": 320
+ },
+ {
+  "capacity": 64,
+  "fpr": "0x1.5798ee2308c3ap-27",
+  "grid": 851,
+  "grid_fpr": "0x1.5342b569d4f82p-27",
+  "num_hashes": 27,
+  "num_bits": 2496
+ },
+ {
+  "capacity": 1000,
+  "fpr": "0x1.5798ee2308c3ap-27",
+  "grid": 851,
+  "grid_fpr": "0x1.5342b569d4f82p-27",
+  "num_hashes": 27,
+  "num_bits": 38400
+ },
+ {
+  "capacity": 12345,
+  "fpr": "0x1.5798ee2308c3ap-27",
+  "grid": 851,
+  "grid_fpr": "0x1.5342b569d4f82p-27",
+  "num_hashes": 27,
+  "num_bits": 473728
+ },
+ {
+  "capacity": 100000,
+  "fpr": "0x1.5798ee2308c3ap-27",
+  "grid": 851,
+  "grid_fpr": "0x1.5342b569d4f82p-27",
+  "num_hashes": 27,
+  "num_bits": 3836992
+ },
+ {
+  "capacity": 1000000,
+  "fpr": "0x1.5798ee2308c3ap-27",
+  "grid": 851,
+  "grid_fpr": "0x1.5342b569d4f82p-27",
+  "num_hashes": 27,
+  "num_bits": 38369408
+ },
+ {
+  "capacity": 10000000,
+  "fpr": "0x1.5798ee2308c3ap-27",
+  "grid": 851,
+  "grid_fpr": "0x1.5342b569d4f82p-27",
+  "num_hashes": 27,
+  "num_bits": 383693760
+ },
+ {
+  "capacity": 1,
+  "fpr": "0x1.12e0be826d695p-30",
+  "grid": 957,
+  "grid_fpr": "0x1.11301d0125b51p-30",
+  "num_hashes": 30,
+  "num_bits": 128
+ },
+ {
+  "capacity": 2,
+  "fpr": "0x1.12e0be826d695p-30",
+  "grid": 957,
+  "grid_fpr": "0x1.11301d0125b51p-30",
+  "num_hashes": 30,
+  "num_bits": 128
+ },
+ {
+  "capacity": 7,
+  "fpr": "0x1.12e0be826d695p-30",
+  "grid": 957,
+  "grid_fpr": "0x1.11301d0125b51p-30",
+  "num_hashes": 30,
+  "num_bits": 384
+ },
+ {
+  "capacity": 64,
+  "fpr": "0x1.12e0be826d695p-30",
+  "grid": 957,
+  "grid_fpr": "0x1.11301d0125b51p-30",
+  "num_hashes": 30,
+  "num_bits": 2816
+ },
+ {
+  "capacity": 1000,
+  "fpr": "0x1.12e0be826d695p-30",
+  "grid": 957,
+  "grid_fpr": "0x1.11301d0125b51p-30",
+  "num_hashes": 30,
+  "num_bits": 43200
+ },
+ {
+  "capacity": 12345,
+  "fpr": "0x1.12e0be826d695p-30",
+  "grid": 957,
+  "grid_fpr": "0x1.11301d0125b51p-30",
+  "num_hashes": 30,
+  "num_bits": 532672
+ },
+ {
+  "capacity": 100000,
+  "fpr": "0x1.12e0be826d695p-30",
+  "grid": 957,
+  "grid_fpr": "0x1.11301d0125b51p-30",
+  "num_hashes": 30,
+  "num_bits": 4314624
+ },
+ {
+  "capacity": 1000000,
+  "fpr": "0x1.12e0be826d695p-30",
+  "grid": 957,
+  "grid_fpr": "0x1.11301d0125b51p-30",
+  "num_hashes": 30,
+  "num_bits": 43145792
+ },
+ {
+  "capacity": 10000000,
+  "fpr": "0x1.12e0be826d695p-30",
+  "grid": 957,
+  "grid_fpr": "0x1.11301d0125b51p-30",
+  "num_hashes": 30,
+  "num_bits": 431457408
+ },
+ {
+  "capacity": 1,
+  "fpr": "0x1.0000000000000p-30",
+  "grid": 960,
+  "grid_fpr": "0x1.0000000000000p-30",
+  "num_hashes": 30,
+  "num_bits": 128
+ },
+ {
+  "capacity": 2,
+  "fpr": "0x1.0000000000000p-30",
+  "grid": 960,
+  "grid_fpr": "0x1.0000000000000p-30",
+  "num_hashes": 30,
+  "num_bits": 128
+ },
+ {
+  "capacity": 7,
+  "fpr": "0x1.0000000000000p-30",
+  "grid": 960,
+  "grid_fpr": "0x1.0000000000000p-30",
+  "num_hashes": 30,
+  "num_bits": 384
+ },
+ {
+  "capacity": 64,
+  "fpr": "0x1.0000000000000p-30",
+  "grid": 960,
+  "grid_fpr": "0x1.0000000000000p-30",
+  "num_hashes": 30,
+  "num_bits": 2816
+ },
+ {
+  "capacity": 1000,
+  "fpr": "0x1.0000000000000p-30",
+  "grid": 960,
+  "grid_fpr": "0x1.0000000000000p-30",
+  "num_hashes": 30,
+  "num_bits": 43328
+ },
+ {
+  "capacity": 12345,
+  "fpr": "0x1.0000000000000p-30",
+  "grid": 960,
+  "grid_fpr": "0x1.0000000000000p-30",
+  "num_hashes": 30,
+  "num_bits": 534336
+ },
+ {
+  "capacity": 100000,
+  "fpr": "0x1.0000000000000p-30",
+  "grid": 960,
+  "grid_fpr": "0x1.0000000000000p-30",
+  "num_hashes": 30,
+  "num_bits": 4328128
+ },
+ {
+  "capacity": 1000000,
+  "fpr": "0x1.0000000000000p-30",
+  "grid": 960,
+  "grid_fpr": "0x1.0000000000000p-30",
+  "num_hashes": 30,
+  "num_bits": 43280896
+ },
+ {
+  "capacity": 10000000,
+  "fpr": "0x1.0000000000000p-30",
+  "grid": 960,
+  "grid_fpr": "0x1.0000000000000p-30",
+  "num_hashes": 30,
+  "num_bits": 432808576
+ }
+]

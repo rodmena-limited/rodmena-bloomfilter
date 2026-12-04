@@ -202,6 +202,13 @@ Blocked sigma for C5.
 - Blocked: `nblocks = max(1, ceil(n * bpk_q16 / 65536 / 512))`.
 - Scalable: stage i capacity `initial << i`, grid index `j0 + 88 + 8*i`, at most 40 stages.
 
+Measured at M2 with the exact occupancy recurrence (`tools/gen_sizing.py`): over 233 grid
+points and n in {1, 2, 5, 20}, the formula without `+ k` exceeds the target at 232 points;
+with it at none (worst ratio 0.985). The table and a golden list of 117 `(capacity, fpr) ->
+size` answers (`tests/fixtures/sizing_golden.json`) are generated with 60-digit decimal
+arithmetic and committed; the tests compare both with the generator and every build with the
+golden list.
+
 ### 3.5 Estimators
 
 - Classic `estimate_count = -(m/k) ln(1 - X/m)`; `estimated_fpr = (X/m)^k`.
@@ -217,7 +224,10 @@ Blocked sigma for C5.
 | Header | 128 bytes little-endian. 0: magic `RDMNBLM\0` (8). 8: format version u16 = 1. 10: kind u8 (1 Classic, 2 Blocked, 3 Counting, 4 Scalable). 11: scheme u8 = 1. 12: file type u8 (1 snapshot, 2 live). 13: k-or-s u8. 14: grid index u16. 16: seed u64. 24: capacity u64. 32: units u64. 40: payload bytes u64. 48-119: zero. 120: XXH3-64 (seed 0) of bytes 0-119 |
 | Snapshot | header + payload + XXH3-64 (seed 0) of payload. Integrity only, not a MAC. `load`/`from_bytes` accept snapshots only; `open` accepts live files only |
 | Scalable snapshot | kind 4 header (units = stage count, k-or-s = stage kind), then per stage: inserted count u64 + a complete stage snapshot; trailing XXH3-64 over everything after the header |
-| Version policy | every 1.x reads format 1; scheme 1 constants never change; unknown version raises |
+| Version policy | every 1.x reads format 1; scheme 1 constants never change; unknown version raises `ValueError` |
+| Format envelope (added at M2) | every later format version keeps the magic at 0, the version field at 8 and the XXH3-64 of bytes 0-119 at 120. A reader checks in the order magic, header checksum, version, fields, so a damaged version field is reported as corruption (P2) and only an intact header with another version number is reported as "version not supported" |
+| Header validation (added at M2) | the checksum only proves the bytes are the ones written. `units`, `payload bytes` and `k-or-s` are recomputed from `(kind, capacity, grid index)` and must match, and capacity and grid index must be in range, before the length of the data is compared with the declared size and before anything is allocated |
+| `update` / `contains_many` (added at M2) | take any iterable of keys except one `str`, `bytes`, `bytearray` or `memoryview` (`TypeError`). If a key or the iterable raises, `update` has added the keys before it |
 | Exceptions | `CorruptFilterError(ValueError)`, `ReadOnlyError(ValueError)`, `LockedError(OSError)`; kind or version mismatch -> `ValueError`; closed or dead handle -> `ValueError` |
 | Arguments | `capacity`: `int`, 1..2^40 (a float raises `TypeError`); `fpr`: `float` in [2^-30, 0.5] (Blocked: <= 2^-4); `seed`: `int` in [0, 2^64), default 0; `concurrent` is per handle, not stored |
 | Returns | `add` -> `bool` (key was definitely absent); `update`, `add_fixed` -> `int` (count of those); `contains_many` -> `list[bool]`; `contains_fixed` -> `bytes` of 0/1; `count_fixed` -> `int` |
@@ -318,4 +328,37 @@ Added at M0 (ticket #2):
 - Rival baselines (`bench/baselines/rivals-cp313.json`) were taken on a loaded laptop (load
   average 4 to 6). Between 54 % and 99 % of keys per row came from undisturbed chunks. They
   are reference numbers, not gate results; the gate re-measures rivals paired with our code.
-- Three mutants survive (kill rate 0.945); none has been formally justified as equivalent.
+- (Superseded at M2: the surviving mutants are now justified one by one in
+  `tools/mutation_equivalents.json`.)
+
+Added at M1 (ticket #3):
+
+- XXH3 known answers: 152 vectors of our own (38 lengths x 4 seeds) with expected values from
+  the PyPI `xxhash` build (xxHash 0.8.4). Upstream's own vector table lives in a GPL-2 file
+  and is deliberately not copied into this Apache-2.0 project.
+- `BufferError` -> `TypeError` for an exporter that refuses a buffer is not run on Python
+  below 3.12 (the test needs `__buffer__`).
+- Binding branch coverage has no threshold (Q1 sets one for lines only); it is reported.
+
+Added at M2 (ticket #4):
+
+- C3 and C5 and C8 are verified for Classic only; Blocked and Counting follow in M4 and M7.
+- C9 (byte-identical snapshot) is verified for Classic on gcc builds of glibc and musl wheels.
+  There is no clang-built wheel, and no AVX2 path exists yet.
+- The golden snapshot's bits come from the pure-Python model and its checksums from PyPI
+  `xxhash`; the sizes in it come from our own generator, which has no external reference
+  beyond the hand-worked rows in `tests/test_sizing.py`.
+- P2 is covered only as far as M2 needs: truncation, extension, every single-bit flip of a
+  144-byte snapshot, sampled flips of a larger one, 21 forged-but-sealed headers. Fuzzing and
+  the allocation bound under arbitrary input are M6.
+- `to_bytes()` of a filter too large for memory, and construction near the 2^40 capacity
+  limit, are not exercised (the machine cannot allocate them); the size arithmetic at 2^40 is
+  tested in the C harness.
+- Thread safety: nothing is claimed yet. The module still requests the GIL on free-threaded
+  builds; the concurrency contract is M3.
+- Perf-counter finding (test amendment 7): the instruction count of a Python-level loop moves
+  about 1.7 % with allocator state, while a C loop repeats within 0.0005 %. F3's 2 % band is
+  therefore at risk for rows whose cost includes Python-level allocation; to be settled when
+  baselines are recorded (M10).
+- The degenerate-build tool (`make degenerate`) has no automated self-test; its "a test that
+  was not collected is not a pass" rule was checked by hand once.

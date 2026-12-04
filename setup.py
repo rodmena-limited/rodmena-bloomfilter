@@ -5,6 +5,10 @@ RBF_BUILD selects the build flavour:
   dev       optimised, warnings are errors, test hooks compiled in
   coverage  -O0 with gcov instrumentation, test hooks compiled in
   sanitize  ASan + UBSan (use CC=clang), test hooks compiled in
+
+RBF_OVERLAY, if set, is a directory searched for sources before src/c. Only the
+test tooling uses it, to build a deliberately broken extension without touching
+the tree (tools/degenerate.py).
 """
 import os
 import platform
@@ -84,7 +88,7 @@ setup(
             "rodmena_bloomfilter._ext",
             sources=["src/c/ext/_ext.c"],
             depends=depends,
-            include_dirs=["src/c"],
+            include_dirs=[*filter(None, [os.environ.get("RBF_OVERLAY")]), "src/c"],
             define_macros=macros,
             extra_compile_args=cflags,
             extra_link_args=ldflags,

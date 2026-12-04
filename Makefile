@@ -17,7 +17,7 @@ TMP      := --basetemp=out/pytest-tmp
 PYINC    := -isystem $(shell $(PY) -c "import sysconfig; print(sysconfig.get_paths()['include'])")
 CSOURCES := $(shell find src/c tests/c -name '*.[ch]' -o -name '*.inc')
 
-.PHONY: dev test test-c test-py gates lint coverage sanitize tsan analyze valgrind mutate sdist wheels
+.PHONY: dev test test-c test-py gates lint coverage sanitize tsan analyze valgrind mutate degenerate sdist wheels
 
 # The dev build always recompiles: the same output file is shared with the
 # coverage and sanitizer flavours, so a stale object would go unnoticed.
@@ -66,7 +66,7 @@ sanitize:
 	@readelf -Ws --dyn-syms src/rodmena_bloomfilter/_ext.*.so | grep -q __asan_init \
 	    || (echo "sanitize: the built extension is NOT instrumented"; exit 1)
 	LD_PRELOAD=$$($(CC_CLANG) -print-file-name=libclang_rt.asan.so) ASAN_OPTIONS=detect_leaks=0:$(SANOPT) PYTHONPATH=src \
-	    $(PY) -m pytest -q -p no:cacheprovider $(TMP) --ignore=tests/test_planted.py --ignore=tests/test_tools.py
+	    $(PY) -m pytest -p no:cacheprovider $(TMP) --ignore=tests/test_planted.py --ignore=tests/test_tools.py
 
 # Q4: clang ThreadSanitizer over the C harness (the binding needs a TSan-built CPython: not run).
 tsan:
@@ -79,8 +79,8 @@ tsan:
 # The code base is one translation unit built from #included .c files. By default the
 # analyzer only starts from functions written in the main file, and clang-tidy hides
 # findings in included files, so both would look at almost nothing here: ANALYZE and
-# TIDY turn that off. `make analyze-selftest` plants a bug in an included file of the
-# core and of the binding and requires this target to fail.
+# TIDY turn that off. tests/test_planted.py plants a bug in an included file of the
+# core and of the binding and requires this target to fail (slow tier).
 ANALYZE := $(CC_CLANG) --analyze -Xclang -analyzer-output=text -Xclang -analyzer-opt-analyze-headers
 TIDY    := clang-tidy --quiet --header-filter='(src/c/(core|ext)|tests/c)/' \
            --extra-arg=-Xclang --extra-arg=-analyzer-opt-analyze-headers
@@ -102,6 +102,10 @@ valgrind: out/test_core
 # Q2: mutation testing.
 mutate:
 	$(PY) tools/mutate.py $(MUTARGS)
+
+# Deliberately broken builds of the extension must fail named tests (full tier).
+degenerate:
+	$(PY) tools/degenerate.py $(DEGARGS)
 
 # Release artifacts. Wheels are built FROM THE SDIST, never from the working
 # tree: the tree may hold stale build output, and this proves the sdist is complete.

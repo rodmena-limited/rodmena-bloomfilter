@@ -29,20 +29,48 @@ static const char *const ext_fault_names[RBF_SYS__COUNT] = {
     "mmap",  "msync",   "flock", "fsync", "link",  "rename", "fstatfs", "madvise",
 };
 
+static int ext_t_sys_id(const char *name) {
+    for (int id = 0; id < RBF_SYS__COUNT; id++) {
+        if (strcmp(name, ext_fault_names[id]) == 0) return id;
+    }
+    PyErr_Format(PyExc_ValueError, "unknown fault point '%s'", name);
+    return -1;
+}
+
 /* _t_fault_arm(name, nth, errno=ENOMEM): the nth call of that kind from now fails. */
 static PyObject *ext_t_fault_arm(PyObject *self, PyObject *args) {
     (void)self;
     const char *name;
     int nth, err = ENOMEM;
     if (!PyArg_ParseTuple(args, "si|i", &name, &nth, &err)) return NULL;
-    for (int id = 0; id < RBF_SYS__COUNT; id++) {
-        if (strcmp(name, ext_fault_names[id]) == 0) {
-            rbf_fault_arm((rbf_sys_id)id, nth, err);
-            Py_RETURN_NONE;
-        }
-    }
-    PyErr_Format(PyExc_ValueError, "unknown fault point '%s'", name);
-    return NULL;
+    int id = ext_t_sys_id(name);
+    if (id < 0) return NULL;
+    rbf_fault_arm((rbf_sys_id)id, nth, err);
+    Py_RETURN_NONE;
+}
+
+/* _t_sys_calls(name) -> how many calls of that kind since the last reset */
+static PyObject *ext_t_sys_calls(PyObject *self, PyObject *arg) {
+    (void)self;
+    const char *name = PyUnicode_AsUTF8(arg);
+    if (name == NULL) return NULL;
+    int id = ext_t_sys_id(name);
+    if (id < 0) return NULL;
+    return PyLong_FromUnsignedLong(rbf_sys_calls((rbf_sys_id)id));
+}
+
+/* _t_sys_max_alloc() -> the largest payload allocation requested since the last reset */
+static PyObject *ext_t_sys_max_alloc(PyObject *self, PyObject *noargs) {
+    (void)self;
+    (void)noargs;
+    return PyLong_FromSize_t(rbf_sys_max_alloc());
+}
+
+static PyObject *ext_t_sys_reset_stats(PyObject *self, PyObject *noargs) {
+    (void)self;
+    (void)noargs;
+    rbf_sys_reset_stats();
+    Py_RETURN_NONE;
 }
 
 static PyObject *ext_t_fault_disarm(PyObject *self, PyObject *noargs) {
@@ -56,7 +84,10 @@ static PyObject *ext_t_fault_disarm(PyObject *self, PyObject *noargs) {
     {"_t_canonical", ext_t_canonical, METH_O, "test hook"},              \
     {"_t_hash_key", ext_t_hash_key, METH_VARARGS, "test hook"},          \
     {"_t_fault_arm", ext_t_fault_arm, METH_VARARGS, "test hook"},        \
-    {"_t_fault_disarm", ext_t_fault_disarm, METH_NOARGS, "test hook"},
+    {"_t_fault_disarm", ext_t_fault_disarm, METH_NOARGS, "test hook"},      \
+    {"_t_sys_calls", ext_t_sys_calls, METH_O, "test hook"},                 \
+    {"_t_sys_max_alloc", ext_t_sys_max_alloc, METH_NOARGS, "test hook"},    \
+    {"_t_sys_reset_stats", ext_t_sys_reset_stats, METH_NOARGS, "test hook"},
 #else
 #define EXT_TEST_METHODS
 #endif

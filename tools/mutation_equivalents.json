@@ -1,0 +1,6 @@
+{
+ "core/rbf_cpu.c:7:38:1->2": "Initial value of the test-only detection override: -1 means 'not overridden'. The only reader tests 'override >= 0', so -2 behaves the same. Test-hook state, not shipped (RBF_TESTING).",
+ "core/rbf_sys.c:114:34:1->2": "Size passed to malloc for a zero-byte scratch request. Any non-zero size gives the documented result (a valid pointer the caller never dereferences).",
+ "core/rbf_sys.c:26:12:>->>=": "Loop that records the largest allocation seen (test statistics): with >= the compare-and-swap stores a value equal to the one already there.",
+ "core/rbf_sys.c:86:90:1->2": "File descriptor argument of an anonymous mmap. Linux ignores it when MAP_ANONYMOUS is set; -1 is kept because POSIX-portable code must pass it. Equivalent on Linux only: to be re-examined when FreeBSD and macOS are added."
+}
