@@ -20,10 +20,15 @@ def counters():
 
 
 def spin(n):
+    """n iterations of constant cost: the accumulator stays a small integer.
+
+    (An unbounded `x += i` is not linear in n: once x passes 2^30 every addition
+    handles a second digit, so doubling n more than doubles the work.)
+    """
     def run():
         x = 0
         for i in range(n):
-            x += i
+            x = (x + i) & 0xFFFF
         return x
     return run
 
