@@ -84,7 +84,11 @@ RBF_INTERNAL void *rbf_alloc_aligned(size_t bytes) {
     if (RBF_FAULT(RBF_SYS_ALLOC)) return NULL;
     if (rbf_alloc_uses_mmap(bytes)) {
         void *m = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        return m == MAP_FAILED ? NULL : m;
+        if (m == MAP_FAILED) {
+            errno = ENOMEM; /* one errno for "no memory", whatever the kernel said */
+            return NULL;
+        }
+        return m;
     }
     size_t rounded = rbf_round_up_cacheline(bytes);
     void *p = NULL;

@@ -1,8 +1,13 @@
+# bugprone-suspicious-include is off by design: the library is one translation
+# unit, so .c files are included on purpose (see src/c/core/core_unity.c).
 Checks: >
   clang-analyzer-*,
   bugprone-*,
+  -bugprone-suspicious-include,
   -bugprone-easily-swappable-parameters,
   -bugprone-reserved-identifier,
   -bugprone-multi-level-implicit-pointer-conversion,
   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
 WarningsAsErrors: '*'
+CheckOptions:
+  bugprone-signed-bitwise.IgnorePositiveIntegerLiterals: true

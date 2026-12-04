@@ -62,6 +62,19 @@ class BuildExt(build_ext):
         super().finalize_options()
         self.force = True
 
+    def run(self):
+        # build/lib* is keyed by platform but not by libc, so a glibc build and a
+        # musl build share it; everything in it is zipped into the wheel. Remove
+        # extension binaries that this build does not produce (this once shipped
+        # a stale glibc .so inside a musllinux wheel).
+        lib = Path(self.build_lib)
+        expected = {Path(p).resolve() for p in self.get_outputs()}
+        if lib.is_dir():
+            for stale in lib.rglob("*.so"):
+                if stale.resolve() not in expected:
+                    stale.unlink()
+        super().run()
+
 
 setup(
     cmdclass={"build_ext": BuildExt},

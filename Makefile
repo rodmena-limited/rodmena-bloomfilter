@@ -1,15 +1,16 @@
-# Developer entry points. Release builds go through `uv build` / cibuildwheel.
+# Developer entry points. Release builds go through `make wheels` (sdist -> cibuildwheel).
 PY       ?= .venv/bin/python
 CC_GCC   ?= gcc
 CC_CLANG ?= clang
 BASE     := -std=gnu11 -march=x86-64 -mtune=generic -Isrc/c -Itests/c -D_GNU_SOURCE -DRBF_TESTING=1
 WARN     := -Wall -Wextra -Werror
+SAN      := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 # Test temp files stay inside the project: /tmp is on-access virus-scanned on the
 # development machine, which stalls linking of sanitizer binaries for minutes.
 TMP      := --basetemp=out/pytest-tmp
 CSOURCES := $(shell find src/c tests/c -name '*.[ch]' -o -name '*.inc')
 
-.PHONY: dev test test-c test-py gates coverage
+.PHONY: dev test test-c test-py gates coverage sanitize analyze valgrind mutate sdist wheels
 
 # The dev build always recompiles: the same output file is shared with the
 # coverage and sanitizer flavours, so a stale object would go unnoticed.
@@ -42,3 +43,38 @@ coverage:
 	RBF_BUILD=coverage $(PY) setup.py -q build_ext --inplace --force --build-temp build/temp.cov
 	PYTHONPATH=src $(PY) -m pytest -q -p no:cacheprovider $(TMP) > out/cov/pytest.log || (tail -20 out/cov/pytest.log; exit 1)
 	$(PY) tools/coverage_report.py $(COVARGS) $$(find out/cov build/temp.cov -name '*.gcda')
+
+# Q4: clang ASan + UBSan over the C harness and over the extension under pytest.
+sanitize:
+	@mkdir -p out
+	$(CC_CLANG) $(BASE) $(WARN) -O1 -g $(SAN) tests/c/test_main.c -o out/test_core_asan -lm -lpthread
+	out/test_core_asan > out/test_core_asan.log 2>&1 || (tail -30 out/test_core_asan.log; exit 1)
+	@tail -1 out/test_core_asan.log
+	RBF_BUILD=sanitize CC=$(CC_CLANG) $(PY) setup.py -q build_ext --inplace --force --build-temp build/temp.san
+	LD_PRELOAD=$$($(CC_CLANG) -print-file-name=libclang_rt.asan.so) ASAN_OPTIONS=detect_leaks=0 PYTHONPATH=src \
+	    $(PY) -m pytest -q -p no:cacheprovider $(TMP) --ignore=tests/test_planted.py --ignore=tests/test_tools.py
+
+# Q4: static analysis. Any analyzer output at all is a failure.
+analyze:
+	@mkdir -p out
+	$(CC_CLANG) --analyze -Xclang -analyzer-output=text $(BASE) tests/c/test_main.c -o out/analyze.plist 2> out/analyze.log
+	@if [ -s out/analyze.log ]; then cat out/analyze.log; exit 1; fi
+	clang-tidy --quiet tests/c/test_main.c -- $(BASE)
+	@echo "analyze: clang --analyze and clang-tidy report nothing"
+
+# Q4: valgrind over the C harness.
+valgrind: out/test_core
+	valgrind -q --leak-check=full --error-exitcode=9 out/test_core > out/valgrind.log 2>&1 || (tail -30 out/valgrind.log; exit 1)
+	@tail -1 out/valgrind.log
+
+# Q2: mutation testing.
+mutate:
+	$(PY) tools/mutate.py $(MUTARGS)
+
+# Release artifacts. Wheels are built FROM THE SDIST, never from the working
+# tree: the tree may hold stale build output, and this proves the sdist is complete.
+sdist:
+	uv build -q --sdist --out-dir dist
+
+wheels: sdist
+	uvx --python 3.13 cibuildwheel==4.3.5 --platform linux --output-dir wheelhouse $$(ls -t dist/rodmena_bloomfilter-*.tar.gz | head -1)
