@@ -88,7 +88,11 @@ def test_symbol_parser_sees_exports_in_the_c_library():
 
 def test_extension_exports_only_its_init_function():
     # The vendored xxHash and every core function are internal (C1, vendor/README).
-    assert exported_symbols(_ext.__file__) == {"PyInit__ext"}
+    # _init / _fini are the C runtime's own entry points; the musl toolchain exports them
+    # from every shared object. Nothing of ours or of xxHash may appear.
+    exported = exported_symbols(_ext.__file__)
+    assert exported - {"_init", "_fini"} == {"PyInit__ext"}
+    assert [name for name in exported if name.lower().startswith(("xxh", "rbf_", "ext_"))] == []
 
 
 def test_release_wheel_has_no_private_test_functions():
