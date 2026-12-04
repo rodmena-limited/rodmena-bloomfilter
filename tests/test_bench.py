@@ -69,3 +69,20 @@ def test_rival_adapter_adds_finds_and_rarely_reports_absent_keys(name):
             adapter.updater(bulk, kind)(scenarios.make_keys(kind, 0, 5000))
             assert adapter.tester(bulk, kind)(scenarios.make_keys(kind, 0, 5000)) == 5000
     assert adapter.kinds == (("str",) if name == "simplebloom" else ("bytes", "str", "int"))
+
+
+def test_our_adapter_adds_finds_and_rarely_reports_absent_keys():
+    adapter = rivals.OURS
+    assert adapter.available() is True
+    assert adapter.name not in rivals.ADAPTERS                # reported beside the rivals, not as one of them
+    for kind in ("bytes", "str", "int"):
+        f = adapter.make(5000, 0.01)
+        adapter.adder(f, kind)(scenarios.make_keys(kind, 0, 5000))
+        assert adapter.tester(f, kind)(scenarios.make_keys(kind, 0, 5000)) == 5000
+        assert adapter.tester(f, kind)(scenarios.make_keys(kind, 5000, 5000)) < 150
+        assert adapter.bits(f) == 48064                       # ceil(5000 * 9.6103) + 7 = 48059, up to 64s
+        bulk = adapter.make(5000, 0.01)
+        counted = adapter.updater(bulk, kind)(scenarios.make_keys(kind, 0, 5000))
+        assert 4950 <= counted <= 5000                        # a few keys already look present when added
+        assert bulk.to_bytes() == f.to_bytes()
+    assert adapter.kinds == ("bytes", "str", "int")

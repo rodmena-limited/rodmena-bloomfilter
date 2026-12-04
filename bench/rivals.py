@@ -129,4 +129,18 @@ class PyBloomLive(Adapter):
         return f.num_bits
 
 
+class Ours(Adapter):
+    name, module = "rodmena-bloomfilter", "rodmena_bloomfilter"
+
+    def make(self, capacity, fpr):
+        return importlib.import_module("rodmena_bloomfilter").BloomFilter(capacity, fpr)
+
+    def updater(self, f, kind):
+        return f.update
+
+    def bits(self, f):
+        return f.num_bits
+
+
+OURS = Ours()
 ADAPTERS = {a.name: a for a in (RBloom(), FastBloomRs(), SimpleBloom(), PyBloomFilterMmap(), PyBloomLive())}

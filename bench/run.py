@@ -70,8 +70,8 @@ def environment(cpu):
             "implementation": sys.implementation.name, "cpu_model": model, "pinned_cpu": cpu,
             "load_average": pathlib.Path("/proc/loadavg").read_text().split()[:3],
             "capacity": scenarios.CAPACITY, "fpr": scenarios.FPR, "chunk": scenarios.CHUNK,
-            "versions": {name: importlib.metadata.version(name)
-                         for name, a in rivals.ADAPTERS.items() if a.available()}}
+            "versions": {a.name: importlib.metadata.version(a.name)
+                         for a in (rivals.OURS, *rivals.ADAPTERS.values()) if a.available()}}
 
 
 def main(argv):
@@ -84,8 +84,8 @@ def main(argv):
     report = {"environment": environment(cpu), "rows": [], "not_run": []}
     gc.disable()
     with perfcount.Counters() as counters:
-        for name in scenarios.RIVALS:
-            adapter = rivals.ADAPTERS[name]
+        for adapter in (rivals.OURS, *(rivals.ADAPTERS[name] for name in scenarios.RIVALS)):
+            name = adapter.name
             if a.only and a.only != name:
                 continue
             if not adapter.available():
