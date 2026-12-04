@@ -14,3 +14,4 @@ __pycache__/
 .hypothesis/
 .ruff_cache/
 /out/
+.issue.db
