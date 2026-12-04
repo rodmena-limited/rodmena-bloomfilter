@@ -62,6 +62,10 @@ RBF_INTERNAL void rbf_sys_reset_stats(void) {
 }
 #endif /* RBF_TESTING */
 
+RBF_INTERNAL size_t rbf_round_up_cacheline(size_t bytes) {
+    return (bytes + RBF_CACHELINE - 1) & ~(size_t)(RBF_CACHELINE - 1);
+}
+
 static int rbf_alloc_uses_mmap(size_t bytes) {
 #ifdef RBF_SANITIZE
     (void)bytes;
@@ -82,7 +86,7 @@ RBF_INTERNAL void *rbf_alloc_aligned(size_t bytes) {
         void *m = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         return m == MAP_FAILED ? NULL : m;
     }
-    size_t rounded = (bytes + RBF_CACHELINE - 1) & ~(size_t)(RBF_CACHELINE - 1);
+    size_t rounded = rbf_round_up_cacheline(bytes);
     void *p = NULL;
     int rc = posix_memalign(&p, RBF_CACHELINE, rounded);
     if (rc != 0) {

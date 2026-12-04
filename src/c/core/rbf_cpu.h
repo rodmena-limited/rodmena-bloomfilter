@@ -11,4 +11,9 @@ RBF_INTERNAL rbf_impl rbf_cpu_impl(void);
 RBF_INTERNAL int rbf_cpu_force(rbf_impl want);
 RBF_INTERNAL const char *rbf_cpu_impl_name(void);
 
+#ifdef RBF_TESTING
+/* Override detection: 0 = no AVX2, 1 = AVX2, -1 = ask the CPU. */
+RBF_INTERNAL void rbf_cpu_test_set_detected(int has_avx2);
+#endif
+
 #endif

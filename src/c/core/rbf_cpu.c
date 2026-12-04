@@ -3,7 +3,19 @@
 
 static int rbf_cpu_forced = RBF_IMPL_AUTO;
 
+#ifdef RBF_TESTING
+static int rbf_cpu_detect_override = -1;
+
+RBF_INTERNAL void rbf_cpu_test_set_detected(int has_avx2) {
+    __atomic_store_n(&rbf_cpu_detect_override, has_avx2, __ATOMIC_RELAXED);
+}
+#endif
+
 RBF_INTERNAL int rbf_cpu_has_avx2(void) {
+#ifdef RBF_TESTING
+    int forced = __atomic_load_n(&rbf_cpu_detect_override, __ATOMIC_RELAXED);
+    if (forced >= 0) return forced;
+#endif
 #if defined(__x86_64__)
     /* gcc returns the feature bit (1024 for avx2), clang returns 1:
      * normalise, or an "== 1" test silently disables AVX2 under gcc. */

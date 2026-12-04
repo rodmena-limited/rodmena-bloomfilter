@@ -24,6 +24,7 @@ typedef enum {
     RBF_SYS__COUNT
 } rbf_sys_id;
 
+RBF_INTERNAL size_t rbf_round_up_cacheline(size_t bytes);
 /* Zeroed, 64-byte-aligned memory. NULL with errno set on failure. */
 RBF_INTERNAL void *rbf_alloc_aligned(size_t bytes);
 RBF_INTERNAL void rbf_free_aligned(void *p, size_t bytes);

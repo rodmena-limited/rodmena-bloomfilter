@@ -25,6 +25,6 @@ case "$LOC" in
     "$(realpath "$VENV")"/lib/*/site-packages/rodmena_bloomfilter/__init__.py) ;;
     *) echo "FAIL: package resolved to $LOC, not the installed wheel"; exit 1 ;;
 esac
-OUT="$("$PYBIN" -m pytest -p no:cacheprovider "$@" 2>&1)" || { echo "$OUT" | tail -40; exit 1; }
+OUT="$("$PYBIN" -m pytest -p no:cacheprovider --basetemp="out/pytest-tmp-$TAG" "$@" 2>&1)" || { echo "$OUT" | tail -40; exit 1; }
 echo "$OUT" | grep -q "needs the package imported from an installed wheel" && { echo "FAIL: wheel-only tests were skipped"; exit 1; }
 echo "[$ABI] $(basename "$WHEEL"): $(echo "$OUT" | tail -1)"

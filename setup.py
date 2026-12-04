@@ -11,6 +11,7 @@ import platform
 from pathlib import Path
 
 from setuptools import Extension, setup
+from setuptools.command.build_ext import build_ext
 
 ROOT = Path(__file__).parent
 CSRC = ROOT / "src" / "c"
@@ -47,7 +48,23 @@ elif MODE == "sanitize":
 else:
     raise SystemExit(f"unknown RBF_BUILD={MODE!r}")
 
+class BuildExt(build_ext):
+    """Always recompile.
+
+    Object files left in build/ may come from another flavour (a dev build with
+    test hooks), another compiler or another libc: cibuildwheel copies the whole
+    project, build/ included, into its containers. Reusing them once put test
+    hooks into a release wheel. The extension is one translation unit, so a
+    forced rebuild costs a few seconds.
+    """
+
+    def finalize_options(self):
+        super().finalize_options()
+        self.force = True
+
+
 setup(
+    cmdclass={"build_ext": BuildExt},
     ext_modules=[
         Extension(
             "rodmena_bloomfilter._ext",

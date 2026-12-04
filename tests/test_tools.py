@@ -171,3 +171,95 @@ def test_coverage_reset_removes_only_gcda_files(tmp_path):
     make_tree(tmp_path, {"a/x.gcda": "", "a/b/y.gcda": "", "a/x.gcno": "", "a/keep.c": ""})
     assert coverage_report.reset([tmp_path / "a", tmp_path / "missing"]) == 2
     assert sorted(p.name for p in tmp_path.rglob("*") if p.is_file()) == ["keep.c", "x.gcno"]
+
+
+import mutate  # noqa: E402
+
+C_SNIPPET = '''#include <a + b>
+static int f(int a, int b) {   /* a == b in a comment */
+    const char *s = "x && y";   // c <= d
+    if (a == b && a <= 10) return a + b;
+    x->y <<= 2; p++;
+    return 0x1F + 7u + 1.5;
+}
+'''
+
+
+def test_mutation_sites_skip_comments_strings_preprocessor_and_untouchable_tokens():
+    assert [(no, orig, repl) for no, _, orig, repl in mutate.sites(C_SNIPPET)] == [
+        (4, "==", "!="), (4, "&&", "||"), (4, "<=", "<"), (4, "10", "11"), (4, " + ", " - "),
+        (5, "2", "3"), (5, "++", "--"),
+        (6, " + ", " - "), (6, "7", "8"), (6, " + ", " - "),
+    ]
+
+
+def test_mutation_apply_changes_exactly_one_token():
+    site = mutate.sites(C_SNIPPET)[0]
+    mutated = mutate.apply(C_SNIPPET, site)
+    assert mutated.splitlines()[3] == "    if (a != b && a <= 10) return a + b;"
+    assert [a for a, b in zip(C_SNIPPET.splitlines(), mutated.splitlines()) if a != b] == [
+        "    if (a == b && a <= 10) return a + b;"]
+
+
+def mini_project(tmp_path):
+    """A core with one tested function and one untested function."""
+    make_tree(tmp_path, {
+        "src/c/core/a.c": "static int add(int a, int b) { return a + b; }\n"
+                          "static int is_seven(int a) { return a == 7; }\n"
+                          "#ifdef NEVER_DEFINED\n"
+                          "static int dead(int a) { return a + 2; }\n"
+                          "#endif\n"
+                          "static int past_end(void) { int v[4] = {0}; int s = 0;\n"
+                          "    for (int i = 0; i < 4; i++) s += v[i];\n"
+                          "    return s; }\n",
+        "src/c/core/skip_neon.c": "static int n(int a) { return a + 1; }\n",
+        "tests/c/test_main.c": '#include "core/a.c"\n'
+                               "int main(void) { (void)is_seven; (void)past_end();\n"
+                               "    return add(2, 3) == 5 ? 0 : 1; }\n",
+    })
+    cfg = mutate.Config(root=tmp_path)
+    cfg.flags = ["-std=gnu11", "-O0", "-w", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
+    return cfg
+
+
+def test_mutation_runner_kills_the_tested_line_and_reports_the_untested_survivor(tmp_path):
+    cfg = mini_project(tmp_path)
+    all_sites = cfg.all_sites()
+    # The NEON file is not a mutation target; columns are incidental.
+    described = [(no, orig.strip(), repl.strip()) for _, no, _, orig, repl in all_sites]
+    assert described == [
+        (1, "+", "-"),                      # exercised and checked
+        (2, "==", "!="), (2, "7", "8"),     # never checked
+        (4, "+", "-"), (4, "2", "3"),       # inside a preprocessor branch that is not compiled
+        (6, "4", "5"), (6, "0", "1"), (6, "0", "1"),
+        (7, "0", "1"), (7, "<", "<="), (7, "4", "5"), (7, "++", "--"), (7, "+=", "-="),
+    ]
+    results = mutate.run(cfg, all_sites, jobs=2)
+    verdicts = dict(zip(described, (results[mutate.mutant_id(m)] for m in all_sites)))
+    assert verdicts[(1, "+", "-")] == "killed"
+    assert verdicts[(2, "==", "!=")] == "survived"
+    assert verdicts[(4, "+", "-")] == "identical" and verdicts[(4, "2", "3")] == "identical"
+    assert verdicts[(7, "<", "<=")] == "killed"       # reads past the array: caught by ASan only
+    assert verdicts[(7, "++", "--")] in ("killed", "timeout")
+
+
+def test_mutation_score_and_gate():
+    results = {"a": "killed", "b": "killed", "c": "timeout", "d": "survived", "e": "compile-fail"}
+    s = mutate.score(results, equivalents={})
+    assert (s["killed"], s["timeout"], s["survived"], s["compile-fail"]) == (2, 1, 1, 1)
+    assert mutate.score({"a": "killed", "z": "identical"}, {})["rate"] == 1.0   # identical: not counted
+    assert s["rate"] == 0.75 and s["unjustified_survivors"] == ["d"]
+    assert mutate.verdict(s) == ["kill rate 0.750 < 0.8"]
+    justified = mutate.score(results, equivalents={"d": "cannot change behaviour because ..."})
+    assert justified["rate"] == 1.0 and justified["equivalent"] == 1
+    assert mutate.verdict(justified) == ["equivalent mutants 25.0% > 10% cap"]
+    ok = mutate.score({**{str(i): "killed" for i in range(19)}, "x": "survived"}, {})
+    assert ok["rate"] == 0.95 and mutate.verdict(ok) == []
+
+
+def test_mutation_refuses_to_run_when_the_unmutated_harness_fails(tmp_path):
+    cfg = mini_project(tmp_path)
+    cfg.test_main.write_text('#include "core/a.c"\nint main(void) { (void)is_seven; (void)add; return 1; }\n')
+    import pytest
+    with pytest.raises(SystemExit, match="unmutated harness fails"):
+        mutate.run(cfg, cfg.all_sites(), jobs=1)

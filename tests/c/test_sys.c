@@ -113,6 +113,66 @@ TEST(cpu_force_selects_path_and_auto_restores) {
     CHECK_EQ(rbf_cpu_force((rbf_impl)99), -1);
 }
 
+TEST(sys_round_up_to_cacheline_values) {
+    CHECK_EQ(rbf_round_up_cacheline(0), 0);
+    CHECK_EQ(rbf_round_up_cacheline(1), 64);
+    CHECK_EQ(rbf_round_up_cacheline(63), 64);
+    CHECK_EQ(rbf_round_up_cacheline(64), 64);
+    CHECK_EQ(rbf_round_up_cacheline(65), 128);
+    CHECK_EQ(rbf_round_up_cacheline(4096), 4096);
+}
+
+TEST(sys_alloc_switches_to_mmap_exactly_at_the_threshold) {
+    CHECK_EQ(rbf_alloc_uses_mmap(((size_t)1 << 20) - 1), 0);
+    CHECK_EQ(rbf_alloc_uses_mmap((size_t)1 << 20), 1);
+    CHECK_EQ(rbf_alloc_uses_mmap(1), 0);
+}
+
+TEST(sys_alloc_size_limits) {
+    errno = 0;
+    CHECK(rbf_alloc_aligned(SIZE_MAX - 63) == NULL);      /* would overflow rounding */
+    CHECK_EQ(errno, EINVAL);
+    errno = 0;
+    CHECK(rbf_alloc_aligned(SIZE_MAX - 64) == NULL);      /* accepted, then the kernel refuses */
+    CHECK_EQ(errno, ENOMEM);
+    errno = 0;
+    CHECK(rbf_alloc_aligned((size_t)1 << 60) == NULL);
+    CHECK_EQ(errno, ENOMEM);
+}
+
+TEST(sys_fault_applies_to_the_mmap_path_too) {
+    rbf_fault_arm(RBF_SYS_ALLOC, 1, ENOMEM);
+    errno = 0;
+    CHECK(rbf_alloc_aligned((size_t)4 << 20) == NULL);
+    CHECK_EQ(errno, ENOMEM);
+    rbf_fault_disarm();
+}
+
+TEST(cpu_impl_name_follows_the_forced_path) {
+    CHECK_EQ(rbf_cpu_force(RBF_IMPL_SCALAR), 0);
+    CHECK_EQ(strcmp(rbf_cpu_impl_name(), "scalar"), 0);
+    if (rbf_cpu_has_avx2()) {
+        CHECK_EQ(rbf_cpu_force(RBF_IMPL_AVX2), 0);
+        CHECK_EQ(strcmp(rbf_cpu_impl_name(), "avx2"), 0);
+    }
+    CHECK_EQ(rbf_cpu_force(RBF_IMPL_AUTO), 0);
+}
+
+TEST(cpu_without_avx2_runs_scalar_and_refuses_the_avx2_path) {
+    rbf_cpu_test_set_detected(0);                 /* simulate an older CPU */
+    CHECK_EQ(rbf_cpu_has_avx2(), 0);
+    CHECK_EQ(rbf_cpu_force(RBF_IMPL_AUTO), 0);
+    CHECK_EQ(rbf_cpu_impl(), RBF_IMPL_SCALAR);
+    CHECK_EQ(strcmp(rbf_cpu_impl_name(), "scalar"), 0);
+    CHECK_EQ(rbf_cpu_force(RBF_IMPL_AVX2), -1);
+    CHECK_EQ(rbf_cpu_impl(), RBF_IMPL_SCALAR);    /* a refused force changes nothing */
+    rbf_cpu_test_set_detected(1);                 /* simulate a newer CPU */
+    CHECK_EQ(rbf_cpu_has_avx2(), 1);
+    CHECK_EQ(rbf_cpu_impl(), RBF_IMPL_AVX2);
+    rbf_cpu_test_set_detected(-1);                /* back to real detection */
+    CHECK_EQ(rbf_cpu_has_avx2(), cpuinfo_has_avx2());
+}
+
 static void run_sys_tests(void) {
     RUN(sys_alloc_small_is_aligned_and_zeroed);
     RUN(sys_alloc_large_is_aligned_and_zeroed);
@@ -122,4 +182,10 @@ static void run_sys_tests(void) {
     RUN(sys_fault_is_per_call_id_and_can_be_disarmed);
     RUN(cpu_detection_matches_proc_cpuinfo);
     RUN(cpu_force_selects_path_and_auto_restores);
+    RUN(sys_round_up_to_cacheline_values);
+    RUN(sys_alloc_switches_to_mmap_exactly_at_the_threshold);
+    RUN(sys_alloc_size_limits);
+    RUN(sys_fault_applies_to_the_mmap_path_too);
+    RUN(cpu_impl_name_follows_the_forced_path);
+    RUN(cpu_without_avx2_runs_scalar_and_refuses_the_avx2_path);
 }
