@@ -2,6 +2,7 @@
 import pathlib
 import sys
 import time
+import zlib
 
 import pytest
 
@@ -46,9 +47,22 @@ def test_instruction_count_doubles_when_the_work_doubles(counters):
     assert 1.95 < two.instructions / one.instructions < 2.05
 
 
+def crc_of(nbytes):
+    """Work whose instruction count depends on nothing but its input: one C loop, no allocation.
+
+    (A Python loop is not such a workload: its count moves by about 1.7 % with the state of
+    the interpreter's allocator, measured here as 218.2M against 221.8M for the same loop.)
+    """
+    data = bytes(nbytes)
+    return lambda: zlib.crc32(data)
+
+
 def test_instruction_count_repeats_within_one_percent(counters):
-    a, b = best(counters, spin(300_000)), best(counters, spin(300_000))
+    a, b = best(counters, crc_of(8_000_000)), best(counters, crc_of(8_000_000))
+    assert a.instructions > 10_000_000
     assert abs(a.instructions - b.instructions) / a.instructions < 0.01
+    more = best(counters, crc_of(8_240_000))                 # control: 3 % more work is seen as 3 % more
+    assert 0.02 < (more.instructions - a.instructions) / a.instructions < 0.04
 
 
 def test_cycles_are_counted_and_a_sleep_costs_almost_none(counters):
