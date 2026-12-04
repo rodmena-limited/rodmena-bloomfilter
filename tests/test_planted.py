@@ -1,0 +1,70 @@
+"""Positive controls for the Q4 tools: each tool must report a planted defect.
+
+A sanitizer, analyzer or valgrind run that reports nothing on the real code is
+evidence only if the same tool is shown to report something here.
+"""
+import pathlib
+import shutil
+import subprocess
+
+import pytest
+
+PLANTED = pathlib.Path(__file__).resolve().parent / "planted"
+
+
+def need(tool):
+    if shutil.which(tool) is None:
+        pytest.skip(f"NOT RUN: {tool} is not installed")
+
+
+def build_and_run(tmp_path, source, flags, compiler="clang"):
+    need(compiler)
+    binary = tmp_path / "planted.bin"
+    subprocess.run([compiler, "-O0", "-g", *flags, str(PLANTED / source), "-o", str(binary), "-lpthread"],
+                   check=True, capture_output=True)
+    return subprocess.run([str(binary)], capture_output=True, text=True)
+
+
+def test_asan_reports_the_planted_heap_overflow(tmp_path):
+    r = build_and_run(tmp_path, "heap_overflow.c", ["-fsanitize=address"])
+    assert r.returncode != 0 and "heap-buffer-overflow" in r.stderr
+
+
+def test_planted_heap_overflow_is_silent_without_asan(tmp_path):
+    # The control itself: without the tool the defect goes unnoticed.
+    r = build_and_run(tmp_path, "heap_overflow.c", [])
+    assert r.returncode == 0 and r.stderr == ""
+
+
+def test_ubsan_reports_the_planted_signed_overflow(tmp_path):
+    r = build_and_run(tmp_path, "signed_overflow.c", ["-fsanitize=undefined", "-fno-sanitize-recover=all"])
+    assert r.returncode != 0 and "signed integer overflow" in r.stderr
+
+
+def test_tsan_reports_the_planted_data_race(tmp_path):
+    r = build_and_run(tmp_path, "data_race.c", ["-fsanitize=thread"])
+    assert r.returncode != 0 and "data race" in r.stderr
+
+
+def test_valgrind_reports_the_planted_leak(tmp_path):
+    need("valgrind")
+    need("gcc")
+    binary = tmp_path / "leak.bin"
+    subprocess.run(["gcc", "-O0", "-g", str(PLANTED / "leak.c"), "-o", str(binary)], check=True)
+    r = subprocess.run(["valgrind", "-q", "--leak-check=full", "--error-exitcode=9", str(binary)],
+                       capture_output=True, text=True)
+    assert r.returncode == 9 and "definitely lost" in r.stderr
+
+
+def test_static_analyzer_reports_the_planted_null_dereference():
+    need("clang")
+    r = subprocess.run(["clang", "--analyze", "-Xclang", "-analyzer-output=text", str(PLANTED / "null_deref.c")],
+                       capture_output=True, text=True)
+    assert "Dereference of null pointer" in r.stderr
+
+
+def test_clang_tidy_reports_the_planted_null_dereference():
+    need("clang-tidy")
+    r = subprocess.run(["clang-tidy", "--quiet", str(PLANTED / "null_deref.c"), "--"],
+                       capture_output=True, text=True, cwd=PLANTED.parent.parent)
+    assert r.returncode != 0 and "clang-analyzer-core.NullDereference" in r.stdout

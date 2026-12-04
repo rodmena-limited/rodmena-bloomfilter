@@ -1,6 +1,9 @@
 """Self-tests for the gate tools. Each plants a defect the tool must report (Q3, Q5, method)."""
 import pathlib
+import shutil
 import sys
+
+import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -203,6 +206,8 @@ def test_mutation_apply_changes_exactly_one_token():
 
 def mini_project(tmp_path):
     """A core with one tested function and one untested function."""
+    if shutil.which("clang") is None:
+        pytest.skip("NOT RUN: clang (with sanitizer runtimes) is not installed")
     make_tree(tmp_path, {
         "src/c/core/a.c": "static int add(int a, int b) { return a + b; }\n"
                           "static int is_seven(int a) { return a == 7; }\n"
@@ -260,6 +265,5 @@ def test_mutation_score_and_gate():
 def test_mutation_refuses_to_run_when_the_unmutated_harness_fails(tmp_path):
     cfg = mini_project(tmp_path)
     cfg.test_main.write_text('#include "core/a.c"\nint main(void) { (void)is_seven; (void)add; return 1; }\n')
-    import pytest
     with pytest.raises(SystemExit, match="unmutated harness fails"):
         mutate.run(cfg, cfg.all_sites(), jobs=1)
