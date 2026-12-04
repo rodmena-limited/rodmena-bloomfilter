@@ -29,6 +29,11 @@ RBF_INTERNAL size_t rbf_round_up_cacheline(size_t bytes);
 RBF_INTERNAL void *rbf_alloc_aligned(size_t bytes);
 RBF_INTERNAL void rbf_free_aligned(void *p, size_t bytes);
 
+/* Short-lived scratch memory (encoded keys, copy buffers): plain malloc, unzeroed.
+ * NULL with errno = ENOMEM on failure. A zero-byte request returns a valid pointer. */
+RBF_INTERNAL void *rbf_scratch_alloc(size_t bytes);
+RBF_INTERNAL void rbf_scratch_free(void *p);
+
 #ifdef RBF_TESTING
 /* Make the nth call (1-based, counted from now) with this id fail once. */
 RBF_INTERNAL void rbf_fault_arm(rbf_sys_id id, long nth, int err);

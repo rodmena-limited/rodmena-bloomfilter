@@ -25,6 +25,7 @@ usage: mutate.py [--count 300] [--jobs 3] [--list]
 import argparse
 import concurrent.futures
 import json
+import os
 import pathlib
 import random
 import re
@@ -99,8 +100,11 @@ class Config:
         self.work = self.root / "out" / "mut"
         self.flags = ["-std=gnu11", "-march=x86-64", "-O1", "-w", "-D_GNU_SOURCE",
                       "-DRBF_TESTING=1", f"-I{self.root / 'tests' / 'c'}",
+                      "-isystem", str(self.include / "vendor"),
                       "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
         self.reference_objects = {}
+        # The tests request impossible allocations on purpose and expect NULL back.
+        self.env = dict(os.environ, ASAN_OPTIONS="allocator_may_return_null=1")
 
     def sources(self):
         core = self.include / "core"
@@ -153,7 +157,7 @@ def run_one(cfg, m, slot, timeout):
                    check=True, capture_output=True)
     try:
         rc = subprocess.run([str(binary)], capture_output=True, timeout=timeout, cwd=cfg.work,
-                            check=False).returncode
+                            env=cfg.env, check=False).returncode
     except subprocess.TimeoutExpired:
         return "timeout"
     return "survived" if rc == 0 else "killed"
@@ -166,7 +170,7 @@ def baseline_seconds(cfg):
     subprocess.run([cfg.cc, *cfg.flags, f"-I{cfg.include}", str(cfg.test_main), "-o", str(binary),
                     "-lm", "-lpthread"], check=True, capture_output=True)
     t0 = time.monotonic()
-    rc = subprocess.run([str(binary)], capture_output=True, cwd=cfg.work, check=False).returncode
+    rc = subprocess.run([str(binary)], capture_output=True, cwd=cfg.work, env=cfg.env, check=False).returncode
     if rc != 0:
         raise SystemExit("mutation: the unmutated harness fails; fix the tests first")
     return time.monotonic() - t0

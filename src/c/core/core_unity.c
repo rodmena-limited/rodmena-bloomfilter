@@ -6,3 +6,4 @@
 #include "core/rbf_core.h"
 #include "core/rbf_sys.c"
 #include "core/rbf_cpu.c"
+#include "core/rbf_hash.c"

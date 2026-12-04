@@ -110,7 +110,7 @@ TEST(cpu_force_selects_path_and_auto_restores) {
     }
     CHECK_EQ(rbf_cpu_force(RBF_IMPL_AUTO), 0);
     CHECK_EQ(rbf_cpu_impl(), rbf_cpu_has_avx2() ? RBF_IMPL_AVX2 : RBF_IMPL_SCALAR);
-    CHECK_EQ(rbf_cpu_force((rbf_impl)99), -1);
+    CHECK_EQ(rbf_cpu_force(99), -1);
 }
 
 TEST(sys_round_up_to_cacheline_values) {

@@ -23,7 +23,8 @@ depends = sorted(
     if p.suffix in {".c", ".h", ".inc"} and p.name != "_ext.c"
 )
 
-cflags = ["-std=gnu11", "-fvisibility=hidden"]
+# Vendored headers are included as system headers: -Werror is for our code, not theirs.
+cflags = ["-std=gnu11", "-fvisibility=hidden", "-isystem", "src/c/vendor"]
 ldflags = []
 macros = []
 if platform.machine() in {"x86_64", "AMD64"}:

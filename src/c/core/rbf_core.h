@@ -23,5 +23,6 @@
 #include "core/rbf_const.h"
 #include "core/rbf_sys.h"
 #include "core/rbf_cpu.h"
+#include "core/rbf_hash.h"
 
 #endif

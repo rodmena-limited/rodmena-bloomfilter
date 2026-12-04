@@ -7,10 +7,12 @@
 #include "core/core_unity.c"
 #include "rbf_test.h"
 #include "test_sys.c"
+#include "test_hash.c"
 
 int main(int argc, char **argv) {
     rbf_t_filter = argc > 1 ? argv[1] : NULL;
     run_sys_tests();
+    run_hash_tests();
     printf("%d tests, %d checks, %d failures\n", rbf_t_tests, rbf_t_checks, rbf_t_fail);
     return rbf_t_fail ? 1 : 0;
 }

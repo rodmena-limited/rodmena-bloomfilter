@@ -2,12 +2,19 @@
 PY       ?= .venv/bin/python
 CC_GCC   ?= gcc
 CC_CLANG ?= clang
-BASE     := -std=gnu11 -march=x86-64 -mtune=generic -Isrc/c -Itests/c -D_GNU_SOURCE -DRBF_TESTING=1
+# Vendored headers are system headers: our warning and analyzer settings do not apply to them.
+# OVERLAY: extra include flags searched before src/c (used to plant a defect for a tool self-test).
+OVERLAY  ?=
+BASE     := -std=gnu11 -march=x86-64 -mtune=generic $(OVERLAY) -Isrc/c -isystem src/c/vendor -Itests/c -D_GNU_SOURCE -DRBF_TESTING=1
 WARN     := -Wall -Wextra -Werror
 SAN      := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+# The tests ask for impossible allocations on purpose and expect NULL, not a sanitizer abort.
+SANOPT   := allocator_may_return_null=1
 # Test temp files stay inside the project: /tmp is on-access virus-scanned on the
 # development machine, which stalls linking of sanitizer binaries for minutes.
 TMP      := --basetemp=out/pytest-tmp
+# CPython's headers as system headers: findings inside them are not ours to fix.
+PYINC    := -isystem $(shell $(PY) -c "import sysconfig; print(sysconfig.get_paths()['include'])")
 CSOURCES := $(shell find src/c tests/c -name '*.[ch]' -o -name '*.inc')
 
 .PHONY: dev test test-c test-py gates lint coverage sanitize tsan analyze valgrind mutate sdist wheels
@@ -53,28 +60,39 @@ coverage:
 sanitize:
 	@mkdir -p out
 	$(CC_CLANG) $(BASE) $(WARN) -O1 -g $(SAN) tests/c/test_main.c -o out/test_core_asan -lm -lpthread
-	out/test_core_asan > out/test_core_asan.log 2>&1 || (tail -30 out/test_core_asan.log; exit 1)
+	ASAN_OPTIONS=$(SANOPT) out/test_core_asan > out/test_core_asan.log 2>&1 || (tail -30 out/test_core_asan.log; exit 1)
 	@tail -1 out/test_core_asan.log
 	RBF_BUILD=sanitize CC=$(CC_CLANG) $(PY) setup.py -q build_ext --inplace --force --build-temp build/temp.san
 	@readelf -Ws --dyn-syms src/rodmena_bloomfilter/_ext.*.so | grep -q __asan_init \
 	    || (echo "sanitize: the built extension is NOT instrumented"; exit 1)
-	LD_PRELOAD=$$($(CC_CLANG) -print-file-name=libclang_rt.asan.so) ASAN_OPTIONS=detect_leaks=0 PYTHONPATH=src \
+	LD_PRELOAD=$$($(CC_CLANG) -print-file-name=libclang_rt.asan.so) ASAN_OPTIONS=detect_leaks=0:$(SANOPT) PYTHONPATH=src \
 	    $(PY) -m pytest -q -p no:cacheprovider $(TMP) --ignore=tests/test_planted.py --ignore=tests/test_tools.py
 
 # Q4: clang ThreadSanitizer over the C harness (the binding needs a TSan-built CPython: not run).
 tsan:
 	@mkdir -p out
 	$(CC_CLANG) $(BASE) $(WARN) -O1 -g -fsanitize=thread tests/c/test_main.c -o out/test_core_tsan -lm -lpthread
-	out/test_core_tsan > out/test_core_tsan.log 2>&1 || (tail -30 out/test_core_tsan.log; exit 1)
+	TSAN_OPTIONS=$(SANOPT) out/test_core_tsan > out/test_core_tsan.log 2>&1 || (tail -30 out/test_core_tsan.log; exit 1)
 	@tail -1 out/test_core_tsan.log
 
 # Q4: static analysis. Any analyzer output at all is a failure.
+# The code base is one translation unit built from #included .c files. By default the
+# analyzer only starts from functions written in the main file, and clang-tidy hides
+# findings in included files, so both would look at almost nothing here: ANALYZE and
+# TIDY turn that off. `make analyze-selftest` plants a bug in an included file of the
+# core and of the binding and requires this target to fail.
+ANALYZE := $(CC_CLANG) --analyze -Xclang -analyzer-output=text -Xclang -analyzer-opt-analyze-headers
+TIDY    := clang-tidy --quiet --header-filter='(src/c/(core|ext)|tests/c)/' \
+           --extra-arg=-Xclang --extra-arg=-analyzer-opt-analyze-headers
 analyze:
 	@mkdir -p out
-	$(CC_CLANG) --analyze -Xclang -analyzer-output=text $(BASE) tests/c/test_main.c -o out/analyze.plist 2> out/analyze.log
+	$(ANALYZE) $(BASE) tests/c/test_main.c -o out/analyze.plist 2> out/analyze.log
 	@if [ -s out/analyze.log ]; then cat out/analyze.log; exit 1; fi
-	clang-tidy --quiet tests/c/test_main.c -- $(BASE)
-	@echo "analyze: clang --analyze and clang-tidy report nothing"
+	$(TIDY) tests/c/test_main.c -- $(BASE)
+	$(ANALYZE) $(BASE) $(PYINC) src/c/ext/_ext.c -o out/analyze_ext.plist 2> out/analyze_ext.log
+	@if [ -s out/analyze_ext.log ]; then cat out/analyze_ext.log; exit 1; fi
+	$(TIDY) src/c/ext/_ext.c -- $(BASE) $(PYINC)
+	@echo "analyze: clang --analyze and clang-tidy report nothing (core and binding)"
 
 # Q4: valgrind over the C harness.
 valgrind: out/test_core

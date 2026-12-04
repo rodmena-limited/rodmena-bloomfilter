@@ -31,10 +31,10 @@ RBF_INTERNAL rbf_impl rbf_cpu_impl(void) {
     return rbf_cpu_has_avx2() ? RBF_IMPL_AVX2 : RBF_IMPL_SCALAR;
 }
 
-RBF_INTERNAL int rbf_cpu_force(rbf_impl want) {
+RBF_INTERNAL int rbf_cpu_force(int want) {
     if (want != RBF_IMPL_AUTO && want != RBF_IMPL_SCALAR && want != RBF_IMPL_AVX2) return -1;
     if (want == RBF_IMPL_AVX2 && !rbf_cpu_has_avx2()) return -1;
-    __atomic_store_n(&rbf_cpu_forced, (int)want, __ATOMIC_RELAXED);
+    __atomic_store_n(&rbf_cpu_forced, want, __ATOMIC_RELAXED);
     return 0;
 }
 

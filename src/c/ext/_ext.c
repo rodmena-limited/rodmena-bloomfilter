@@ -11,6 +11,9 @@
 #define EXT_TESTING Py_False
 #endif
 
+#include "ext/ext_key.c"
+#include "ext/ext_testhooks.c"
+
 static PyObject *ext_build_info(PyObject *self, PyObject *noargs) {
     (void)self;
     (void)noargs;
@@ -21,6 +24,7 @@ static PyObject *ext_build_info(PyObject *self, PyObject *noargs) {
 static PyMethodDef ext_methods[] = {
     {"build_info", ext_build_info, METH_NOARGS,
      "build_info() -> dict\n\nScheme id, active SIMD path and whether test hooks are compiled in."},
+    EXT_TEST_METHODS
     {NULL, NULL, 0, NULL},
 };
 

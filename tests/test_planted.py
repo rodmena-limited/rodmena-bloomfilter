@@ -104,3 +104,41 @@ def test_stubtest_accepts_a_matching_stub(tmp_path):
     parent = write_package(tmp_path, "def real(a, b=2):\n    return a\n", "def real(a: int, b: int = 2) -> int: ...\n")
     r = run_stubtest(parent, "planted_pkg")
     assert r.returncode == 0 and "Success: no issues found" in r.stdout
+
+
+ROOT = PLANTED.parent.parent
+NULL_DEREF = """
+static int zz_planted(int flag) {
+    int value = 7;
+    int *q = flag ? &value : NULL;
+    return *q;
+}
+"""
+
+
+def run_analyze(overlay=None):
+    for tool in ("make", "clang", "clang-tidy"):
+        need(tool)
+    cmd = ["make", "-s", "analyze"] + ([f"OVERLAY=-I{overlay}"] if overlay else [])
+    return subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, check=False)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("source", ["core/rbf_cpu.c", "ext/ext_key.c"])
+def test_make_analyze_reports_a_defect_planted_in_an_included_source_file(tmp_path, source):
+    # The code base is one translation unit of #included .c files. An analyzer run that only
+    # looks at the main file sees none of it and reports nothing: this is the control for that.
+    planted = tmp_path / source
+    planted.parent.mkdir(parents=True)
+    planted.write_text((ROOT / "src" / "c" / source).read_text() + NULL_DEREF)
+    r = run_analyze(overlay=tmp_path)
+    assert r.returncode != 0
+    assert "Dereference of null pointer" in r.stdout + r.stderr
+    assert f"{source}:" in r.stdout + r.stderr
+
+
+@pytest.mark.slow
+def test_make_analyze_passes_on_the_real_sources():
+    r = run_analyze()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "report nothing (core and binding)" in r.stdout

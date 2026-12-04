@@ -108,3 +108,10 @@ RBF_INTERNAL void rbf_free_aligned(void *p, size_t bytes) {
     else
         free(p);
 }
+
+RBF_INTERNAL void *rbf_scratch_alloc(size_t bytes) {
+    if (RBF_FAULT(RBF_SYS_SCRATCH)) return NULL;
+    return malloc(bytes ? bytes : 1); /* POSIX: NULL with errno = ENOMEM on failure */
+}
+
+RBF_INTERNAL void rbf_scratch_free(void *p) { free(p); }

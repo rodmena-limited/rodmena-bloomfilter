@@ -63,3 +63,33 @@ def test_extension_links_only_allowed_libraries():
         assert needed - ALLOWED_GLIBC == set()
     else:
         assert [n for n in needed if not n.startswith("libc.musl-")] == []
+
+
+def exported_symbols(path):
+    """Names of the defined dynamic symbols of an ELF file, via readelf."""
+    out = subprocess.run(["readelf", "-W", "--dyn-syms", path], capture_output=True, text=True, check=True).stdout
+    names = set()
+    for line in out.splitlines():
+        fields = line.split()
+        # Num: Value Size Type Bind Vis Ndx Name   (Ndx is UND for imports)
+        if len(fields) < 8 or not fields[0].rstrip(":").isdigit():
+            continue
+        if fields[6] != "UND" and fields[4] in ("GLOBAL", "WEAK"):
+            names.add(fields[7].split("@")[0])
+    return names
+
+
+def test_symbol_parser_sees_exports_in_the_c_library():
+    # Positive control: a shared library that certainly exports functions.
+    libc = next(p for p in pathlib.Path("/proc/self/maps").read_text().split() if "/libc" in p or "/ld-musl" in p)
+    assert {"malloc", "free"} <= exported_symbols(libc)
+
+
+def test_extension_exports_only_its_init_function():
+    # The vendored xxHash and every core function are internal (C1, vendor/README).
+    assert exported_symbols(_ext.__file__) == {"PyInit__ext"}
+
+
+def test_release_wheel_has_no_private_test_functions():
+    assert [name for name in dir(_ext) if name.startswith("_t_")] == []
+    assert [name for name in dir(_ext) if not name.startswith("__")] == ["build_info"]
