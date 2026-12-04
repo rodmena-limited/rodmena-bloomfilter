@@ -10,7 +10,7 @@ SAN      := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-fra
 TMP      := --basetemp=out/pytest-tmp
 CSOURCES := $(shell find src/c tests/c -name '*.[ch]' -o -name '*.inc')
 
-.PHONY: dev test test-c test-py gates lint coverage sanitize analyze valgrind mutate sdist wheels
+.PHONY: dev test test-c test-py gates lint coverage sanitize tsan analyze valgrind mutate sdist wheels
 
 # The dev build always recompiles: the same output file is shared with the
 # coverage and sanitizer flavours, so a stale object would go unnoticed.
@@ -56,8 +56,17 @@ sanitize:
 	out/test_core_asan > out/test_core_asan.log 2>&1 || (tail -30 out/test_core_asan.log; exit 1)
 	@tail -1 out/test_core_asan.log
 	RBF_BUILD=sanitize CC=$(CC_CLANG) $(PY) setup.py -q build_ext --inplace --force --build-temp build/temp.san
+	@readelf -Ws --dyn-syms src/rodmena_bloomfilter/_ext.*.so | grep -q __asan_init \
+	    || (echo "sanitize: the built extension is NOT instrumented"; exit 1)
 	LD_PRELOAD=$$($(CC_CLANG) -print-file-name=libclang_rt.asan.so) ASAN_OPTIONS=detect_leaks=0 PYTHONPATH=src \
 	    $(PY) -m pytest -q -p no:cacheprovider $(TMP) --ignore=tests/test_planted.py --ignore=tests/test_tools.py
+
+# Q4: clang ThreadSanitizer over the C harness (the binding needs a TSan-built CPython: not run).
+tsan:
+	@mkdir -p out
+	$(CC_CLANG) $(BASE) $(WARN) -O1 -g -fsanitize=thread tests/c/test_main.c -o out/test_core_tsan -lm -lpthread
+	out/test_core_tsan > out/test_core_tsan.log 2>&1 || (tail -30 out/test_core_tsan.log; exit 1)
+	@tail -1 out/test_core_tsan.log
 
 # Q4: static analysis. Any analyzer output at all is a failure.
 analyze:
