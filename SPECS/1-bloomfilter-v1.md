@@ -272,7 +272,29 @@ Measured vetting statistic V (limit in brackets), exhaustive over all x in [0, 2
 Controls showing the statistic can fail: four equal constants give pairs 63, triples 4095;
 `1, 3, 5, 7` gives pairs 20.33, triples 672.6 at w = 20, 26 and 32.
 
-## 6. Not verified (kept current)
+## 6. Benchmark scenarios (frozen at M0)
+
+The table lives in `bench/scenarios.py`; `tests/test_bench.py` pins it.
+
+| Item | Value |
+|---|---|
+| Capacity, fpr | 100,000 keys, 0.01, equal on both sides |
+| Key kinds | 16-byte `bytes`, 16-character `str`, 63-bit `int` (2^40 and above, so not cached small ints) |
+| Operations | `add` (one call per key into an empty filter), `hit` and `miss` (one membership test per key on a full filter), `update` (bulk call) |
+| Key objects | created fresh for every pass, so a hash cached on the object cannot be reused |
+| Rivals | rbloom, fastbloom-rs, simplebloom (`str` only), pybloomfiltermmap3, pybloom-live |
+| Measurement | user-space cycles and instructions (`perf_event_open`), one pinned CPU, GC off, CPython 3.13 GIL build |
+| Chunking | each pass is measured in 2,000-key chunks; a chunk during which the thread was preempted is dropped; a pass counts only if at least half its keys survive. `update` is therefore one bulk call per 2,000 keys |
+| Repetitions | 15 passes per row |
+| Outcome | paired ratios rival / ours per pass; 95 % t-interval on the log scale; WIN if the whole interval is above 1, LOSS if below, otherwise INCONCLUSIVE; fewer than 8 usable pairs is INCONCLUSIVE |
+
+Rows a rival does not support (simplebloom with `bytes` or `int`; `update` for simplebloom and
+pybloom-live) are reported as not run, never as wins.
+
+Chunking was added at M0 after the first measurement: on this laptop almost no whole
+100,000-key pass ran without the thread being preempted (0 to 1 clean passes in 3).
+
+## 7. Not verified (kept current)
 
 - aarch64: no wheels; NEON path compile-checked only.
 - Power-loss durability; NFS behaviour (refused, exercised only through the shim).

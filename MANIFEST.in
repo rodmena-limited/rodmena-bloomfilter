@@ -4,4 +4,5 @@ recursive-include src/rodmena_bloomfilter *.py *.pyi py.typed
 recursive-include tests *.py *.c *.h *.bin *.json
 recursive-include tools *.py *.sh *.txt *.json
 recursive-include SPECS *.md
+recursive-include bench *.py *.json
 global-exclude *.so *.o *.gcno *.gcda __pycache__/*

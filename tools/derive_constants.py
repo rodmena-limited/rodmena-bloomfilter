@@ -46,7 +46,8 @@ def blocked_candidates(attempt):
 
 def build_vetter(out_dir, cc="gcc"):
     binary = pathlib.Path(out_dir) / "vet_constants"
-    subprocess.run([cc, "-O2", str(ROOT / "tests" / "c" / "vet_constants.c"), "-o", str(binary)], check=True)
+    subprocess.run([cc, "-O3", "-pthread", str(ROOT / "tests" / "c" / "vet_constants.c"), "-o", str(binary)],
+                   check=True)
     return binary
 
 

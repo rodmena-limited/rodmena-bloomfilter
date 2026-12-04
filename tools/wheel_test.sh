@@ -7,15 +7,18 @@ cd "$(dirname "$0")/.."
 PYSPEC="$1"; shift
 TAG="$(echo "$PYSPEC" | tr -c 'A-Za-z0-9.' '_')"
 VENV=".venvs/$TAG"
-rm -rf "$VENV"
-uv venv -q --python "$PYSPEC" "$VENV"
+uv venv -q --clear --python "$PYSPEC" "$VENV"
 PYBIN="$VENV/bin/python"
 ABI="$("$PYBIN" -c 'import sys,sysconfig; print("cp%d%d%s" % (sys.version_info[0], sys.version_info[1], "t" if sysconfig.get_config_var("Py_GIL_DISABLED") else ""))')"
-WHEEL="$(ls dist/rodmena_bloomfilter-*-"${ABI}"-*.whl 2>/dev/null | head -1 || true)"
-if [ -z "$WHEEL" ]; then
-    uv build -q --wheel --python "$PYBIN" --out-dir dist
-    WHEEL="$(ls dist/rodmena_bloomfilter-*-"${ABI}"-*.whl | head -1)"
-fi
+# Always build now, sdist first and the wheel from that sdist: a wheel left over
+# from an earlier build would test old code and report it as current.
+WHEELDIR="out/wheels/$ABI"
+mkdir -p "$WHEELDIR"
+STAMP="out/wheels/.stamp-$ABI"
+touch "$STAMP"
+uv build -q --python "$PYBIN" --out-dir "$WHEELDIR"
+WHEEL="$(find "$WHEELDIR" -name "rodmena_bloomfilter-*-${ABI}-*.whl" -newer "$STAMP" | head -1)"
+if [ -z "$WHEEL" ]; then echo "FAIL: no fresh $ABI wheel was produced"; exit 1; fi
 uv pip install -q --python "$PYBIN" "$WHEEL" pytest hypothesis
 # xxhash is the independent XXH3 implementation used by oracle tests; optional.
 uv pip install -q --python "$PYBIN" xxhash 2>/dev/null || echo "NOTE: xxhash unavailable for $ABI; oracle tests will be NOT RUN"

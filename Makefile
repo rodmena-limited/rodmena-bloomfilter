@@ -10,7 +10,7 @@ SAN      := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-fra
 TMP      := --basetemp=out/pytest-tmp
 CSOURCES := $(shell find src/c tests/c -name '*.[ch]' -o -name '*.inc')
 
-.PHONY: dev test test-c test-py gates coverage sanitize analyze valgrind mutate sdist wheels
+.PHONY: dev test test-c test-py gates lint coverage sanitize analyze valgrind mutate sdist wheels
 
 # The dev build always recompiles: the same output file is shared with the
 # coverage and sanitizer flavours, so a stale object would go unnoticed.
@@ -33,6 +33,11 @@ test: test-c test-py
 gates:
 	$(PY) tools/check_lines.py
 	$(PY) tools/assert_density.py
+
+# Readable / Understandable: linter, and type stubs checked against the built module.
+lint: dev
+	uvx ruff check .
+	PYTHONPATH=src $(PY) -m mypy.stubtest rodmena_bloomfilter
 
 # Coverage (Q1), gcc -O0: C harness plus Python suite, merged per line.
 coverage:

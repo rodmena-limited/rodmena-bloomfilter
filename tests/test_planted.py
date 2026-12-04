@@ -3,9 +3,12 @@
 A sanitizer, analyzer or valgrind run that reports nothing on the real code is
 evidence only if the same tool is shown to report something here.
 """
+import importlib.util
+import os
 import pathlib
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -68,3 +71,36 @@ def test_clang_tidy_reports_the_planted_null_dereference():
     r = subprocess.run(["clang-tidy", "--quiet", str(PLANTED / "null_deref.c"), "--"],
                        capture_output=True, text=True, cwd=PLANTED.parent.parent, check=False)
     assert r.returncode != 0 and "clang-analyzer-core.NullDereference" in r.stdout
+
+
+def run_stubtest(package_parent, package):
+    if importlib.util.find_spec("mypy") is None:
+        pytest.skip("NOT RUN: mypy (stubtest) is not installed")
+    # PYTHONPATH lets stubtest import the module; MYPYPATH lets mypy find its stub.
+    env = dict(os.environ, PYTHONPATH=str(package_parent), MYPYPATH=str(package_parent),
+               MYPY_CACHE_DIR=str(package_parent / ".mypy_cache"))
+    return subprocess.run([sys.executable, "-m", "mypy.stubtest", package], capture_output=True, text=True,
+                          env=env, check=False)
+
+
+def write_package(tmp_path, runtime, stub):
+    pkg = tmp_path / "planted_pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text(runtime)
+    (pkg / "__init__.pyi").write_text(stub)
+    return tmp_path
+
+
+def test_stubtest_reports_a_planted_stub_that_disagrees_with_the_module(tmp_path):
+    parent = write_package(tmp_path, "def real(a, b=2):\n    return a\n",
+                           "def real(a: int) -> int: ...\ndef ghost(a: int) -> int: ...\n")
+    r = run_stubtest(parent, "planted_pkg")
+    assert r.returncode == 1
+    assert "planted_pkg.ghost is not present at runtime" in r.stdout
+    assert 'planted_pkg.real is inconsistent, stub does not have parameter "b"' in r.stdout
+
+
+def test_stubtest_accepts_a_matching_stub(tmp_path):
+    parent = write_package(tmp_path, "def real(a, b=2):\n    return a\n", "def real(a: int, b: int = 2) -> int: ...\n")
+    r = run_stubtest(parent, "planted_pkg")
+    assert r.returncode == 0 and "Success: no issues found" in r.stdout

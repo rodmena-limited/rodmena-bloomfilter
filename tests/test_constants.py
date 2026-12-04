@@ -1,7 +1,9 @@
 """Scheme-1 constants (SPEC 3.3, 5): frozen values, their derivation, the vetting rule."""
+import os
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
 
 import pytest
@@ -86,3 +88,12 @@ def test_frozen_constants_pass_the_vetting_rule_at_width_32(vetter):
     assert derive_constants.failures(vetter, BLOCKED_C, widths=(32,)) == []
     v = derive_constants.vet(vetter, 32, (1, 3, 5, 7))          # the rule can fail at this width
     assert v["pairs"] > 20 and v["triples"] > 600
+
+
+def test_vetting_result_does_not_depend_on_the_thread_count(vetter):
+    outputs = set()
+    for threads in ("1", "3", "8"):
+        env = dict(os.environ, VET_THREADS=threads)
+        outputs.add(subprocess.run([str(vetter), "20", "1", "3", "5", "7"], capture_output=True, text=True,
+                                   env=env, check=True).stdout)
+    assert outputs == {"pairs=20.333333 triples=672.568909\n"}
