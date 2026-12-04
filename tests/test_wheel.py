@@ -97,4 +97,7 @@ def test_extension_exports_only_its_init_function():
 
 def test_release_wheel_has_no_private_test_functions():
     assert [name for name in dir(_ext) if name.startswith("_t_")] == []
-    assert [name for name in dir(_ext) if not name.startswith("__")] == ["build_info"]
+    # The complete surface of the extension in a release build. A new public name is added here
+    # on purpose, in the commit that introduces it; anything else appearing is a leak.
+    assert [name for name in dir(_ext) if not name.startswith("__")] == ["BloomFilter", "CorruptFilterError",
+                                                                          "build_info"]
