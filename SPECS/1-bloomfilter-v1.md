@@ -301,3 +301,21 @@ Chunking was added at M0 after the first measurement: on this laptop almost no w
 - Binding-level thread sanitizing (needs a TSan-built CPython).
 - Classic at fpr near 1e-9 by direct sampling (needs about 10^12 queries).
 - Rival numbers on any interpreter other than CPython 3.13.
+
+Added at M0 (ticket #2):
+
+- Coverage has been measured on CPython 3.13 only; the 3.14t merge named in Q1 is not set up.
+- Inside the manylinux and musllinux containers only the product tests and the constant
+  vetting run. Not run there (no tool in the image): the sanitizer, analyzer, valgrind and
+  stubtest controls, the mutation self-tests, the perf-counter tests, and the reference-model
+  tests (the PyPI `xxhash` package is not installed there).
+- The "import pulls in only the standard library" test is not run on Python 3.9
+  (`sys.stdlib_module_names` needs 3.10).
+- The sanitizer run of the binding checks that the extension is instrumented (ASan symbols
+  present) but there is no planted defect inside the extension itself yet.
+- The reference model covers key canonicalisation, hashing, Classic, Blocked and Counting with
+  explicit parameters. Sizing and Scalable are not modelled yet.
+- Rival baselines (`bench/baselines/rivals-cp313.json`) were taken on a loaded laptop (load
+  average 4 to 6). Between 54 % and 99 % of keys per row came from undisturbed chunks. They
+  are reference numbers, not gate results; the gate re-measures rivals paired with our code.
+- Three mutants survive (kill rate 0.945); none has been formally justified as equivalent.
