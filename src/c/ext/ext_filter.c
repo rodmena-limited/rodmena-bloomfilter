@@ -1,55 +1,32 @@
-/* rodmena_bloomfilter.BloomFilter: the Classic filter.
- *
- * Lifetime: the payload is allocated when the object is created and released only when
- * the object is destroyed, never in between, so no method can see freed memory.
- * Keys are turned into hash pairs first and applied to the bits afterwards, in chunks:
- * nothing that can call back into Python runs while bits are being changed. */
-
-#define EXT_CHUNK 256
-
-typedef struct {
-    PyObject_HEAD
-    rbf_params params;
-    uint64_t *words;
-} ext_filter;
-
-static PyObject *ext_CorruptFilterError;
-
-static ext_filter *ext_filter_alloc(PyTypeObject *type, const rbf_params *p) {
-    ext_filter *self = (ext_filter *)type->tp_alloc(type, 0);
-    if (self == NULL) return NULL;
-    self->params = *p;
-    self->words = rbf_alloc_aligned((size_t)p->payload_bytes);
-    if (self->words == NULL) {
-        Py_DECREF(self);
-        PyErr_NoMemory();
-        return NULL;
-    }
-    return self;
-}
-
-static void ext_filter_dealloc(PyObject *op) {
-    ext_filter *self = (ext_filter *)op;
-    rbf_free_aligned(self->words, (size_t)self->params.payload_bytes);
-    Py_TYPE(op)->tp_free(op);
-}
+/* rodmena_bloomfilter.BloomFilter: the Classic filter. The object itself, its lifetime and
+ * the rules for writers are in ext_object.c. */
+#include "ext/ext_object.c"
 
 static int ext_require(PyObject *obj, int ok, const char *name, const char *wanted) {
     if (!ok) PyErr_Format(PyExc_TypeError, "%s must be %s, not %.200s", name, wanted, Py_TYPE(obj)->tp_name);
     return ok ? 0 : -1;
 }
 
+/* The `concurrent` argument: absent means False; anything but a bool is refused. */
+static int ext_concurrent_arg(PyObject *obj, int *concurrent) {
+    *concurrent = obj == Py_True;
+    return obj == NULL ? 0 : ext_require(obj, PyBool_Check(obj), "concurrent", "a bool");
+}
+
 /* Every argument is checked before anything is allocated (C13). */
 static PyObject *ext_filter_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) {
-    static char *names[] = {"capacity", "fpr", "seed", NULL};
-    PyObject *capacity_obj, *fpr_obj = NULL, *seed_obj = NULL;
+    static char *names[] = {"capacity", "fpr", "seed", "concurrent", NULL};
+    PyObject *capacity_obj, *fpr_obj = NULL, *seed_obj = NULL, *concurrent_obj = NULL;
     rbf_params p;
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|O$O:BloomFilter", names, &capacity_obj, &fpr_obj, &seed_obj)) {
+    int concurrent;
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|O$OO:BloomFilter", names, &capacity_obj, &fpr_obj, &seed_obj,
+                                     &concurrent_obj)) {
         return NULL;
     }
     if (ext_require(capacity_obj, PyLong_Check(capacity_obj), "capacity", "an int") < 0) return NULL;
     if (fpr_obj != NULL && ext_require(fpr_obj, PyFloat_Check(fpr_obj), "fpr", "a float") < 0) return NULL;
     if (seed_obj != NULL && ext_require(seed_obj, PyLong_Check(seed_obj), "seed", "an int") < 0) return NULL;
+    if (ext_concurrent_arg(concurrent_obj, &concurrent) < 0) return NULL;
 
     int overflow = 0;
     long long capacity = PyLong_AsLongLongAndOverflow(capacity_obj, &overflow); /* cannot fail for an int */
@@ -72,19 +49,26 @@ static PyObject *ext_filter_new(PyTypeObject *type, PyObject *args, PyObject *kw
             return NULL;
         }
     }
-    return (PyObject *)ext_filter_alloc(type, &p);
+    return (PyObject *)ext_filter_alloc(type, &p, concurrent);
 }
 
 static PyObject *ext_filter_add(PyObject *op, PyObject *key) {
     ext_filter *self = (ext_filter *)op;
     rbf_pair h;
+    size_t added = 0;
+    if (ext_is_closed(self)) return ext_raise_closed();
     if (ext_key_hash(key, self->params.seed, &h) < 0) return NULL;
-    return PyBool_FromLong(rbf_classic_add(self->words, self->params.units, self->params.k_or_s, h));
+    if (!ext_apply(self, &h, 1, 0, &added)) return ext_raise_closed(); /* closed while the key was read */
+    return PyBool_FromLong(added != 0);
 }
 
 static int ext_filter_contains(PyObject *op, PyObject *key) {
     ext_filter *self = (ext_filter *)op;
     rbf_pair h;
+    if (ext_is_closed(self)) {
+        ext_raise_closed();
+        return -1;
+    }
     if (ext_key_hash(key, self->params.seed, &h) < 0) return -1;
     return rbf_classic_contains(self->words, self->params.units, self->params.k_or_s, h);
 }
@@ -124,26 +108,32 @@ static int ext_hash_chunk(PyObject *it, uint64_t seed, rbf_pair *out, int *stop)
 static PyObject *ext_filter_update(PyObject *op, PyObject *keys) {
     ext_filter *self = (ext_filter *)op;
     rbf_pair pairs[EXT_CHUNK];
-    unsigned long long added = 0;
-    int stop = 0;
+    PyThreadState *attached = NULL; /* update() never runs detached: it calls the iterator */
+    size_t added = 0;
+    int stop = 0, closed = 0;
+    if (ext_is_closed(self)) return ext_raise_closed();
     PyObject *it = ext_keys_iter(keys, "update");
     if (it == NULL) return NULL;
-    while (!stop) {
+    for (unsigned chunks = 1; !stop; chunks++) {
         /* Keys hashed before a failure are still added: update() stops at the bad key. */
         int n = ext_hash_chunk(it, self->params.seed, pairs, &stop);
-        for (int i = 0; i < n; i++) {
-            added += (unsigned)rbf_classic_add(self->words, self->params.units, self->params.k_or_s, pairs[i]);
+        if (n > 0 && !ext_apply(self, pairs, (size_t)n, 0, &added)) {
+            closed = 1; /* by the iterator or another thread; the chunks before this one are in */
+            break;
         }
+        if (!stop && chunks % EXT_PAUSE_CHUNKS == 0 && ext_pause(&attached) < 0) break;
     }
     Py_DECREF(it);
     if (PyErr_Occurred()) return NULL;
-    return PyLong_FromUnsignedLongLong(added);
+    if (closed) return ext_raise_closed();
+    return PyLong_FromSize_t(added);
 }
 
 static PyObject *ext_filter_contains_many(PyObject *op, PyObject *keys) {
     ext_filter *self = (ext_filter *)op;
     rbf_pair pairs[EXT_CHUNK];
     int stop = 0;
+    if (ext_is_closed(self)) return ext_raise_closed();
     PyObject *it = ext_keys_iter(keys, "contains_many");
     if (it == NULL) return NULL;
     PyObject *out = PyList_New(0);
@@ -162,7 +152,30 @@ static PyObject *ext_filter_contains_many(PyObject *op, PyObject *keys) {
 static PyObject *ext_filter_clear(PyObject *op, PyObject *noargs) {
     ext_filter *self = (ext_filter *)op;
     (void)noargs;
+    if (ext_is_closed(self)) return ext_raise_closed();
+    if (self->concurrent) { /* other writers may be in the middle of a key */
+        PyErr_SetString(PyExc_ValueError, "clear() is not available on a concurrent filter");
+        return NULL;
+    }
+    if (!ext_write_enter(self, 0)) return ext_raise_closed();
     memset(self->words, 0, (size_t)self->params.payload_bytes);
+    ext_write_leave(self, 0);
+    Py_RETURN_NONE;
+}
+
+/* Stops the filter: sets the closed flag and returns once no write is in flight. After
+ * that no method changes or reads the bits. The memory stays until the object goes. */
+static PyObject *ext_filter_close(PyObject *op, PyObject *noargs) {
+    ext_filter *self = (ext_filter *)op;
+    (void)noargs;
+    ext_copy_begin(self); /* free-threaded, non-concurrent: wait for the writer that holds the mutex */
+    __atomic_store_n(&self->closed, 1, __ATOMIC_SEQ_CST);
+    ext_copy_end(self);
+    if (__atomic_load_n(&self->in_flight, __ATOMIC_SEQ_CST) != 0) {
+        Py_BEGIN_ALLOW_THREADS /* a writer in flight finishes at most one chunk of 256 keys */
+        while (__atomic_load_n(&self->in_flight, __ATOMIC_SEQ_CST) != 0) sched_yield();
+        Py_END_ALLOW_THREADS
+    }
     Py_RETURN_NONE;
 }
 
@@ -180,17 +193,30 @@ static PyObject *ext_filter_get_fpr(PyObject *op, void *closure) {
     return PyFloat_FromDouble(rbf_grid_fpr(((ext_filter *)op)->params.grid));
 }
 
+static PyObject *ext_filter_get_concurrent(PyObject *op, void *closure) {
+    (void)closure;
+    return PyBool_FromLong(((ext_filter *)op)->concurrent);
+}
+
+static PyObject *ext_filter_get_closed(PyObject *op, void *closure) {
+    (void)closure;
+    return PyBool_FromLong(ext_is_closed((ext_filter *)op));
+}
+
 static PyObject *ext_filter_repr(PyObject *op) {
     ext_filter *self = (ext_filter *)op;
+    int closed = ext_is_closed(self);
     PyObject *fpr = ext_filter_get_fpr(op, NULL);
     if (fpr == NULL) return NULL;
-    PyObject *text = PyUnicode_FromFormat("BloomFilter(capacity=%llu, fpr=%R, seed=%llu)",
+    PyObject *text = PyUnicode_FromFormat("%sBloomFilter(capacity=%llu, fpr=%R, seed=%llu%s)%s", closed ? "<closed " : "",
                                           (unsigned long long)self->params.capacity, fpr,
-                                          (unsigned long long)self->params.seed);
+                                          (unsigned long long)self->params.seed,
+                                          self->concurrent ? ", concurrent=True" : "", closed ? ">" : "");
     Py_DECREF(fpr);
     return text;
 }
 
+#include "ext/ext_fixed.c"
 #include "ext/ext_snapshot.c"
 
 #define EXT_U64_FIELD(name) ((void *)offsetof(ext_filter, params.name))
@@ -203,6 +229,9 @@ static PyGetSetDef ext_filter_getset[] = {
     {"num_bits", ext_filter_get_u64, NULL, "Size of the bit array.", EXT_U64_FIELD(units)},
     {"num_hashes", ext_filter_get_num_hashes, NULL, "Bits set per key.", NULL},
     {"size_in_bytes", ext_filter_get_u64, NULL, "Memory used by the bit array.", EXT_U64_FIELD(payload_bytes)},
+    {"concurrent", ext_filter_get_concurrent, NULL,
+     "True if several threads may add keys at the same moment without losing any.", NULL},
+    {"closed", ext_filter_get_closed, NULL, "True once close() has been called.", NULL},
     {NULL, NULL, NULL, NULL, NULL},
 };
 
@@ -219,8 +248,22 @@ static PyMethodDef ext_filter_methods[] = {
     {"to_bytes", ext_filter_to_bytes, METH_NOARGS,
      "to_bytes($self, /)\n--\n\nA checksummed snapshot of the filter: header, bits, checksum.\n\n"
      "The checksums detect damage; they are not a signature. Load only snapshots you trust."},
-    {"from_bytes", ext_filter_from_bytes, METH_O | METH_CLASS,
-     "from_bytes($type, data, /)\n--\n\nRebuild a filter from to_bytes() output.\n\n"
+    {"close", ext_filter_close, METH_NOARGS,
+     "close($self, /)\n--\n\nStop using the filter: every later call raises ValueError.\n\n"
+     "Returns once no write is in flight. The parameters stay readable; closing twice is harmless."},
+    {"add_fixed", (PyCFunction)(void (*)(void))ext_filter_add_fixed, METH_VARARGS | METH_KEYWORDS,
+     "add_fixed($self, /, data, itemsize, *, domain='bytes')\n--\n\n"
+     "Add many keys of `itemsize` bytes laid end to end in one buffer; returns how many were new.\n\n"
+     "domain='bytes': each item is a bytes key. domain='int': each item is a little-endian int64\n"
+     "(itemsize 8), the same key as that int. On a concurrent filter a large call runs without the GIL."},
+    {"contains_fixed", (PyCFunction)(void (*)(void))ext_filter_contains_fixed, METH_VARARGS | METH_KEYWORDS,
+     "contains_fixed($self, /, data, itemsize, *, domain='bytes')\n--\n\n"
+     "Test many fixed-size keys; returns bytes, one per key: 1 if it may be present, 0 if it is not."},
+    {"count_fixed", (PyCFunction)(void (*)(void))ext_filter_count_fixed, METH_VARARGS | METH_KEYWORDS,
+     "count_fixed($self, /, data, itemsize, *, domain='bytes')\n--\n\n"
+     "How many of the fixed-size keys may be present."},
+    {"from_bytes", (PyCFunction)(void (*)(void))ext_filter_from_bytes, METH_VARARGS | METH_KEYWORDS | METH_CLASS,
+     "from_bytes($type, /, data, *, concurrent=False)\n--\n\nRebuild a filter from to_bytes() output.\n\n"
      "Raises CorruptFilterError if the data is damaged, truncated or not a snapshot."},
     {NULL, NULL, 0, NULL},
 };
@@ -229,11 +272,13 @@ static PySequenceMethods ext_filter_as_sequence = {.sq_contains = ext_filter_con
 
 static PyTypeObject ext_filter_type = {
     PyVarObject_HEAD_INIT(NULL, 0).tp_name = "rodmena_bloomfilter.BloomFilter",
-    .tp_doc = "BloomFilter(capacity, fpr=0.01, *, seed=0)\n--\n\n"
+    .tp_doc = "BloomFilter(capacity, fpr=0.01, *, seed=0, concurrent=False)\n--\n\n"
               "Classic Bloom filter: a set that may report a key it never saw (at most about `fpr`\n"
               "of the time once `capacity` keys are in) and never misses a key that was added.\n\n"
               "Keys are bytes-like objects, str (hashed as UTF-8, so 'abc' and b'abc' are one key)\n"
-              "and int. capacity: 1 .. 2**40. fpr: 2**-30 .. 0.5. seed: 0 .. 2**64 - 1.",
+              "and int. capacity: 1 .. 2**40. fpr: 2**-30 .. 0.5. seed: 0 .. 2**64 - 1.\n\n"
+              "Any number of threads may read while one adds. With concurrent=True any number may\n"
+              "add at the same moment; without it, adds are done one at a time.",
     .tp_basicsize = sizeof(ext_filter),
     .tp_flags = Py_TPFLAGS_DEFAULT, /* not a base type: subclasses could not keep the lifetime rules */
     .tp_new = ext_filter_new,

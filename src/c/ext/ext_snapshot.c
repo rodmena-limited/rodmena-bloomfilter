@@ -25,14 +25,26 @@ static void ext_raise_snapshot_error(rbf_status status, const uint8_t *data) {
 static PyObject *ext_filter_to_bytes(PyObject *op, PyObject *noargs) {
     ext_filter *self = (ext_filter *)op;
     (void)noargs;
+    if (ext_is_closed(self)) return ext_raise_closed();
     /* At most 2**40 keys x 44 bits: far below PY_SSIZE_T_MAX on the 64-bit targets we build for. */
     PyObject *out = PyBytes_FromStringAndSize(NULL, (Py_ssize_t)rbf_snapshot_bytes(&self->params));
-    if (out != NULL) rbf_snapshot_write(&self->params, self->words, (uint8_t *)PyBytes_AS_STRING(out));
+    if (out != NULL) {
+        /* The checksum is taken over the copy, so a snapshot made while keys are being
+         * added still verifies: it holds each of those keys entirely or in part. */
+        ext_copy_begin(self);
+        rbf_snapshot_write(&self->params, self->words, (uint8_t *)PyBytes_AS_STRING(out));
+        ext_copy_end(self);
+    }
     return out;
 }
 
-static PyObject *ext_filter_from_bytes(PyObject *cls, PyObject *data) {
+static PyObject *ext_filter_from_bytes(PyObject *cls, PyObject *args, PyObject *kwargs) {
+    static char *names[] = {"data", "concurrent", NULL};
+    PyObject *data, *concurrent_obj = NULL;
     Py_buffer view;
+    int concurrent;
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|$O:from_bytes", names, &data, &concurrent_obj)) return NULL;
+    if (ext_concurrent_arg(concurrent_obj, &concurrent) < 0) return NULL;
     rbf_params p;
     ext_filter *self = NULL;
     if (PyObject_GetBuffer(data, &view, PyBUF_SIMPLE) < 0) return NULL;
@@ -42,7 +54,7 @@ static PyObject *ext_filter_from_bytes(PyObject *cls, PyObject *data) {
     if (status != RBF_OK) {
         ext_raise_snapshot_error(status, view.buf);
     } else {
-        self = ext_filter_alloc((PyTypeObject *)cls, &p);
+        self = ext_filter_alloc((PyTypeObject *)cls, &p, concurrent);
         if (self != NULL) memcpy(self->words, (const uint8_t *)view.buf + RBF_HEADER_BYTES, (size_t)p.payload_bytes);
     }
     PyBuffer_Release(&view);

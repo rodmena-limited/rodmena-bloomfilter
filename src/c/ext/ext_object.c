@@ -1,0 +1,139 @@
+/* The filter object: its memory, its lifetime and who may write when. Included by ext_filter.c.
+ *
+ * Lifetime: the payload is allocated when the object is created and released only when
+ * the object is destroyed, never in between, so no method can see freed memory. close()
+ * only stops the methods from working.
+ *
+ * Writers (SPEC 2.3). Keys are turned into hash pairs first and applied to the bits
+ * afterwards, 256 at a time: nothing that can call back into Python, allocate or raise
+ * runs inside a write section. What keeps writers apart:
+ *
+ *   concurrent=False  the GIL, or on a free-threaded build the filter's mutex
+ *   concurrent=True   nothing: the atomic OR makes any number of writers safe
+ *
+ * Readers never lock. */
+#include <sched.h>
+
+#define EXT_CHUNK 256
+#define EXT_PAUSE_CHUNKS 256 /* a long call pauses every 65,536 keys: a few milliseconds */
+#define EXT_DETACH_MIN 4096  /* items from which a call is worth running without the GIL */
+
+typedef struct {
+    PyObject_HEAD
+    rbf_params params;
+    uint64_t *words;
+    int concurrent;     /* fixed when the object is created */
+    uint32_t closed;    /* set once, by close() */
+    uint32_t in_flight; /* writers inside a write section that no lock covers */
+#ifdef Py_GIL_DISABLED
+    PyMutex mutex; /* the writers of a non-concurrent filter, one at a time */
+#endif
+} ext_filter;
+
+static PyObject *ext_CorruptFilterError;
+
+static ext_filter *ext_filter_alloc(PyTypeObject *type, const rbf_params *p, int concurrent) {
+    ext_filter *self = (ext_filter *)type->tp_alloc(type, 0); /* zeroed: open, no writers, unlocked */
+    if (self == NULL) return NULL;
+    self->params = *p;
+    self->concurrent = concurrent;
+    self->words = rbf_alloc_aligned((size_t)p->payload_bytes);
+    if (self->words == NULL) {
+        Py_DECREF(self);
+        PyErr_NoMemory();
+        return NULL;
+    }
+    return self;
+}
+
+static void ext_filter_dealloc(PyObject *op) {
+    ext_filter *self = (ext_filter *)op;
+    rbf_free_aligned(self->words, (size_t)self->params.payload_bytes);
+    Py_TYPE(op)->tp_free(op);
+}
+
+static inline int ext_is_closed(ext_filter *self) { return __atomic_load_n(&self->closed, __ATOMIC_SEQ_CST) != 0; }
+
+static PyObject *ext_raise_closed(void) {
+    PyErr_SetString(PyExc_ValueError, "filter is closed");
+    return NULL;
+}
+
+/* Enter a write section. Returns 1 when entered, 0 if the filter is closed (nothing to
+ * leave). `detached`: the caller runs without the GIL, which only writers of a concurrent
+ * filter do. A writer that no lock covers counts itself in and then looks at the closed
+ * flag; close() sets the flag and then waits for the count: one of the two sees the other. */
+static inline int ext_write_enter(ext_filter *self, int detached) {
+#ifdef Py_GIL_DISABLED
+    (void)detached;
+    if (!self->concurrent) {
+        PyMutex_Lock(&self->mutex);
+        if (!ext_is_closed(self)) return 1;
+        PyMutex_Unlock(&self->mutex);
+        return 0;
+    }
+#else
+    if (!detached) return !ext_is_closed(self); /* under the GIL, which close() needs too */
+#endif
+    __atomic_fetch_add(&self->in_flight, 1, __ATOMIC_SEQ_CST);
+    if (!ext_is_closed(self)) return 1;
+    __atomic_fetch_sub(&self->in_flight, 1, __ATOMIC_SEQ_CST);
+    return 0;
+}
+
+static inline void ext_write_leave(ext_filter *self, int detached) {
+#ifdef Py_GIL_DISABLED
+    (void)detached;
+    if (!self->concurrent) {
+        PyMutex_Unlock(&self->mutex);
+        return;
+    }
+#else
+    if (!detached) return;
+#endif
+    __atomic_fetch_sub(&self->in_flight, 1, __ATOMIC_SEQ_CST);
+}
+
+/* Set the bits of n hashed keys and add the number that were new to *added.
+ * Returns 0 if the filter is closed: nothing was written. */
+static inline int ext_apply(ext_filter *self, const rbf_pair *pairs, size_t n, int detached, size_t *added) {
+    if (!ext_write_enter(self, detached)) return 0;
+    *added += rbf_classic_add_pairs(self->words, self->params.units, self->params.k_or_s, pairs, n, self->concurrent);
+    ext_write_leave(self, detached);
+    return 1;
+}
+
+/* A long call stops here every EXT_PAUSE_CHUNKS chunks, outside any write section: pending
+ * signal handlers run, and on a build with a GIL the other threads get a turn (T6).
+ * *ts is the saved thread state if the caller runs detached, NULL if it holds the GIL; the
+ * caller continues as it came. Returns -1 with an exception set if a handler raised. */
+static int ext_pause(PyThreadState **ts) {
+    int detached = *ts != NULL;
+    if (detached) PyEval_RestoreThread(*ts);
+    int rc = PyErr_CheckSignals();
+    PyThreadState *saved = PyEval_SaveThread();
+    if (detached) {
+        *ts = saved;
+    } else {
+        PyEval_RestoreThread(saved);
+    }
+    return rc;
+}
+
+/* A snapshot copies the whole payload. For a non-concurrent filter on a free-threaded
+ * build it keeps the writers out meanwhile, so the copy is the filter at one moment. */
+static inline void ext_copy_begin(ext_filter *self) {
+#ifdef Py_GIL_DISABLED
+    if (!self->concurrent) PyMutex_Lock(&self->mutex);
+#else
+    (void)self;
+#endif
+}
+
+static inline void ext_copy_end(ext_filter *self) {
+#ifdef Py_GIL_DISABLED
+    if (!self->concurrent) PyMutex_Unlock(&self->mutex);
+#else
+    (void)self;
+#endif
+}

@@ -29,3 +29,8 @@ RBF_INTERNAL rbf_pair rbf_hash_int64(int64_t value, uint64_t seed) {
 RBF_INTERNAL uint64_t rbf_checksum64(const void *data, size_t len) {
     return XXH3_64bits(len ? data : "", len);
 }
+
+RBF_INTERNAL void rbf_hash_fixed(const uint8_t *data, size_t itemsize, size_t n, uint64_t seed, rbf_domain domain,
+                                 rbf_pair *out) {
+    for (size_t i = 0; i < n; i++) out[i] = rbf_hash_key(data + i * itemsize, itemsize, seed, domain);
+}

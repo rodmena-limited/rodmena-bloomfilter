@@ -70,7 +70,16 @@ RBF_INTERNAL rbf_status rbf_snapshot_check(const uint8_t *data, size_t len, rbf_
 RBF_INTERNAL uint64_t rbf_classic_position(rbf_pair h, unsigned i, uint64_t units);
 /* Set the key's k bits. Returns 1 if at least one was not set before (the key was definitely new). */
 RBF_INTERNAL int rbf_classic_add(uint64_t *words, uint64_t units, unsigned k, rbf_pair h);
-/* 1 if all of the key's k bits are set. */
+/* 1 if all of the key's k bits are set. Safe while others write. */
 RBF_INTERNAL int rbf_classic_contains(const uint64_t *words, uint64_t units, unsigned k, rbf_pair h);
+/* rbf_classic_add for several writers at once: no bit is ever lost. Returns 1 if this call
+ * set at least one bit that was clear. (rbf_classic_add itself assumes it is the only writer.) */
+RBF_INTERNAL int rbf_classic_add_atomic(uint64_t *words, uint64_t units, unsigned k, rbf_pair h);
+/* Add n hashed keys; `atomic` selects the several-writers primitive. Returns how many were new. */
+RBF_INTERNAL size_t rbf_classic_add_pairs(uint64_t *words, uint64_t units, unsigned k, const rbf_pair *pairs, size_t n,
+                                          int atomic);
+/* Test n hashed keys. Returns how many are present; if `out` is not NULL, out[i] is 1 or 0. */
+RBF_INTERNAL size_t rbf_classic_contains_pairs(const uint64_t *words, uint64_t units, unsigned k,
+                                               const rbf_pair *pairs, size_t n, uint8_t *out);
 
 #endif

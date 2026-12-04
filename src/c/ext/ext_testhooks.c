@@ -80,6 +80,17 @@ static PyObject *ext_t_fault_disarm(PyObject *self, PyObject *noargs) {
     Py_RETURN_NONE;
 }
 
+/* The bits of a filter, readable even after close(): how tests see what a closed filter holds. */
+static PyObject *ext_t_payload(PyObject *self, PyObject *filter) {
+    (void)self;
+    if (!Py_IS_TYPE(filter, &ext_filter_type)) {
+        PyErr_SetString(PyExc_TypeError, "_t_payload() needs a BloomFilter");
+        return NULL;
+    }
+    ext_filter *f = (ext_filter *)filter;
+    return PyBytes_FromStringAndSize((const char *)f->words, (Py_ssize_t)f->params.payload_bytes);
+}
+
 #define EXT_TEST_METHODS                                                 \
     {"_t_canonical", ext_t_canonical, METH_O, "test hook"},              \
     {"_t_hash_key", ext_t_hash_key, METH_VARARGS, "test hook"},          \
@@ -87,7 +98,8 @@ static PyObject *ext_t_fault_disarm(PyObject *self, PyObject *noargs) {
     {"_t_fault_disarm", ext_t_fault_disarm, METH_NOARGS, "test hook"},      \
     {"_t_sys_calls", ext_t_sys_calls, METH_O, "test hook"},                 \
     {"_t_sys_max_alloc", ext_t_sys_max_alloc, METH_NOARGS, "test hook"},    \
-    {"_t_sys_reset_stats", ext_t_sys_reset_stats, METH_NOARGS, "test hook"},
+    {"_t_sys_reset_stats", ext_t_sys_reset_stats, METH_NOARGS, "test hook"}, \
+    {"_t_payload", ext_t_payload, METH_O, "test hook"},
 #else
 #define EXT_TEST_METHODS
 #endif

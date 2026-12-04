@@ -15,6 +15,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import sysconfig
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -55,7 +56,37 @@ DEGENERATES = {
                          "(capacity * (bpk_q16 - bpk_q16 / 40) + 65535) / 65536", 1,
                          ["test_fpr.py::test_rate_computed_from_the_bits_is_within_two_percent_of_target[10]",
                           "test_sizing.py::test_every_build_reports_the_golden_size[1000000@319]"]),
+    # --- M3: threads and lifetime ---
+    "plain-or": ("core/rbf_classic.c", "if ((old & bit) == 0) old = rbf_word_fetch_or(&words[pos >> 6], bit);",
+                 "rbf_word_store(&words[pos >> 6], old | bit);", 1,
+                 ["test_threads.py::test_four_threads_adding_disjoint_keys_equal_one_thread[add_fixed-concurrent]"]),
+    "close-does-not-wait": ("ext/ext_filter.c", "while (__atomic_load_n(&self->in_flight, __ATOMIC_SEQ_CST) != 0) "
+                            "sched_yield();", "(void)sched_yield;", 1,
+                            ["test_threads.py::test_close_returns_only_after_writes_in_flight_have_finished"]),
+    "never-pauses": ("ext/ext_object.c", "#define EXT_PAUSE_CHUNKS 256 ", "#define EXT_PAUSE_CHUNKS 0x40000000 ", 1,
+                     ["test_threads.py::test_a_signal_interrupts_a_long_update_and_the_keys_before_it_stay",
+                      "test_threads.py::test_a_signal_interrupts_a_long_add_fixed[concurrent]",
+                      "test_threads.py::test_a_signal_interrupts_a_long_add_fixed[plain]",
+                      "test_threads.py::test_other_threads_run_during_a_long_update_over_a_c_iterable"]),
+    "checksum-of-moving-bits": ("core/rbf_format.c", "rbf_checksum64(body, (size_t)p->payload_bytes)",
+                                "rbf_checksum64(payload, (size_t)p->payload_bytes)", 1,
+                                ["test_threads.py::test_a_snapshot_taken_while_keys_are_added_loads_and_holds_what_"
+                                 "was_added"]),
+    "fixed-ignores-domain": ("ext/ext_fixed.c", "fx->domain = as_int ? RBF_DOMAIN_INT : RBF_DOMAIN_BYTES;",
+                             "fx->domain = RBF_DOMAIN_BYTES;", 1,
+                             ["test_fixed.py::test_add_fixed_in_the_int_domain_equals_adding_ints[plain]",
+                              "test_fixed.py::test_the_int_domain_is_honoured_by_the_readers"]),
 }
+# Only on a free-threaded interpreter (run this tool with one): there the GIL keeps nobody apart.
+FREE_THREADED_ONLY = {
+    "no-mutex": ("ext/ext_object.c", "#include <sched.h>\n",
+                 "#include <sched.h>\n#undef PyMutex_Lock\n#undef PyMutex_Unlock\n"
+                 "#define PyMutex_Lock(m) ((void)(m))\n#define PyMutex_Unlock(m) ((void)(m))\n", 1,
+                 ["test_threads.py::test_four_threads_adding_disjoint_keys_equal_one_thread[update-plain]",
+                  "test_threads.py::test_four_threads_adding_disjoint_keys_equal_one_thread[add_fixed-plain]"]),
+}
+if sysconfig.get_config_var("Py_GIL_DISABLED"):
+    DEGENERATES.update(FREE_THREADED_ONLY)
 
 
 def build(name, patch):

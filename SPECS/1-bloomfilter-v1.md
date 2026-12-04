@@ -71,6 +71,34 @@ Each requirement has an ID. Tests name the ID they verify.
 - **P7** (UNWNT) If `save()` runs while another thread adds keys, then the saved snapshot
   shall load.
 
+### Threads (added at M3, ticket #5)
+
+- **T1** (STATE) While `concurrent=True`, when 4 threads add disjoint key sets through `add`,
+  `update` or `add_fixed`, the payload shall be byte-equal to that of one thread adding all
+  the keys.
+- **T2** (STATE) While `concurrent=False`, the same shall hold on every build: writers are
+  serialised by the GIL or, on free-threaded builds, by a per-object mutex.
+- **T3** (UBIQ) A key whose `add` has returned shall never be reported absent by a concurrent
+  reader (`in`, `contains_many`, `contains_fixed`, `count_fixed`), in either mode.
+- **T4** (EVENT) When `close()` is called, it shall return only after every write in flight
+  has finished; afterwards every method shall raise `ValueError("filter is closed")`, `closed`
+  shall be `True`, and another `close()` shall do nothing. Parameters (`capacity`, `fpr`, ...)
+  stay readable. An `update` or `add_fixed` that is under way when the filter is closed
+  raises the same error; the chunks of 256 keys it had applied stay.
+- **T5** (UBIQ) `add_fixed(data, itemsize, *, domain)` shall leave the same bits and return
+  the same count as `update` over the same keys; `contains_fixed` shall equal
+  `contains_many` (as bytes of 0/1) and `count_fixed` its sum. `domain="bytes"` reads each
+  item as a bytes key; `domain="int"` needs `itemsize == 8` and reads little-endian int64.
+- **T6** (EVENT) When `update` runs over >= 10^6 keys from an iterable implemented in C, other
+  Python threads shall make progress during it, and a pending signal shall interrupt it, with
+  the keys before the interruption added. A signal shall likewise interrupt a long `add_fixed`.
+- **T7** (UNWNT) If `clear()` is called on a `concurrent=True` filter, then the library shall
+  raise `ValueError`.
+- **T8** (UBIQ) On free-threaded builds, importing the library shall not enable the GIL.
+- **Controls:** a build whose atomic OR is a plain load and store shall fail T1; a
+  free-threaded build without the mutex shall fail T2; the C harness's own race control (plain
+  `|=` from 4 threads) shall lose bits.
+
 ### Performance
 
 Measured on CPython 3.13 (GIL build), the manylinux-built wheel, one pinned CPU, counters via
@@ -149,6 +177,9 @@ Scenario table (frozen at M0, before any filter code exists):
 | Scalable | Growth 2, tightening 2^(-1/4), stage index j0+88+8i | Tightening 0.5: 37 bits/key at 20 stages. First-stage fpr = P: compound 1.86 P (fails). |
 | Thread safety | Relaxed atomic word access; writers under GIL / PyMutex; opt-in lock-free | Always atomic: every insert pays, Blocked loses SIMD stores. Single-writer only: unsafe on free-threaded builds. Critical sections: suspended across GIL release, not exclusive. |
 | Lock scope | Hash outside the lock, bit-setting inside | Lock around the whole call: deadlocks when a user iterable re-enters the filter. |
+| Quiescence for `close()` (M3) | An in-flight counter only where no lock covers the writer: GIL-released `add_fixed`, and every writer of a concurrent filter on free-threaded builds. Writer: count in, then read `closed`; `close()`: set `closed`, then wait for the count (both sequentially consistent) | Counting every `add` on every build: two locked instructions per key where the GIL or the mutex already gives the guarantee. A reader count: readers only read memory that stays valid until dealloc. |
+| GIL release (M3) | `*_fixed` calls of >= 4096 items: tests always, adds only on a concurrent filter | Releasing for every call: after a release the GIL can take a full switch interval (5 ms) to come back, far longer than a short call. Releasing for adds to a non-concurrent filter: its writers are serialised by the GIL itself. |
+| Pauses in long calls (M3) | Every 65,536 keys (256 chunks, a few ms): run signal handlers, give up the GIL once | Never: a C iterable or a large buffer blocks every other thread and Ctrl-C for the whole call (shown by the `never-pauses` degenerate build). Every chunk: a waiting thread is handed the GIL after each 256 keys, so the call would get a small share of the time (reasoned from the GIL's hand-over rule, not measured). |
 | Lifetime | Free and unmap only in `tp_dealloc`; `close()` disables the handle | Overlaying the mapping at `close()`: 272 wrong answers in 7.28 M racing reads (measured). Unmap at `close()`: use-after-unmap from GIL-released batch calls. |
 | Process lock | `flock` + explicit unlock + fd registry closed in the fork child + `MADV_DONTFORK` | `flock` alone: a forked child pins the lock (measured). POSIX `fcntl` locks: dropped when any fd for the file is closed; no same-process exclusion. |
 | File creation | `posix_fallocate` + link into place | Sparse `ftruncate`: ENOSPC arrives as SIGBUS at write time. |
@@ -233,6 +264,9 @@ golden list.
 | Returns | `add` -> `bool` (key was definitely absent); `update`, `add_fixed` -> `int` (count of those); `contains_many` -> `list[bool]`; `contains_fixed` -> `bytes` of 0/1; `count_fixed` -> `int` |
 | mmap API | `Cls.create(path, capacity, fpr=0.01, *, seed=0, concurrent=False)` (existing path -> `FileExistsError`); `Cls.open(path, *, readonly=False, concurrent=False)`; the constructor is always heap |
 | `clear()` | heap and exclusive writers only; read-only -> `ReadOnlyError`; concurrent -> `ValueError` |
+| `close()` / `closed` (M3) | `close()` -> `None`, idempotent; `closed` -> `bool`; `repr` of a closed filter is `<closed BloomFilter(...)>`; a concurrent one shows `, concurrent=True` |
+| `from_bytes` (M3) | `from_bytes(data, *, concurrent=False)`: the mode belongs to the new object, not to the snapshot; `concurrent` must be a `bool` everywhere it is accepted |
+| `*_fixed` input (M3) | `data` is any C-contiguous buffer, read as raw bytes whatever its own item type (`array('q')`, a NumPy array); `itemsize >= 1` and a divisor of the byte length, else `ValueError`; `domain` in {`"bytes"`, `"int"`}, `"int"` needs `itemsize == 8`; not a buffer -> `TypeError` |
 | Set operations | Classic and Blocked with identical kind, units, k-or-s, seed, scheme. `a | b`, `a & b` return heap, non-concurrent filters; `|=`, `&=` need a writable non-concurrent target. Other type -> `NotImplemented`; parameter mismatch -> `ValueError` |
 | `save(path)` | temp file + `fsync` + rename; refuses the handle's own live file |
 | `update(str | bytes)` | `TypeError` |
@@ -354,11 +388,34 @@ Added at M2 (ticket #4):
 - `to_bytes()` of a filter too large for memory, and construction near the 2^40 capacity
   limit, are not exercised (the machine cannot allocate them); the size arithmetic at 2^40 is
   tested in the C harness.
-- Thread safety: nothing is claimed yet. The module still requests the GIL on free-threaded
-  builds; the concurrency contract is M3.
+- Thread safety: nothing was claimed at M2; see M3 below.
 - Perf-counter finding (test amendment 7): the instruction count of a Python-level loop moves
   about 1.7 % with allocator state, while a C loop repeats within 0.0005 %. F3's 2 % band is
   therefore at risk for rows whose cost includes Python-level allocation; to be settled when
   baselines are recorded (M10).
 - The degenerate-build tool (`make degenerate`) has no automated self-test; its "a test that
   was not collected is not a pass" rule was checked by hand once.
+
+Added at M3 (ticket #5):
+
+- The binding has not been run under ThreadSanitizer (that needs a TSan-built CPython). The
+  evidence for free-threaded builds is the stress tests on 3.14t and 3.15t, on 4 CPUs under
+  load, together with builds that have the mutex, the atomic OR or the wait in `close()`
+  removed and must fail those tests (they do). The C core is TSan-checked.
+- T3 (a reader never misses an added key) has no planted-defect control at the Python level:
+  no natural single defect breaks it. It is exercised with real parallelism on every build.
+- Signal checks in `contains_fixed` / `count_fixed` use the same pause as the writers but have
+  no test of their own (an interrupted read leaves nothing behind to assert on).
+- The pause cadence (65,536 keys) and the GIL-release threshold (4,096 items) are reasoned,
+  not tuned; the test only requires that no other thread waits longer than a third of a long
+  `update`. Tuning is M10.
+- `to_bytes()` racing a writer is tested for a concurrent filter (GIL builds and free-threaded);
+  for a non-concurrent filter on a free-threaded build the snapshot is taken under the
+  filter's mutex and that path has no dedicated test.
+- The memory-ordering argument for `close()` (sequentially consistent count-in / flag) is
+  exercised on x86-64 only.
+- The per-key cost of the new closed check and write section in `add` and `in` has not been
+  measured; the rival table is re-taken at the next full tier (M5).
+- A second `__init__` call is not rejected: it does nothing (tested), because the type has no
+  `tp_init` of its own.
+

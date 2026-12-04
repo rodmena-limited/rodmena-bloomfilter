@@ -28,8 +28,10 @@ out/test_core: $(CSOURCES)
 	@mkdir -p out
 	$(CC_GCC) $(BASE) $(WARN) -O2 -g tests/c/test_main.c -o $@ -lm -lpthread
 
+# RBF_RACE_CONTROL: also run the control that must LOSE bits with a plain |= from 4 threads.
+# It needs real parallelism, so it is not run under valgrind (one thread at a time) or TSan.
 test-c: out/test_core
-	out/test_core $(T)
+	RBF_RACE_CONTROL=1 out/test_core $(T)
 
 test-py: dev
 	PYTHONPATH=src $(PY) -m pytest $(TMP) $(T)

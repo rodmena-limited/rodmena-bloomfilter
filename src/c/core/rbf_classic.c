@@ -18,14 +18,31 @@ RBF_INTERNAL uint64_t rbf_classic_position(rbf_pair h, unsigned i, uint64_t unit
     return rbf_classic_mix(h.h1 + (uint64_t)i * (h.h2 | 1), units);
 }
 
+/* The only writer (the caller holds the GIL or the filter's mutex): a load and a store per
+ * probe. Readers may run at the same time; they see each word either before or after. */
 RBF_INTERNAL int rbf_classic_add(uint64_t *words, uint64_t units, unsigned k, rbf_pair h) {
     uint64_t x = h.h1, step = h.h2 | 1, missing = 0;
     for (unsigned i = 0; i < k; i++, x += step) {
         uint64_t pos = rbf_classic_mix(x, units);
         uint64_t bit = UINT64_C(1) << (pos & 63);
-        uint64_t old = words[pos >> 6];
+        uint64_t old = rbf_word_load(&words[pos >> 6]);
         missing |= ~old & bit;
-        words[pos >> 6] = old | bit;
+        rbf_word_store(&words[pos >> 6], old | bit);
+    }
+    return missing != 0;
+}
+
+/* Any number of writers: the OR is one atomic step, so a bit set by one writer cannot be
+ * overwritten by another. A bit that is already set is left alone (no locked instruction,
+ * and the cache line is not taken from the other writers). */
+RBF_INTERNAL int rbf_classic_add_atomic(uint64_t *words, uint64_t units, unsigned k, rbf_pair h) {
+    uint64_t x = h.h1, step = h.h2 | 1, missing = 0;
+    for (unsigned i = 0; i < k; i++, x += step) {
+        uint64_t pos = rbf_classic_mix(x, units);
+        uint64_t bit = UINT64_C(1) << (pos & 63);
+        uint64_t old = rbf_word_load(&words[pos >> 6]);
+        if ((old & bit) == 0) old = rbf_word_fetch_or(&words[pos >> 6], bit);
+        missing |= ~old & bit;
     }
     return missing != 0;
 }
@@ -34,7 +51,29 @@ RBF_INTERNAL int rbf_classic_contains(const uint64_t *words, uint64_t units, uns
     uint64_t x = h.h1, step = h.h2 | 1;
     for (unsigned i = 0; i < k; i++, x += step) {
         uint64_t pos = rbf_classic_mix(x, units);
-        if ((words[pos >> 6] & (UINT64_C(1) << (pos & 63))) == 0) return 0;
+        if ((rbf_word_load(&words[pos >> 6]) & (UINT64_C(1) << (pos & 63))) == 0) return 0;
     }
     return 1;
+}
+
+RBF_INTERNAL size_t rbf_classic_add_pairs(uint64_t *words, uint64_t units, unsigned k, const rbf_pair *pairs, size_t n,
+                                          int atomic) {
+    size_t added = 0;
+    if (atomic) {
+        for (size_t i = 0; i < n; i++) added += (size_t)rbf_classic_add_atomic(words, units, k, pairs[i]);
+    } else {
+        for (size_t i = 0; i < n; i++) added += (size_t)rbf_classic_add(words, units, k, pairs[i]);
+    }
+    return added;
+}
+
+RBF_INTERNAL size_t rbf_classic_contains_pairs(const uint64_t *words, uint64_t units, unsigned k,
+                                               const rbf_pair *pairs, size_t n, uint8_t *out) {
+    size_t present = 0;
+    for (size_t i = 0; i < n; i++) {
+        int hit = rbf_classic_contains(words, units, k, pairs[i]);
+        present += (size_t)hit;
+        if (out != NULL) out[i] = (uint8_t)hit;
+    }
+    return present;
 }
