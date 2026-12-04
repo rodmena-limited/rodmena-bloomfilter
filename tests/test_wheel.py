@@ -81,7 +81,8 @@ def exported_symbols(path):
 
 def test_symbol_parser_sees_exports_in_the_c_library():
     # Positive control: a shared library that certainly exports functions.
-    libc = next(p for p in pathlib.Path("/proc/self/maps").read_text().split() if "/libc" in p or "/ld-musl" in p)
+    is_libc = re.compile(r"/(libc\.so\.6|libc-[\d.]+\.so|ld-musl-[^/]+\.so\.1|libc\.musl-[^/]+\.so\.1)$")
+    libc = next(p for p in pathlib.Path("/proc/self/maps").read_text().split() if is_libc.search(p))
     assert {"malloc", "free"} <= exported_symbols(libc)
 
 
