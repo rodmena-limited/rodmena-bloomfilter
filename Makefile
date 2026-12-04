@@ -76,5 +76,8 @@ mutate:
 sdist:
 	uv build -q --sdist --out-dir dist
 
+# TMPDIR: cibuildwheel unpacks the sdist into the temp dir and podman must be able
+# to chdir there; rootless podman on this machine cannot see directories under /tmp.
 wheels: sdist
-	uvx --python 3.13 cibuildwheel==4.3.5 --platform linux --output-dir wheelhouse $$(ls -t dist/rodmena_bloomfilter-*.tar.gz | head -1)
+	@mkdir -p out/tmp
+	TMPDIR=$(CURDIR)/out/tmp uvx --python 3.13 cibuildwheel==4.3.5 --platform linux --output-dir wheelhouse $$(ls -t dist/rodmena_bloomfilter-*.tar.gz | head -1)

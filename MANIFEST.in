@@ -2,6 +2,6 @@ include LICENSE NOTICE README.md pyproject.toml setup.py
 recursive-include src/c *.c *.h *.inc *.md
 recursive-include src/rodmena_bloomfilter *.py *.pyi py.typed
 recursive-include tests *.py *.c *.h *.bin *.json
-recursive-include tools *.py
+recursive-include tools *.py *.sh *.txt *.json
 recursive-include SPECS *.md
 global-exclude *.so *.o *.gcno *.gcda __pycache__/*
