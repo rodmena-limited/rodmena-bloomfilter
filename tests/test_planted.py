@@ -22,7 +22,7 @@ def build_and_run(tmp_path, source, flags, compiler="clang"):
     binary = tmp_path / "planted.bin"
     subprocess.run([compiler, "-O0", "-g", *flags, str(PLANTED / source), "-o", str(binary), "-lpthread"],
                    check=True, capture_output=True)
-    return subprocess.run([str(binary)], capture_output=True, text=True)
+    return subprocess.run([str(binary)], capture_output=True, text=True, check=False)
 
 
 def test_asan_reports_the_planted_heap_overflow(tmp_path):
@@ -52,19 +52,19 @@ def test_valgrind_reports_the_planted_leak(tmp_path):
     binary = tmp_path / "leak.bin"
     subprocess.run(["gcc", "-O0", "-g", str(PLANTED / "leak.c"), "-o", str(binary)], check=True)
     r = subprocess.run(["valgrind", "-q", "--leak-check=full", "--error-exitcode=9", str(binary)],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, check=False)
     assert r.returncode == 9 and "definitely lost" in r.stderr
 
 
 def test_static_analyzer_reports_the_planted_null_dereference():
     need("clang")
     r = subprocess.run(["clang", "--analyze", "-Xclang", "-analyzer-output=text", str(PLANTED / "null_deref.c")],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, check=False)
     assert "Dereference of null pointer" in r.stderr
 
 
 def test_clang_tidy_reports_the_planted_null_dereference():
     need("clang-tidy")
     r = subprocess.run(["clang-tidy", "--quiet", str(PLANTED / "null_deref.c"), "--"],
-                       capture_output=True, text=True, cwd=PLANTED.parent.parent)
+                       capture_output=True, text=True, cwd=PLANTED.parent.parent, check=False)
     assert r.returncode != 0 and "clang-analyzer-core.NullDereference" in r.stdout

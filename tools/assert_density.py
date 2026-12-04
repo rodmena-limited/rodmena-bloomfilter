@@ -33,7 +33,7 @@ def python_counts(source):
     return out
 
 
-_C_TEST = re.compile(r"^TEST\((\w+)\)", re.M)
+_C_TEST = re.compile(r"^TEST\((\w+)\)", re.MULTILINE)
 _C_CHECK = re.compile(r"\bCHECK(?:_EQ)?\(")
 _C_VACUOUS = re.compile(r"\bCHECK\(\s*(?:1|true)\s*\)")
 

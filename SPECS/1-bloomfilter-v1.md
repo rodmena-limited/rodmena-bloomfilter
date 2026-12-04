@@ -235,8 +235,42 @@ Blocked sigma for C5.
 
 ## 5. Constants (frozen at M0)
 
-To be filled in by ticket #2 (M0) once the vetting rule passes; changing any value afterwards
-requires a new scheme id.
+Frozen by ticket #2 on 2026-12-04. Changing any value requires a new scheme id. The values
+live in `src/c/core/rbf_const.h`; `tests/test_constants.py` holds a second written copy and
+checks the header, the derivation and the vetting rule.
+
+**Derivation (nothing hand-picked).** `stream(label)` is `SHA-256(label + ":0") ||
+SHA-256(label + ":1") || ...` cut into big-endian words (`tools/derive_constants.py`).
+
+- Domain tags: the first six 64-bit words of
+  `"rodmena-bloomfilter scheme 1 domain tags"`.
+- Blocked constants: the first eight 32-bit words of
+  `"rodmena-bloomfilter scheme 1 blocked sector constants #N"`, each OR 1, for the smallest
+  N that passes the vetting rule of §3.3. N = 0 is rejected (C[4..7]: triples V = 14.91 at
+  w = 20 and 1.00 at w = 26). N = 1 passes.
+
+| Constant | Value |
+|---|---|
+| Probe mix (§3.2) | `0x9E3779B97F4A7C15` |
+| `C[0..3]` | `0x730906C3`, `0x34295163`, `0x099F2713`, `0xABFAA581` |
+| `C[4..7]` | `0x1C1D8621`, `0x6FAF7D23`, `0x4F6F1DC1`, `0xA3383E13` |
+| `T1[BYTES]`, `T2[BYTES]` | `0xE4C6620D617E5ED2`, `0x10B43F819D034B02` |
+| `T1[INT]`, `T2[INT]` | `0xD0BBFD3DE305DFC0`, `0xF2114CBCE335062B` |
+| `T1[BIGINT]`, `T2[BIGINT]` | `0x50C1A8C3B447FAB3`, `0x81B0E410A8381C76` |
+
+Measured vetting statistic V (limit in brackets), exhaustive over all x in [0, 2^w):
+
+| Half | w | pairs | triples |
+|---|---|---|---|
+| C[0..3] | 20 | 0.000416 (0.06) | 0.307892 (4) |
+| C[0..3] | 26 | < 0.0000005 (0.001) | 0.000700 (0.05) |
+| C[0..3] | 32 | < 0.0000005 (0.001) | 0.000031 (0.05) |
+| C[4..7] | 20 | 0.000187 (0.06) | 0.252594 (4) |
+| C[4..7] | 26 | < 0.0000005 (0.001) | 0.000600 (0.05) |
+| C[4..7] | 32 | < 0.0000005 (0.001) | 0.000002 (0.05) |
+
+Controls showing the statistic can fail: four equal constants give pairs 63, triples 4095;
+`1, 3, 5, 7` gives pairs 20.33, triples 672.6 at w = 20, 26 and 32.
 
 ## 6. Not verified (kept current)
 

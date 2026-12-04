@@ -47,8 +47,16 @@ markers = [
 ]
 
 [tool.ruff]
-line-length = 100
+line-length = 120
 target-version = "py39"
+
+[tool.ruff.lint]
+# Explicit, so the result does not move with the linter's default rule set.
+select = ["E", "F", "W", "B", "I", "UP", "SIM", "PLW", "FURB", "EXE", "RUF"]
+ignore = ["PLW2901"]   # reassigning a loop variable is used deliberately in the tools
+
+[tool.ruff.lint.per-file-ignores]
+"tests/test_tools.py" = ["E501"]   # embedded junit XML fixtures
 
 [tool.cibuildwheel]
 build = "cp39-* cp310-* cp311-* cp312-* cp313-* cp314-* cp315-* cp314t-* cp315t-*"

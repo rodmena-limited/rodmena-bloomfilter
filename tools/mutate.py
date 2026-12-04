@@ -123,7 +123,7 @@ def mutant_id(m):
 def compile_object(cfg, overlay, obj):
     return subprocess.run(
         [cfg.cc, *cfg.flags, f"-I{overlay}", f"-I{cfg.include}", "-c", str(cfg.test_main),
-         "-o", str(obj)], capture_output=True).returncode == 0
+         "-o", str(obj)], capture_output=True, check=False).returncode == 0
 
 
 def run_one(cfg, m, slot, timeout):
@@ -152,7 +152,8 @@ def run_one(cfg, m, slot, timeout):
     subprocess.run([cfg.cc, *cfg.flags, str(obj), "-o", str(binary), "-lm", "-lpthread"],
                    check=True, capture_output=True)
     try:
-        rc = subprocess.run([str(binary)], capture_output=True, timeout=timeout, cwd=cfg.work).returncode
+        rc = subprocess.run([str(binary)], capture_output=True, timeout=timeout, cwd=cfg.work,
+                            check=False).returncode
     except subprocess.TimeoutExpired:
         return "timeout"
     return "survived" if rc == 0 else "killed"
@@ -165,7 +166,7 @@ def baseline_seconds(cfg):
     subprocess.run([cfg.cc, *cfg.flags, f"-I{cfg.include}", str(cfg.test_main), "-o", str(binary),
                     "-lm", "-lpthread"], check=True, capture_output=True)
     t0 = time.monotonic()
-    rc = subprocess.run([str(binary)], capture_output=True, cwd=cfg.work).returncode
+    rc = subprocess.run([str(binary)], capture_output=True, cwd=cfg.work, check=False).returncode
     if rc != 0:
         raise SystemExit("mutation: the unmutated harness fails; fix the tests first")
     return time.monotonic() - t0

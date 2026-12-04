@@ -20,6 +20,7 @@
 #define RBF_SCHEME_ID 1
 #define RBF_CACHELINE 64
 
+#include "core/rbf_const.h"
 #include "core/rbf_sys.h"
 #include "core/rbf_cpu.h"
 

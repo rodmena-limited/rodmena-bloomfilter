@@ -9,6 +9,7 @@ usage: red_check.py junit.xml   (pytest --junitxml output)
        red_check.py --c log     (C harness output)
 Exit 0 when at least one test is red and every red test is red by assertion.
 """
+import pathlib
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -29,7 +30,7 @@ def classify_junit(xml_text):
     return good, bad
 
 
-_C_FAIL = re.compile(r"^FAIL (\S+:\d+): (.*)$", re.M)
+_C_FAIL = re.compile(r"^FAIL (\S+:\d+): (.*)$", re.MULTILINE)
 _C_CRASH = re.compile(r"Segmentation fault|Aborted|core dumped|AddressSanitizer|runtime error:")
 
 
@@ -41,9 +42,9 @@ def classify_c(log_text):
 
 def main(argv):
     if len(argv) == 3 and argv[1] == "--c":
-        good, bad = classify_c(open(argv[2]).read())
+        good, bad = classify_c(pathlib.Path(argv[2]).read_text())
     elif len(argv) == 2:
-        good, bad = classify_junit(open(argv[1]).read())
+        good, bad = classify_junit(pathlib.Path(argv[1]).read_text())
     else:
         print(__doc__)
         return 2
