@@ -1,0 +1,62 @@
+"""Build script for the rodmena_bloomfilter C extension.
+
+RBF_BUILD selects the build flavour:
+  release   (default) optimised, no test hooks
+  dev       optimised, warnings are errors, test hooks compiled in
+  coverage  -O0 with gcov instrumentation, test hooks compiled in
+  sanitize  ASan + UBSan (use CC=clang), test hooks compiled in
+"""
+import os
+import platform
+from pathlib import Path
+
+from setuptools import Extension, setup
+
+ROOT = Path(__file__).parent
+CSRC = ROOT / "src" / "c"
+MODE = os.environ.get("RBF_BUILD", "release")
+
+depends = sorted(
+    str(p.relative_to(ROOT))
+    for p in CSRC.rglob("*")
+    if p.suffix in {".c", ".h", ".inc"} and p.name != "_ext.c"
+)
+
+cflags = ["-std=gnu11", "-fvisibility=hidden"]
+ldflags = []
+macros = []
+if platform.machine() in {"x86_64", "AMD64"}:
+    # Pin the baseline: local compilers default to a newer one than the
+    # manylinux image, which would hide build failures until release.
+    cflags += ["-march=x86-64", "-mtune=generic"]
+
+if MODE == "release":
+    cflags += ["-O3"]
+elif MODE == "dev":
+    cflags += ["-O3", "-Wall", "-Wextra", "-Werror"]
+    macros += [("RBF_TESTING", "1")]
+elif MODE == "coverage":
+    cflags += ["-O0", "-g", "--coverage"]
+    ldflags += ["--coverage"]
+    macros += [("RBF_TESTING", "1")]
+elif MODE == "sanitize":
+    san = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=undefined"]
+    cflags += ["-O1", "-g", *san]
+    ldflags += [*san, "-shared-libasan"]
+    macros += [("RBF_TESTING", "1"), ("RBF_SANITIZE", "1")]
+else:
+    raise SystemExit(f"unknown RBF_BUILD={MODE!r}")
+
+setup(
+    ext_modules=[
+        Extension(
+            "rodmena_bloomfilter._ext",
+            sources=["src/c/ext/_ext.c"],
+            depends=depends,
+            include_dirs=["src/c"],
+            define_macros=macros,
+            extra_compile_args=cflags,
+            extra_link_args=ldflags,
+        )
+    ]
+)

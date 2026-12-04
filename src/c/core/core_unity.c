@@ -1,0 +1,8 @@
+/* The core as a single translation unit. Order matters only for readability:
+ * every file includes rbf_core.h. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1
+#endif
+#include "core/rbf_core.h"
+#include "core/rbf_sys.c"
+#include "core/rbf_cpu.c"

@@ -1,0 +1,11 @@
+rodmena-bloomfilter
+Copyright 2026 Rodmena Limited
+
+This product includes software developed by third parties:
+
+xxHash - Extremely Fast Hash algorithm
+Copyright (C) 2012-2023 Yann Collet
+BSD 2-Clause License (https://github.com/Cyan4973/xxHash)
+Vendored file: src/c/vendor/xxhash.h (version and SHA-256 recorded in
+src/c/vendor/README.md). The BSD 2-Clause licence text is retained at the top
+of that file.

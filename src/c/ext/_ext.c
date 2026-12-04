@@ -1,0 +1,54 @@
+/* rodmena_bloomfilter._ext: CPython binding. The core is included as source
+ * so the whole extension is one translation unit. */
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+
+#include "core/core_unity.c"
+
+#ifdef RBF_TESTING
+#define EXT_TESTING Py_True
+#else
+#define EXT_TESTING Py_False
+#endif
+
+static PyObject *ext_build_info(PyObject *self, PyObject *noargs) {
+    (void)self;
+    (void)noargs;
+    return Py_BuildValue("{s:i,s:s,s:O}", "scheme", RBF_SCHEME_ID, "simd", rbf_cpu_impl_name(),
+                         "testing", EXT_TESTING);
+}
+
+static PyMethodDef ext_methods[] = {
+    {"build_info", ext_build_info, METH_NOARGS,
+     "build_info() -> dict\n\nScheme id, active SIMD path and whether test hooks are compiled in."},
+    {NULL, NULL, 0, NULL},
+};
+
+static int ext_exec(PyObject *module) {
+    (void)module;
+    return 0;
+}
+
+static PyModuleDef_Slot ext_slots[] = {
+    {Py_mod_exec, ext_exec},
+#if PY_VERSION_HEX >= 0x030C0000
+    /* Process-wide state (fd registry, fork generation) is not per-interpreter. */
+    {Py_mod_multiple_interpreters, Py_MOD_MULTIPLE_INTERPRETERS_NOT_SUPPORTED},
+#endif
+#if PY_VERSION_HEX >= 0x030D0000
+    /* Stays GIL_USED until the free-threaded stress tests pass (ticket M3). */
+    {Py_mod_gil, Py_MOD_GIL_USED},
+#endif
+    {0, NULL},
+};
+
+static struct PyModuleDef ext_def = {
+    PyModuleDef_HEAD_INIT,
+    .m_name = "rodmena_bloomfilter._ext",
+    .m_doc = "C core of rodmena_bloomfilter.",
+    .m_size = 0,
+    .m_methods = ext_methods,
+    .m_slots = ext_slots,
+};
+
+PyMODINIT_FUNC PyInit__ext(void) { return PyModuleDef_Init(&ext_def); }

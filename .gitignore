@@ -1,0 +1,16 @@
+.venv/
+.venvs/
+build/
+dist/
+wheelhouse/
+*.egg-info/
+__pycache__/
+*.so
+*.o
+*.gcno
+*.gcda
+*.gcov
+.pytest_cache/
+.hypothesis/
+.ruff_cache/
+/out/

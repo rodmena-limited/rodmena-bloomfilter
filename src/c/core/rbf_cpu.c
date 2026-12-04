@@ -1,0 +1,31 @@
+/* Runtime CPU dispatch. See rbf_cpu.h. */
+#include "core/rbf_core.h"
+
+static int rbf_cpu_forced = RBF_IMPL_AUTO;
+
+RBF_INTERNAL int rbf_cpu_has_avx2(void) {
+#if defined(__x86_64__)
+    /* gcc returns the feature bit (1024 for avx2), clang returns 1:
+     * normalise, or an "== 1" test silently disables AVX2 under gcc. */
+    return __builtin_cpu_supports("avx2") != 0;
+#else
+    return 0;
+#endif
+}
+
+RBF_INTERNAL rbf_impl rbf_cpu_impl(void) {
+    int forced = __atomic_load_n(&rbf_cpu_forced, __ATOMIC_RELAXED);
+    if (forced != RBF_IMPL_AUTO) return (rbf_impl)forced;
+    return rbf_cpu_has_avx2() ? RBF_IMPL_AVX2 : RBF_IMPL_SCALAR;
+}
+
+RBF_INTERNAL int rbf_cpu_force(rbf_impl want) {
+    if (want != RBF_IMPL_AUTO && want != RBF_IMPL_SCALAR && want != RBF_IMPL_AVX2) return -1;
+    if (want == RBF_IMPL_AVX2 && !rbf_cpu_has_avx2()) return -1;
+    __atomic_store_n(&rbf_cpu_forced, (int)want, __ATOMIC_RELAXED);
+    return 0;
+}
+
+RBF_INTERNAL const char *rbf_cpu_impl_name(void) {
+    return rbf_cpu_impl() == RBF_IMPL_AVX2 ? "avx2" : "scalar";
+}

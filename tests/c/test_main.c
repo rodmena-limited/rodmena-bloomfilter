@@ -1,0 +1,16 @@
+/* C unit tests for the pure-C core. One translation unit: the core is
+ * included directly so tests can reach internal functions. */
+#define _GNU_SOURCE 1
+#ifndef RBF_TESTING
+#define RBF_TESTING 1
+#endif
+#include "core/core_unity.c"
+#include "rbf_test.h"
+#include "test_sys.c"
+
+int main(int argc, char **argv) {
+    rbf_t_filter = argc > 1 ? argv[1] : NULL;
+    run_sys_tests();
+    printf("%d tests, %d checks, %d failures\n", rbf_t_tests, rbf_t_checks, rbf_t_fail);
+    return rbf_t_fail ? 1 : 0;
+}
