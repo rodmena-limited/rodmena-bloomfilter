@@ -225,7 +225,7 @@ def test_the_publisher_never_puts_the_key_in_what_it_prints(capsys, monkeypatch)
         monkeypatch.setenv(name, value)
     env = publish_docs.environment()
     pages = publish_docs.local_pages(env)
-    assert len(pages) == 11 and pages[0]["slug"] == "index" and pages[0]["title"] == "Introduction"
+    assert len(pages) == 11 and pages[0]["slug"] == "index" and pages[0]["title"] == "01 - Introduction"
     assert all(".md)" not in page["body"] or "https://" in page["body"] for page in pages)
     assert "https://kb.example/docs/w/s/choosing-a-filter" in pages[0]["body"]
     print(publish_docs.public_base(env), publish_docs.phrase_of(pages[0]["body"]))
