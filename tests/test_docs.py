@@ -1,0 +1,227 @@
+"""The documentation in docs/ is true to the library (SPEC D2-D5): its examples run, its reference
+names every public member, its figures are the library's and the benchmark files', and the tool
+that publishes it does what it says.
+"""
+import doctest
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+import pytest
+
+import rodmena_bloomfilter
+from rodmena_bloomfilter import BlockedBloomFilter, BloomFilter, CountingBloomFilter, ScalableBloomFilter
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+DOCS = ROOT / "docs"
+pytestmark = pytest.mark.skipif(not DOCS.is_dir(), reason="NOT RUN: docs/ is not part of this copy of the project")
+sys.path.insert(0, str(ROOT / "tools"))
+
+PAGES = {path.stem: path.read_text() for path in sorted(DOCS.glob("*.md"))} if DOCS.is_dir() else {}
+BLOCKS = [(name, kind, number, code)
+          for name, text in PAGES.items()
+          for number, (kind, code) in enumerate(re.findall(r"```(\w+)\n(.*?)```", text, flags=re.DOTALL))]
+SCRIPTS = [block for block in BLOCKS if block[1] == "python"]
+SESSIONS = [block for block in BLOCKS if block[1] == "pycon"]
+
+
+def ids(blocks):
+    return [f"{name}-{number}" for name, _, number, _ in blocks]
+
+
+def test_the_pages_and_their_examples_are_all_there():
+    import publish_docs
+    assert sorted(PAGES) == sorted(publish_docs.PAGES) and len(PAGES) == 10
+    assert {kind for _, kind, _, _ in BLOCKS} == {"python", "pycon", "sh", "text"}   # no language without a test
+    assert len(SCRIPTS) >= 20 and len(SESSIONS) >= 4
+    assert all("assert " in code for _, _, _, code in SCRIPTS)      # a script that checks nothing shows nothing
+    assert all(">>> " in code for _, _, _, code in SESSIONS)
+
+
+@pytest.mark.parametrize("block", SCRIPTS, ids=ids(SCRIPTS))
+def test_a_python_example_runs_as_a_program_of_its_own(block, tmp_path):
+    name, _, number, code = block
+    script = tmp_path / f"{name}_{number}.py"
+    script.write_text(code)
+    # The library this test imported is the one the example gets, wherever the example is run from.
+    here = str(pathlib.Path(rodmena_bloomfilter.__file__).resolve().parent.parent)
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, [here, os.environ.get("PYTHONPATH")])))
+    done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=300, cwd=tmp_path,
+                          env=env, check=False)
+    assert done.returncode == 0, f"{name}.md, block {number}:\n{done.stderr[-1500:]}"
+
+
+@pytest.mark.parametrize("block", SESSIONS, ids=ids(SESSIONS))
+def test_an_interactive_example_prints_what_the_page_shows(block):
+    name, _, number, code = block
+    test = doctest.DocTestParser().get_doctest(code, {}, f"{name}.md block {number}", None, 0)
+    assert len(test.examples) >= 2
+    runner = doctest.DocTestRunner(optionflags=doctest.ELLIPSIS)
+    shown = []
+    runner.run(test, out=shown.append)
+    assert runner.failures == 0, "".join(shown)
+    assert runner.tries == len(test.examples)
+
+
+def test_every_link_between_pages_leads_to_a_page():
+    for name, text in PAGES.items():
+        targets = re.findall(r"\]\(([a-z0-9-]+)\.md(?:#[\w-]+)?\)", text)
+        assert all(target in PAGES for target in targets), (name, [t for t in targets if t not in PAGES])
+    linked_from_home = set(re.findall(r"\]\(([a-z0-9-]+)\.md\)", PAGES["index"]))
+    assert linked_from_home == set(PAGES) - {"index"}                # the home page leads everywhere
+
+
+def public(cls):
+    return {name for name in dir(cls) if not name.startswith("_")}
+
+
+def section(page, heading):
+    """The text under one `## heading` of a page."""
+    match = re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", page, flags=re.DOTALL | re.MULTILINE)
+    assert match is not None, f"no section {heading!r}"
+    return match.group(1)
+
+
+def test_the_reference_names_every_public_member():
+    page = PAGES["api-reference"]
+    for cls in (BloomFilter, ScalableBloomFilter):
+        text = section(page, cls.__name__)
+        missing = sorted(name for name in public(cls) if not re.search(rf"\b{name}\b", text))
+        assert missing == [], (cls.__name__, missing)
+    # The other two are described by their difference from BloomFilter: the page has to be right about it.
+    assert public(BlockedBloomFilter) == public(BloomFilter)
+    assert public(CountingBloomFilter) == public(BloomFilter) | {"remove"}
+    assert re.search(r"\bremove\b", section(page, "CountingBloomFilter"))
+    # "without | and &" - asked of an object: every class has an __or__ of its own, for `A | B` in annotations
+    assert not hasattr(CountingBloomFilter(10), "__or__") and hasattr(BloomFilter(10), "__or__")
+    assert CountingBloomFilter(10).concurrent is False                                         # "always False"
+    for gone in ("num_hashes", "concurrent", "readonly", "flush", "create", "open", "__or__"):  # "has no ..."
+        assert not hasattr(ScalableBloomFilter(10), gone), gone
+    exceptions = section(page, "Exceptions")
+    for name in ("CorruptFilterError", "ReadOnlyError", "LockedError"):
+        assert name in exceptions and name in rodmena_bloomfilter.__all__
+    assert set(rodmena_bloomfilter.__all__) - {"__version__"} == {
+        "BloomFilter", "BlockedBloomFilter", "CountingBloomFilter", "ScalableBloomFilter",
+        "CorruptFilterError", "ReadOnlyError", "LockedError"}
+    assert all(f"## {name}" in page for name in ("BloomFilter", "BlockedBloomFilter", "CountingBloomFilter",
+                                                 "ScalableBloomFilter"))
+
+
+def rows(page, first_cell):
+    """The cells of the table row of a page that begins with `first_cell`."""
+    found = [line for line in page.splitlines() if line.startswith(f"| {first_cell} |")]
+    assert len(found) == 1, (first_cell, found)
+    return [cell.strip() for cell in found[0].strip("|").split("|")]
+
+
+def test_the_memory_figures_are_the_librarys():
+    million = 10**6
+    sizes = {"`BloomFilter`": BloomFilter(million, 0.01), "`BlockedBloomFilter`": BlockedBloomFilter(million, 0.01),
+             "`CountingBloomFilter`": CountingBloomFilter(million, 0.01)}
+    for name, made in sizes.items():                                 # the table on the home page, in MiB
+        assert rows(PAGES["index"], name)[2] == f"{made.size_in_bytes / 2**20:.2f} MiB"
+    table = PAGES["choosing-a-filter"]
+    for asked, shown in ((0.05, "0.05"), (0.01, "0.01"), (0.001, "0.001"), (1e-4, "0.0001"), (1e-6, "0.000001"),
+                         (1e-9, "0.000000001")):
+        classic, blocked = BloomFilter(million, asked), BlockedBloomFilter(million, asked)
+        assert rows(table, shown)[1:] == [f"{classic.num_bits / million:.1f}", f"{blocked.num_bits / million:.1f}",
+                                          f"{100 * (blocked.num_bits / classic.num_bits - 1):.1f} % more"]
+    assert rows(table, "`CountingBloomFilter`")[2] == f"{CountingBloomFilter(million, 0.01).num_bits * 4 / million:.1f}"
+    assert BloomFilter(million, 0.01).num_hashes == 7                # "7 of them at a rate of 1 %"
+    assert {BlockedBloomFilter(10, p).num_hashes for p in (2.0**-4, 1e-3, 1e-4, 1e-9)} == {8, 16, 24}
+    # "up to 2.1 % stricter than you asked"
+    assert all(0.979 * asked <= BloomFilter(10, asked).fpr <= asked for asked in (0.5, 0.3, 0.01, 1e-6))
+    # "The first stage aims at about 15 % of your rate and each later stage at 84 % of the one before"
+    assert round(2 ** (-88 / 32), 2) == 0.15 and round(2 ** (-8 / 32), 2) == 0.84
+
+
+def test_the_performance_figures_are_the_recorded_ones():
+    page, base = PAGES["performance"], ROOT / "bench" / "baselines"
+    rivals = json.loads((base / "m11-gate-rivals-cp313-manylinux.json").read_text())
+    assert rivals["summary"] == {"WIN": 48, "INCONCLUSIVE": 0, "LOSS": 0} and len(rivals["not_run"]) == 12
+    assert "Of 60 planned rows, 48 could be measured. All 48 were wins" in page
+    by_rival = {}
+    for row in rivals["rows"]:
+        by_rival.setdefault(row["rival"], []).append(row["ratio"])
+    for rival, ratios in by_rival.items():
+        digits = 1 if min(ratios) >= 30 else 2
+        assert rows(page, rival)[1:] == [str(len(ratios)), f"{min(ratios):.{digits}f} to {max(ratios):.{digits}f}"]
+    closest = min(rivals["rows"], key=lambda row: row["ratio_low"])
+    assert (closest["rival"], closest["kind"], closest["op"]) == ("fastbloom-rs", "int", "update")
+    low, high = closest["ratio_low"], closest["ratio_high"]
+    assert f"at {closest['ratio']:.2f} with an interval of\n{low:.2f} to {high:.2f}" in page
+    ours = {}
+    for row in rivals["rows"]:
+        if row["kind"] == "bytes":
+            ours.setdefault(row["op"], []).append(row["ours_cycles_per_key"])
+    assert all(175 <= c <= 195 for c in ours["add"]) and all(205 <= c <= 222 for c in ours["hit"])
+    assert all(175 <= c <= 185 for c in ours["miss"]) and all(112 <= c <= 118 for c in ours["update"])
+    saved = 1 - sum(ours["update"]) / len(ours["update"]) / (sum(ours["add"]) / len(ours["add"]))
+    assert 0.33 < saved < 0.39
+    assert "about 35 % less per key" in page and "about 35 % less per key" in PAGES["keys-and-batch-calls"]
+    counts = {row["row"]: row["instructions_per_key"] for row in
+              json.loads((base / "m11-instructions-cp313-manylinux.json").read_text())["rows"]}
+    for cell, row in (("`add(key)`, `bytes` keys", "classic/bytes/add"),
+                      ("`update(keys)`, `bytes` keys", "classic/bytes/update"),
+                      ("`BloomFilter.add_fixed`", "classic/fixed/add"),
+                      ("`BlockedBloomFilter.add_fixed`", "blocked/fixed/add"),
+                      ("`CountingBloomFilter.add_fixed`", "counting/fixed/add"),
+                      ("`ScalableBloomFilter.add_fixed`", "scalable/fixed/add")):
+        assert rows(page, cell)[1] == f"{counts[row]:.0f}"
+    large = json.loads((base / "m11-gate-large-cp313-manylinux.json").read_text())["rows"][0]
+    assert f"cost {large['blocked_cycles_per_key']:.0f} cycles per\nkey in a `BlockedBloomFilter` and " \
+           f"{large['classic_cycles_per_key']:.0f} in a `BloomFilter`" in page
+    assert f"The ratio is {large['ratio']:.2f}, with an interval of\n{large['ratio_low']:.2f} to " \
+           f"{large['ratio_high']:.2f}." in page
+
+
+def test_the_publisher_splits_a_page_and_rewrites_its_links():
+    import publish_docs
+    assert publish_docs.split_page("# A title\n\nBody text.\n") == ("A title", "Body text.\n")
+    with pytest.raises(SystemExit):
+        publish_docs.split_page("No title here\n")
+    base, names = "https://kb.example/docs/w/s", {"index", "other-page"}
+    body = "See [this](other-page.md), [that](other-page.md#part), [home](index.md) and [out](https://x.example/a.md)."
+    assert publish_docs.rewrite_links(body, base, names) == (
+        f"See [this]({base}/other-page), [that]({base}/other-page#part), [home]({base}) and "
+        "[out](https://x.example/a.md).")
+    with pytest.raises(SystemExit, match=r"missing\.md, which is not a page"):
+        publish_docs.rewrite_links("[x](missing.md)", base, names)
+
+
+def test_the_publishers_plan_is_everything_at_first_and_nothing_once_it_is_done():
+    import publish_docs
+    pages = [{"slug": "index", "title": "Home", "body": "a"}, {"slug": "two", "title": "Two", "body": "b"}]
+    assert publish_docs.plan(pages, {}, None) == [
+        ("create", "index"), ("publish", "index"), ("move", "index"),
+        ("create", "two"), ("publish", "two"), ("move", "two"), ("home", "index")]
+    done = {"index": {"id": "1", "title": "Home", "body": "a", "status": "public", "position": 0},
+            "two": {"id": "2", "title": "Two", "body": "b", "status": "public", "position": 1}}
+    assert publish_docs.plan(pages, done, "1") == []                 # a second run changes nothing
+    edited = {**done, "two": {**done["two"], "body": "old text"}}
+    assert publish_docs.plan(pages, edited, "1") == [("save", "two"), ("publish", "two")]
+    draft = {**done, "index": {**done["index"], "status": "draft"}}
+    assert publish_docs.plan(pages, draft, "1") == [("publish", "index")]
+    swapped = {"index": {**done["index"], "position": 1}, "two": {**done["two"], "position": 0}}
+    assert publish_docs.plan(pages, swapped, "2") == [("move", "index"), ("move", "two"), ("home", "index")]
+
+
+def test_the_publisher_never_puts_the_key_in_what_it_prints(capsys, monkeypatch):
+    import publish_docs
+    secret = "kb_svc_not-a-real-key"
+    for name, value in (("KB_BASE_URL", "https://kb.example"), ("KB_WORKSPACE", "w"), ("KB_SPACE", "s"),
+                        ("KB_API_KEY", secret)):
+        monkeypatch.setenv(name, value)
+    env = publish_docs.environment()
+    pages = publish_docs.local_pages(env)
+    assert len(pages) == 10 and pages[0]["slug"] == "index" and pages[0]["title"] == "rodmena-bloomfilter"
+    assert all(".md)" not in page["body"] or "https://" in page["body"] for page in pages)
+    assert "https://kb.example/docs/w/s/choosing-a-filter" in pages[0]["body"]
+    print(publish_docs.public_base(env), publish_docs.phrase_of(pages[0]["body"]))
+    assert secret not in capsys.readouterr().out
+    monkeypatch.delenv("KB_API_KEY")
+    with pytest.raises(SystemExit, match="not set: KB_API_KEY"):
+        publish_docs.environment()

@@ -152,5 +152,6 @@ pip install rodmena-bloomfilter
 Wheels are built for CPython 3.10 to 3.15 and the free-threaded 3.14 and 3.15, for glibc 2.28+
 (manylinux) and musl 1.2+ (musllinux). Building from source needs a C compiler and nothing else.
 
-The specification, with every requirement, what was measured and what was not verified, is in
-`SPECS/1-bloomfilter-v1.md`. Apache-2.0. The hash is XXH3 from xxHash (BSD-2-Clause), vendored.
+The full documentation is at https://kb.rodmena.co.uk/docs/platform/rodmena-bloomfilter and its
+source is in `docs/`. The specification, with every requirement, what was measured and what was not
+verified, is in `SPECS/1-bloomfilter-v1.md`. Apache-2.0. The hash is XXH3 from xxHash (BSD-2-Clause), vendored.
