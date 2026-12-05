@@ -1,5 +1,6 @@
 /* The file system calls of rbf_storage.c, each behind a fault point (rbf_sys.h): a test can make
- * the n-th call of a kind fail with an errno of its choice. All return -1 with errno on failure.
+ * the n-th call of a kind fail with an errno of its choice, or have the kernel interrupt a call
+ * or move fewer bytes than asked (a glitch). All return -1 with errno on failure.
  * close, unlink and munmap are not here: they are used on the way out and cannot be allowed
  * to fail the clean-up. */
 #include "core/rbf_core.h"
@@ -22,7 +23,7 @@ static int rbf_sys_open(const char *path, int flags, mode_t mode) {
     int fd;
     if (RBF_FAULT(RBF_SYS_OPEN)) return -1;
     do {
-        fd = open(path, flags, mode);
+        fd = RBF_GLITCHED(RBF_SYS_OPEN, open(path, flags, mode));
     } while (fd < 0 && errno == EINTR);
     return fd;
 }
@@ -31,7 +32,8 @@ static int rbf_sys_open(const char *path, int flags, mode_t mode) {
 static int rbf_sys_pread_full(int fd, uint8_t *out, size_t n, off_t offset, size_t *got) {
     if (RBF_FAULT(RBF_SYS_PREAD)) return -1;
     for (*got = 0; *got < n;) {
-        ssize_t r = pread(fd, out + *got, n - *got, offset + (off_t)*got);
+        size_t want = RBF_GLITCH_SHORTENED(RBF_SYS_PREAD, n - *got);
+        ssize_t r = RBF_GLITCHED(RBF_SYS_PREAD, pread(fd, out + *got, want, offset + (off_t)*got));
         if (r < 0 && errno == EINTR) continue;
         if (r < 0) return -1;
         if (r == 0) break;
@@ -43,7 +45,8 @@ static int rbf_sys_pread_full(int fd, uint8_t *out, size_t n, off_t offset, size
 static int rbf_sys_pwrite_full(int fd, const uint8_t *data, size_t n, off_t offset) {
     if (RBF_FAULT(RBF_SYS_WRITE)) return -1;
     for (size_t done = 0; done < n;) {
-        ssize_t w = pwrite(fd, data + done, n - done, offset + (off_t)done);
+        size_t want = RBF_GLITCH_SHORTENED(RBF_SYS_WRITE, n - done);
+        ssize_t w = RBF_GLITCHED(RBF_SYS_WRITE, pwrite(fd, data + done, want, offset + (off_t)done));
         if (w < 0 && errno == EINTR) continue;
         if (w < 0) return -1;
         done += (size_t)w;
@@ -60,7 +63,8 @@ static int rbf_sys_fallocate(int fd, off_t bytes) {
     int rc;
     if (RBF_FAULT(RBF_SYS_FALLOCATE)) return -1;
     do {
-        rc = posix_fallocate(fd, 0, bytes); /* returns the error instead of setting errno */
+        /* posix_fallocate returns the error instead of setting errno */
+        rc = RBF_GLITCHED_ERRNO(RBF_SYS_FALLOCATE, posix_fallocate(fd, 0, bytes));
     } while (rc == EINTR);
     if (rc == 0) return 0;
     errno = rc;
@@ -82,7 +86,7 @@ static int rbf_sys_flock(int fd, int how) {
     int rc;
     if (RBF_FAULT(RBF_SYS_FLOCK)) return -1;
     do {
-        rc = flock(fd, how);
+        rc = RBF_GLITCHED(RBF_SYS_FLOCK, flock(fd, how));
     } while (rc != 0 && errno == EINTR);
     return rc;
 }
@@ -91,7 +95,7 @@ static int rbf_sys_fsync(int fd) {
     int rc;
     if (RBF_FAULT(RBF_SYS_FSYNC)) return -1;
     do {
-        rc = fsync(fd);
+        rc = RBF_GLITCHED(RBF_SYS_FSYNC, fsync(fd));
     } while (rc != 0 && errno == EINTR);
     return rc;
 }

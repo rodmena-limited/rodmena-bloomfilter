@@ -282,3 +282,32 @@ def test_every_planted_defect_still_finds_its_place_in_the_source():
     import degenerate_c
     found = {name: (ROOT / "src" / "c" / rel).read_text().count(old) for name, (rel, old, *_) in degenerate_c.DEFECTS.items()}
     assert found == dict.fromkeys(degenerate_c.DEFECTS, 1) and len(found) >= 11
+
+
+def test_every_justified_equivalent_mutant_still_names_a_mutation_site():
+    """The justifications are keyed by file, line and column. An edit above such a line moves it,
+    and the entry then excuses nothing - or, worse, some other mutant that lands on its old place."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import mutate
+    equivalents, stale = mutate.load_equivalents(ROOT / "tools" / "mutation_equivalents.json")
+    assert stale == []
+    sites = {mutate.mutant_id((rel, *site)) for rel in {key.split(":")[0] for key in equivalents}
+             for site in mutate.sites((ROOT / "src" / "c" / rel).read_text())}
+    assert sorted(set(equivalents) - sites) == []
+    assert len(equivalents) >= 20 and all(len(reason) > 40 for reason in equivalents.values())
+
+
+def test_a_justification_stops_counting_when_its_source_line_changes(tmp_path):
+    import json
+    sys.path.insert(0, str(ROOT / "tools"))
+    import mutate
+    line = (ROOT / "src" / "c" / "core" / "rbf_classic.c").read_text().split("\n")[8].strip()
+    assert len(line) > 40
+    entries = {"core/rbf_classic.c:9:1:a->b": {"line": line, "why": "the line is as recorded"},
+               "core/rbf_classic.c:11:1:a->b": {"line": line, "why": "recorded for the line above"},
+               "core/rbf_classic.c:99999:1:a->b": {"line": line, "why": "past the end of the file"}}
+    (tmp_path / "eq.json").write_text(json.dumps(entries))
+    assert mutate.load_equivalents(tmp_path / "eq.json") == (
+        {"core/rbf_classic.c:9:1:a->b": "the line is as recorded"},
+        ["core/rbf_classic.c:11:1:a->b", "core/rbf_classic.c:99999:1:a->b"])
+    assert mutate.load_equivalents(tmp_path / "none.json") == ({}, [])

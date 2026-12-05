@@ -28,6 +28,9 @@ case "$LOC" in
     "$(realpath "$VENV")"/lib/*/site-packages/rodmena_bloomfilter/__init__.py) ;;
     *) echo "FAIL: package resolved to $LOC, not the installed wheel"; exit 1 ;;
 esac
-OUT="$("$PYBIN" -m pytest -p no:cacheprovider --basetemp="out/pytest-tmp-$TAG" "$@" 2>&1)" || { echo "$OUT" | tail -40; exit 1; }
+# The whole output is kept: the tail of a failed run is its list of skips, not its failure.
+LOG="out/wheels/pytest-$ABI.log"
+OUT="$("$PYBIN" -m pytest -p no:cacheprovider --basetemp="out/pytest-tmp-$TAG" "$@" 2>&1)" || {
+    echo "$OUT" > "$LOG"; echo "$OUT" | grep -E '^(E  |FAILED|ERROR)' | head -30; echo "full output: $LOG"; echo "$OUT" | tail -1; exit 1; }
 echo "$OUT" | grep -q "needs the package imported from an installed wheel" && { echo "FAIL: wheel-only tests were skipped"; exit 1; }
 echo "[$ABI] $(basename "$WHEEL"): $(echo "$OUT" | tail -1)"

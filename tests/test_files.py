@@ -420,3 +420,16 @@ def test_closing_a_file_backed_filter_under_writers_stops_them_cleanly(tmp_path)
     assert stopped == ["filter is closed"] * 3
     g = BloomFilter.open(path)                            # the file is whole and can be taken at once
     assert g.count_fixed(block[:8000], 8, domain="int") == 1000
+
+
+@pytest.mark.parametrize("length", [65535, 65536, 70000])
+def test_a_path_longer_than_any_file_system_takes_is_an_oserror_that_names_it(length):
+    """Up to 65,535 bytes the kernel says so; beyond that the library does, before asking for memory
+    (the C harness tells the two apart: tests/c/test_sysfile.c)."""
+    path = "a" * length
+    for call in (lambda: BloomFilter.create(path, 1000), lambda: BlockedBloomFilter.create(path, 1000),
+                 lambda: BloomFilter(1000).save(path), lambda: BloomFilter.open(path), lambda: BloomFilter.load(path)):
+        with pytest.raises(OSError) as caught:
+            call()
+        assert type(caught.value) is OSError
+        assert caught.value.errno == errno.ENAMETOOLONG and caught.value.filename == path

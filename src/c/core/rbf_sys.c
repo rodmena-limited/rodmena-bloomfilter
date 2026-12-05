@@ -47,6 +47,34 @@ RBF_INTERNAL int rbf_fault_hit(rbf_sys_id id) {
     return 1;
 }
 
+static struct {
+    rbf_sys_id id;
+    int err;
+    long times;
+} rbf_glitch_state;
+
+RBF_INTERNAL void rbf_glitch_arm(rbf_sys_id id, int err, long times) {
+    rbf_glitch_state.id = id;
+    rbf_glitch_state.err = err;
+    rbf_glitch_state.times = times;
+}
+
+RBF_INTERNAL void rbf_glitch_disarm(void) { rbf_glitch_state.times = 0; }
+
+static int rbf_glitch_take(rbf_sys_id id, int failing) {
+    if (rbf_glitch_state.times < 1 || rbf_glitch_state.id != id || (rbf_glitch_state.err != 0) != failing) return 0;
+    rbf_glitch_state.times--;
+    return 1;
+}
+
+RBF_INTERNAL int rbf_glitch_fails(rbf_sys_id id) {
+    if (!rbf_glitch_take(id, 1)) return 0;
+    errno = rbf_glitch_state.err;
+    return 1;
+}
+
+RBF_INTERNAL int rbf_glitch_shortens(rbf_sys_id id) { return rbf_glitch_take(id, 0); }
+
 RBF_INTERNAL unsigned long rbf_sys_calls(rbf_sys_id id) {
     return __atomic_load_n(&rbf_sys_call_count[id], __ATOMIC_RELAXED);
 }

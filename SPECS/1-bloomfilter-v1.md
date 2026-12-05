@@ -148,6 +148,10 @@ Refines P3-P6. Applies to `BloomFilter` and `BlockedBloomFilter`.
 - S13 (UNWNT) If a writer is opened on NFS (file system type faked through a test hook), then OSError; read-only shall be allowed.
 - S14 (EVENT) When save(path) returns, the path shall hold a complete snapshot written through a temporary file, fsync and rename (an existing file is replaced atomically; a failure leaves the old file intact and no temporary file); Cls.load(path) shall return an equal heap filter and shall reject everything from_bytes rejects, plus live files (ValueError naming open()). save onto the handle's own live file shall raise ValueError.
 - S15 (= P7) If save() runs while another thread adds keys (concurrent filter), then the saved file shall load and hold every key whose add returned before save was called.
+- S16 (UNWNT, added at the M5 gate) If the kernel interrupts open, read, write, fallocate, flock or fsync (EINTR), then the call shall be made again; if a read or write moves fewer bytes than asked, then the rest shall be moved; if a temporary name is taken (EEXIST), then another shall be tried, 16 names at most, after which the call shall fail with OSError(EEXIST) and leave nothing behind. Verified in the C harness through glitches (a test seam that stands in for the kernel call inside the wrapper's retry loop): 3 interruptions of each call, one-byte transfers for every read and write of save, load, create (written-out space) and open, 15 taken names (success) and 16 (failure).
+- S17 (UBIQ, added at the M5 gate) The library shall treat descriptor 0 as it treats any other (a process started with standard input closed): create, open, flush, close, save and load shall work when the file is given descriptor 0, and shall close it again.
+- S18 (UBIQ, added at the M5 gate) Every descriptor a file-backed handle keeps shall be close-on-exec, however the file was created or opened.
+- S19 (UNWNT, added at the M5 gate) If create or save is given a path longer than 65,535 bytes, then it shall fail with OSError(ENAMETOOLONG) before asking for any memory; open and load pass such a path to the kernel, which answers the same.
 - T1-T4 shall hold for file-backed filters.
 Controls (planted defects that must fail named tests): no flock; flock not released on close; fd not closed in the fork child; no MADV_DONTFORK; msync skipped in flush; header written with file type 1; temporary file left behind on failure; save without rename (writes in place).
 
@@ -517,8 +521,8 @@ Added at M3 (ticket #5):
   filter's mutex and that path has no dedicated test.
 - The memory-ordering argument for `close()` (sequentially consistent count-in / flag) is
   exercised on x86-64 only.
-- The per-key cost of the new closed check and write section in `add` and `in` has not been
-  measured; the rival table is re-taken at the next full tier (M5).
+- (Settled at M5: the per-key cost of the closed check and write section is measured, see
+  the rival table note under M5.)
 - A second `__init__` call is not rejected: it does nothing (tested), because the type has no
   `tp_init` of its own.
 
@@ -595,8 +599,65 @@ Added at M5 (ticket #7):
 - `test_closing_a_file_backed_filter_under_writers_stops_them_cleanly` has no planted defect
   that fails it; it is there for the sanitizer and free-threaded runs.
 - The process tests (`tests/test_files_procs.py`) were written after the code. Their evidence
-  of being able to fail is the planted defects, all detected: 14 through Python tests
+  of being able to fail is the planted defects, all detected: 16 through Python tests
   (`tools/degenerate.py`) and 11 through the C harness (`tools/degenerate_c.py`).
+- Interrupted calls, short reads and writes, and taken temporary names (S16) are produced by a
+  test seam in the C harness (a glitch stands in for the kernel call). No real signal was
+  delivered during a call, and the Python tests cannot arm a glitch.
+- Special files: a directory and a FIFO at the path are tested (the FIFO test hangs, and so
+  fails, without `O_NONBLOCK`). Device nodes and sockets are not.
+- Mutation verdicts in the final M5 run (300 mutants, 780 sites): 267 killed by a failed
+  check, 17 killed by making the harness hang, 11 survivors (all 11 justified one by one as
+  equivalent, 3.7 % against the 10 % cap), 5 identical after compiling. The 17 hanging mutants
+  were read one by one: 12 change a loop or retry condition in the system-call wrappers, the
+  zero-fill loop or the allocator's size loop (the loop never ends), 2 make a test glitch
+  never run out, one drops `O_NONBLOCK` (the FIFO test waits for a writer, which is its red
+  state), one makes the file size wrap, and one makes Blocked `add` always answer "was
+  absent" (which test then never ends was not looked up). Before the tests of S16
+  were written the same run left 51 survivors without a justification (rate 0.825).
+- Coverage reports the fork child handler (`rbf_registry_in_child`, 13 lines) as never run:
+  gcc's `fork` wrapper zeroes the child's counters after the handlers have run. Its evidence
+  is the fork tests (C and Python) and the planted defects `handle-usable-after-fork` and
+  `fork-child-keeps-descriptor`, both detected; `rbf_storage.c` therefore shows
+  93.2 % lines while the core total is 97.5 % lines, 95.0 % branches.
+- Rival table re-taken at M5 (`bench/baselines/m5-classic-cp313.json`: the manylinux wheel
+  built from this tree, CPython 3.13.7, 15 passes per row, load average 1.4 to 2.0, at least
+  98.9 % of keys from undisturbed chunks). Against M2, instructions per key rose by 13 to 18
+  on `add` and miss (+3.3 % to +4.0 %), by 10 on hit (+1.5 %), and fell 0.8 % on `update`:
+  the cost of the closed check and write section of M3. On best-of-15 cycles per key all
+  twelve Classic rows are ahead of the best rival in the row, by 1.43x (int miss, rbloom) to
+  3.37x (bytes add, rbloom). `update` of ints uses 2 % more instructions than fastbloom-rs
+  and 1.62x fewer cycles. These are single-run best-of figures: the paired-ratio gate with
+  its three outcomes (F1) is M10 and has not been run. No Blocked, file-backed or
+  `*_fixed` row is in the table.
+- One manylinux_2_28 and one musllinux_1_2 wheel (cp313) were built from the sdist and tested
+  in their containers: 673 and 672 passed. Inside them the tests that need test hooks,
+  `strace`, PyPI `xxhash`, clang or `perf_event_open` did not run (244 and 245 skipped); the
+  file tests that need none of those did. On musl `posix_fallocate` worked on the container's
+  file system, so the write-zeros fallback ran only through the test switch of a dev build.
+- Test amendments made at the M5 gate, each after the test had been green (10 to 13):
+  - 10: `filekit.open_fds()` collects garbage before counting. On the 3.9 dev run one test
+    read 13 descriptors where it had read 16 before the call under test: handles left in
+    reference cycles by earlier tests (a traceback holds its frame) were closed by the
+    collector in between. Shown able to fail: planted defect `close-keeps-descriptor`.
+  - 11: `test_create_fails_cleanly_when_the_kernel_refuses_the_space` set a 4096-byte file
+    size limit for the whole child process. Under the coverage build the child could not
+    write its counters on exit, which put text on stderr and failed the test (and cut the
+    counter file short). The limit now covers `create` alone and the child reports that it
+    was restored. Shown able to fail: new planted defect `create-ignores-refused-space`.
+  - 12: `test_a_snapshot_saved_while_keys_are_added_...` failed its own "some saves really
+    overlapped the writer" check on 3 of 9 installed-wheel runs (0 overlapping saves: the
+    writer was done before the second save began; 5 of 8 repeats failed the same way). The
+    writer is now held to 25 blocks per save begun, so at least 14 saves run beside it
+    whatever the speeds. 18 of 18 repeats pass on three wheels; planted defect
+    `save-sums-the-live-bits` detected 4 times of 4.
+  - 13: the C test `a_killed_writer_frees_the_lock_even_while_its_child_lives` kept the
+    pipe's write end open in the parent, so a writer that could not start was waited for for
+    ever; it also would have sent SIGKILL to process group 0 in that case. Both repaired;
+    under a hand-made mutant the harness now exits with 396 failed checks instead of hanging.
+- Mutation tool: a justification for an equivalent mutant now records its source line and
+  stops counting when that line changes. Two M0-M2 entries had gone stale without notice
+  when `rbf_sys.c` grew; a commit-tier test now checks every entry.
 - Finding kept for the record: closing the descriptor does not release the lock while the
   mapping exists (the mapping keeps the kernel's open file description alive). `close()` must
   unlock explicitly, and a forked child must not inherit the mapping; each was confirmed by a

@@ -19,6 +19,7 @@ that corrupts memory is killed even when no check looks at the result.
 
 Survivors listed in tools/mutation_equivalents.json with a written
 justification are treated as equivalent, capped at 10 % of viable mutants.
+Each entry records its source line and stops counting when that line changes.
 
 usage: mutate.py [--count 300] [--jobs 3] [--list]
 """
@@ -210,6 +211,21 @@ def score(results, equivalents):
     }
 
 
+def load_equivalents(path):
+    """({mutant id: reason}, [stale ids]). An entry counts only while the source line recorded
+    with it is still the line at that place: an edit higher up in the file moves lines, and a
+    justification must not pass to whatever mutant then lands on its old line and column."""
+    live, stale = {}, []
+    for key, entry in (json.loads(path.read_text()) if path.exists() else {}).items():
+        rel, no = key.split(":")[:2]
+        lines = (ROOT / "src" / "c" / rel).read_text().split("\n")
+        if int(no) <= len(lines) and lines[int(no) - 1].strip() == entry["line"]:
+            live[key] = entry["why"]
+        else:
+            stale.append(key)
+    return live, stale
+
+
 def verdict(summary):
     bad = []
     if summary["rate"] < KILL_RATE:
@@ -234,8 +250,9 @@ def main(argv):
         for m in sample:
             print(mutant_id(m))
         return 0
-    eq_file = ROOT / "tools" / "mutation_equivalents.json"
-    equivalents = json.loads(eq_file.read_text()) if eq_file.exists() else {}
+    equivalents, stale = load_equivalents(ROOT / "tools" / "mutation_equivalents.json")
+    for key in stale:
+        print("STALE JUSTIFICATION (ignored, its source line has changed):", key)
     results = run(cfg, sample, a.jobs)
     summary = score(results, equivalents)
     (cfg.work / "report.json").write_text(json.dumps({"seed": seed, "results": results, "summary": summary}, indent=1))

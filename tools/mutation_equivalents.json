@@ -1,8 +1,90 @@
 {
- "core/rbf_blocked.c:11:36:8->9": "Declared length of the constant table. A ninth element is zero-initialised and never read: every index is a sector number below 8.",
- "core/rbf_blocked.c:18:20:0->1": "'blocks > 0 ? blocks : 1' against 'blocks > 1 ? blocks : 1': the two differ for no value (0 and 1 both give 1).",
- "core/rbf_cpu.c:7:38:1->2": "Initial value of the test-only detection override: -1 means 'not overridden'. The only reader tests 'override >= 0', so -2 behaves the same. Test-hook state, not shipped (RBF_TESTING).",
- "core/rbf_sys.c:114:34:1->2": "Size passed to malloc for a zero-byte scratch request. Any non-zero size gives the documented result (a valid pointer the caller never dereferences).",
- "core/rbf_sys.c:26:12:>->>=": "Loop that records the largest allocation seen (test statistics): with >= the compare-and-swap stores a value equal to the one already there.",
- "core/rbf_sys.c:86:90:1->2": "File descriptor argument of an anonymous mmap. Linux ignores it when MAP_ANONYMOUS is set; -1 is kept because POSIX-portable code must pass it. Equivalent on Linux only: to be re-examined when FreeBSD and macOS are added."
+ "core/rbf_blocked.c:11:36:8->9": {
+  "line": "static const uint32_t rbf_blocked_c[8] = {RBF_BLOCKED_C0, RBF_BLOCKED_C1, RBF_BLOCKED_C2, RBF_BLOCKED_C3,",
+  "why": "Declared length of the constant table. A ninth element is zero-initialised and never read: every index is a sector number below 8."
+ },
+ "core/rbf_blocked.c:18:20:0->1": {
+  "line": "return blocks > 0 ? blocks : 1;",
+  "why": "'blocks > 0 ? blocks : 1' against 'blocks > 1 ? blocks : 1': the two differ for no value (0 and 1 both give 1)."
+ },
+ "core/rbf_cpu.c:7:38:1->2": {
+  "line": "static int rbf_cpu_detect_override = -1;",
+  "why": "Initial value of the test-only detection override: -1 means 'not overridden'. The only reader tests 'override >= 0', so -2 behaves the same. Test-hook state, not shipped (RBF_TESTING)."
+ },
+ "core/rbf_snapfile.c:102:50:0->1": {
+  "line": "uint8_t header[RBF_HEADER_BYTES], file_type = 0;",
+  "why": "Initial value of a variable that is read only after rbf_header_decode has returned RBF_OK, which always stores the file's own type in it. The initialiser is there for the compiler's uninitialised-use warning."
+ },
+ "core/rbf_snapfile.c:109:66:0->1": {
+  "line": "s->fd = rbf_sys_open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK, 0);",
+  "why": "The mode argument of open(2), which the kernel reads only with O_CREAT or O_TMPFILE. Neither is set here."
+ },
+ "core/rbf_snapfile.c:17:14:1->2": {
+  "line": "int fd = -1, saved;",
+  "why": "'No descriptor' marker of a local variable, only ever tested with fd < 0 and fd >= 0; -2 is as negative as -1."
+ },
+ "core/rbf_snapfile.c:55:10:1->2": {
+  "line": "fd = -1;",
+  "why": "As the initial value above: the local `fd` is marked closed so the exit path does not close it twice; the exit path tests fd >= 0."
+ },
+ "core/rbf_storage.c:141:108:1->2": {
+  "line": "void *area = rbf_sys_mmap(NULL, mapped + page, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1);",
+  "why": "Descriptor argument of an anonymous mmap: Linux ignores it with MAP_ANONYMOUS. Equivalent on Linux only; to be re-examined for FreeBSD and macOS (same note as rbf_sys.c)."
+ },
+ "core/rbf_storage.c:156:31:1->2": {
+  "line": "static const uint8_t zeros[1 << 16];",
+  "why": "Size of the block of zeros written where fallocate is missing (128 KiB for 64 KiB). The file written is the same; only the number of write calls differs."
+ },
+ "core/rbf_storage.c:156:36:16->17": {
+  "line": "static const uint8_t zeros[1 << 16];",
+  "why": "As above: a 128 KiB block of zeros writes the same file in half the calls."
+ },
+ "core/rbf_storage.c:161:23:0->1": {
+  "line": "for (size_t done = 0; done < bytes;) { /* no fallocate here (musl on some file systems): write it out */",
+  "why": "Start offset of the zero fill. From offset 1 the file still ends at the same byte, byte 0 is a hole that reads as zero, and the header is written over bytes 0-127 straight afterwards, which allocates that block. Same content, same allocation."
+ },
+ "core/rbf_storage.c:171:67:0->1": {
+  "line": "int fd = rbf_sys_open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0);",
+  "why": "The mode argument of open(2) for the directory to sync: ignored without O_CREAT or O_TMPFILE."
+ },
+ "core/rbf_storage.c:197:61:^->&": {
+  "line": "unsigned long long salt = (unsigned long long)now.tv_nsec ^ ((unsigned long long)now.tv_sec << 30U);",
+  "why": "Salt of a temporary file name. Any value is correct: the name is opened with O_EXCL and another is tried if it exists (the retry is tested with 15 and 16 taken names). Only the chance of a first-try collision changes."
+ },
+ "core/rbf_storage.c:197:96:<<->>>": {
+  "line": "unsigned long long salt = (unsigned long long)now.tv_nsec ^ ((unsigned long long)now.tv_sec << 30U);",
+  "why": "As above: the salt of a temporary name may be anything."
+ },
+ "core/rbf_storage.c:197:99:30->31": {
+  "line": "unsigned long long salt = (unsigned long long)now.tv_nsec ^ ((unsigned long long)now.tv_sec << 30U);",
+  "why": "As above: the salt of a temporary name may be anything."
+ },
+ "core/rbf_storage.c:298:50:0->1": {
+  "line": "uint8_t header[RBF_HEADER_BYTES], file_type = 0;",
+  "why": "As in rbf_snapfile.c: read only after rbf_header_decode has returned RBF_OK and stored the real value."
+ },
+ "core/rbf_sys.c:114:90:1->2": {
+  "line": "void *m = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);",
+  "why": "File descriptor argument of an anonymous mmap. Linux ignores it when MAP_ANONYMOUS is set; -1 is kept because POSIX-portable code must pass it. Equivalent on Linux only: to be re-examined when FreeBSD and macOS are added."
+ },
+ "core/rbf_sys.c:142:34:1->2": {
+  "line": "return malloc(bytes ? bytes : 1); /* POSIX: NULL with errno = ENOMEM on failure */",
+  "why": "Size passed to malloc for a zero-byte scratch request. Any non-zero size gives the documented result (a valid pointer the caller never dereferences)."
+ },
+ "core/rbf_sys.c:26:12:>->>=": {
+  "line": "while (n > cur &&",
+  "why": "Loop that records the largest allocation seen (test statistics): with >= the compare-and-swap stores a value equal to the one already there."
+ },
+ "core/rbf_sysfile.c:107:14:40->41": {
+  "line": "char name[40];",
+  "why": "Size of the buffer for \"/proc/self/fd/<int>\" (at most 25 bytes). One byte more changes nothing."
+ },
+ "core/rbf_sysfile.c:50:13:<-><=": {
+  "line": "if (w < 0 && errno == EINTR) continue;",
+  "why": "'w <= 0 && errno == EINTR': differs only if pwrite returns 0 for a non-empty request. The original then adds 0 to `done` and goes round again; the mutant goes round again through `continue`. The same loop either way."
+ },
+ "core/rbf_sysfile.c:50:16:0->1": {
+  "line": "if (w < 0 && errno == EINTR) continue;",
+  "why": "'w < 1 && errno == EINTR': as 'w <= 0' on the same line - a zero-byte pwrite goes round the loop again in both."
+ }
 }

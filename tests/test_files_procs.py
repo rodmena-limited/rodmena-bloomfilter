@@ -271,3 +271,22 @@ def test_flush_is_an_msync_ms_sync_over_the_whole_file_as_seen_by_strace(tmp_pat
     calls = [line for line in log.read_text().splitlines() if "msync(" in line]
     assert len(calls) == 2                             # flush(), and the one close() does when the handle goes
     assert all(f", {size}, MS_SYNC) = 0" in line for line in calls), calls
+
+
+FIFO = """
+os.mkfifo(sys.argv[1])
+for call in (lambda: BloomFilter.open(sys.argv[1]), lambda: BloomFilter.open(sys.argv[1], readonly=True),
+             lambda: BlockedBloomFilter.open(sys.argv[1], readonly=True), lambda: BloomFilter.load(sys.argv[1])):
+    try:
+        call()
+    except OSError as e:
+        print(type(e).__name__, e.errno, e.filename == sys.argv[1])
+"""
+
+
+def test_a_fifo_at_the_path_is_refused_and_nobody_waits_for_its_writer(tmp_path):
+    """Opening a FIFO for reading blocks until someone opens it for writing. Run in a process of
+    its own so that a library that does wait fails this test (after 20 s) and no other."""
+    import errno
+    code, out, err = filekit.run(FIFO, tmp_path / "pipe", timeout=20)
+    assert (code, out.splitlines(), err) == (0, [f"OSError {errno.EINVAL} True"] * 4, "")

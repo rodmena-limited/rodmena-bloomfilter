@@ -23,7 +23,7 @@ typedef struct rbf_file {
     uint32_t dead;         /* set in a forked child: nothing here may be touched any more */
     uint32_t *fork_flag;   /* if not NULL, set to RBF_FORK_FLAG in a forked child (the owner's closed flag) */
     struct rbf_file *prev, *next; /* registry */
-    int registered;
+    bool registered;
     unsigned version_seen; /* after RBF_E_VERSION from rbf_file_open: the format version the file declares */
 } rbf_file;
 

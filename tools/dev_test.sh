@@ -16,5 +16,7 @@ uv pip install -q --python "$PYBIN" xxhash 2>/dev/null || echo "NOTE: xxhash una
 RBF_BUILD=dev "$PYBIN" setup.py -q build_ext --inplace --force --build-temp "build/temp.$TAG" 2>/dev/null
 HOOKS="$(PYTHONPATH=src "$PYBIN" -c 'from rodmena_bloomfilter import _ext; print(_ext.build_info()["testing"])')"
 if [ "$HOOKS" != "True" ]; then echo "FAIL: the build for $PYSPEC has no test hooks"; exit 1; fi
-OUT="$(PYTHONPATH=src "$PYBIN" -m pytest -p no:cacheprovider --basetemp="out/pytest-tmp-$TAG" "$@" 2>&1)" || { echo "$OUT" | tail -40; exit 1; }
+LOG="out/pytest-dev-$TAG.log"
+OUT="$(PYTHONPATH=src "$PYBIN" -m pytest -p no:cacheprovider --basetemp="out/pytest-tmp-$TAG" "$@" 2>&1)" || {
+    echo "$OUT" > "$LOG"; echo "$OUT" | grep -E '^(E  |FAILED|ERROR)' | head -30; echo "full output: $LOG"; echo "$OUT" | tail -1; exit 1; }
 echo "[$("$PYBIN" -c 'import sys; print(sys.version.split()[0])') dev] $(echo "$OUT" | tail -1)"

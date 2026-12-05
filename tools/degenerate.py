@@ -155,6 +155,15 @@ DEGENERATES = {
                                  ["test_files_procs.py::test_a_forked_child_cannot_use_the_handle_and_cannot_"
                                   "disturb_the_parent[classic]"]),
     # --- M5: snapshot files ---
+    "create-ignores-refused-space": ("core/rbf_storage.c", "    if (rbf_reserve(f->fd, f->file_bytes) != 0) goto fail;",
+                                     "    (void)rbf_reserve(f->fd, f->file_bytes);", 1,
+                                     ["test_files_procs.py::test_create_fails_cleanly_when_the_kernel_refuses_the_space",
+                                      "test_files.py::test_a_failing_system_call_in_create_raises_and_leaves_nothing"
+                                      "[fallocate-1-28-OSError]"]),
+    "readonly-open-waits-for-a-fifo": ("core/rbf_storage.c", "(O_RDONLY | O_CLOEXEC | O_NONBLOCK)",
+                                       "(O_RDONLY | O_CLOEXEC)", 1,
+                                       ["test_files_procs.py::test_a_fifo_at_the_path_is_refused_and_nobody_waits_for_its_"
+                                        "writer"]),
     "save-leaves-temp-file": ("core/rbf_snapfile.c", "    if (made) unlink(temp);\n", "    if (made) (void)temp;\n", 1,
                               ["test_savefile.py::test_a_failing_system_call_in_save_leaves_the_old_snapshot_or_the_"
                                "new_one_whole[write-2-28-OSError-False]"]),

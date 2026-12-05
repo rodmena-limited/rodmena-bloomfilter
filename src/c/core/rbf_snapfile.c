@@ -13,9 +13,11 @@ RBF_INTERNAL rbf_status rbf_snapshot_save(const char *path, const rbf_params *p,
     uint8_t header[RBF_HEADER_BYTES], trailer[RBF_TRAILER_BYTES];
     struct stat at_path, mine;
     rbf_checksum_state sum;
-    size_t length = strlen(path), room = length + RBF_TEMP_ROOM, payload = (size_t)p->payload_bytes;
-    int fd = -1, made = 0, saved;
+    size_t length = rbf_path_length(path), room = length + RBF_TEMP_ROOM, payload = (size_t)p->payload_bytes;
+    int fd = -1, saved;
+    bool made = false;
     rbf_status status = RBF_E_OS;
+    if (length > RBF_PATH_MAX) return RBF_E_OS;
     if (own != NULL && own->fd >= 0) { /* is `path` the file this filter lives in, under whatever name? */
         if (rbf_sys_stat(path, &at_path) == 0) {
             if (rbf_sys_fstat(own->fd, &mine) != 0) return RBF_E_OS;
@@ -28,13 +30,13 @@ RBF_INTERNAL rbf_status rbf_snapshot_save(const char *path, const rbf_params *p,
     uint8_t *block = rbf_scratch_alloc(RBF_SNAP_BLOCK);
     if (dir == NULL || temp == NULL || block == NULL) goto out;
     rbf_path_dir(path, dir);
-    for (int attempt = 0; attempt < 16 && fd < 0; attempt++) {
+    for (int attempt = 0; attempt < 16; attempt++) {
         rbf_temp_name(dir, temp, room);
         fd = rbf_sys_open(temp, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
-        if (fd < 0 && errno != EEXIST) break;
+        if (fd >= 0 || errno != EEXIST) break; /* EEXIST: the name is taken, ask for another */
     }
     if (fd < 0) goto out;
-    made = 1;
+    made = true;
     rbf_header_encode(p, RBF_FILE_SNAPSHOT, header);
     if (rbf_sys_pwrite_full(fd, header, sizeof header, 0) != 0) goto out;
     rbf_checksum_begin(&sum);
@@ -52,7 +54,7 @@ RBF_INTERNAL rbf_status rbf_snapshot_save(const char *path, const rbf_params *p,
     close(fd);
     fd = -1;
     if (rbf_sys_rename(temp, path) != 0) goto out;
-    made = 0; /* from here on the path holds the new snapshot, whatever happens next */
+    made = false; /* from here on the path holds the new snapshot, whatever happens next */
     if (rbf_sync_dir(dir) != 0) goto out;
     status = RBF_OK;
 out:

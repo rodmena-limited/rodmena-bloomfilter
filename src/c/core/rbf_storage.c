@@ -28,7 +28,7 @@ static struct {
     pthread_mutex_t lock;
     rbf_file *head;
     size_t count;
-    int handlers; /* the fork handlers are installed */
+    bool handlers; /* the fork handlers are installed */
 } rbf_registry = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
 /* fork() takes the lock first, so the child's copy of the list is never half-changed. */
@@ -44,7 +44,7 @@ static void rbf_registry_in_child(void) {
         f->fd = -1;
         f->base = NULL;
         f->reserved_bytes = 0;
-        f->registered = 0;
+        f->registered = false;
         f->prev = f->next = NULL;
         f->dead = 1;
         if (f->fork_flag != NULL) __atomic_store_n(f->fork_flag, RBF_FORK_FLAG, __ATOMIC_SEQ_CST);
@@ -63,7 +63,7 @@ static int rbf_registry_open(rbf_file *f, const char *path, int flags, mode_t mo
         pthread_atfork(rbf_registry_before_fork, rbf_registry_in_parent, rbf_registry_in_child) != 0) {
         errno = ENOMEM;
     } else {
-        rbf_registry.handlers = 1;
+        rbf_registry.handlers = true;
         f->fd = rbf_sys_open(path, flags, mode);
         if (f->fd >= 0) {
             f->prev = NULL;
@@ -71,7 +71,7 @@ static int rbf_registry_open(rbf_file *f, const char *path, int flags, mode_t mo
             if (f->next != NULL) f->next->prev = f;
             rbf_registry.head = f;
             rbf_registry.count++;
-            f->registered = 1;
+            f->registered = true;
             rc = 0;
         }
     }
@@ -92,7 +92,7 @@ static void rbf_registry_close(rbf_file *f) {
         if (rbf_registry.head == f) rbf_registry.head = f->next;
         rbf_registry.count--;
         f->prev = f->next = NULL;
-        f->registered = 0;
+        f->registered = false;
         f->fd = -1;
     }
     pthread_mutex_unlock(&rbf_registry.lock);
@@ -199,6 +199,15 @@ static void rbf_temp_name(const char *dir, char *name, size_t size) {
     snprintf(name, size, "%s/.rbf-%ld-%llx.tmp", dir, (long)getpid(), salt);
 }
 #define RBF_TEMP_ROOM 64 /* what rbf_temp_name adds to the directory's length */
+#define RBF_PATH_MAX 65535 /* a longer path is refused before memory is asked for its directory */
+
+/* strlen(path), or RBF_PATH_MAX + 1 with errno = ENAMETOOLONG for a path longer than any
+ * file system takes. */
+static size_t rbf_path_length(const char *path) {
+    size_t length = strnlen(path, RBF_PATH_MAX + 1);
+    if (length > RBF_PATH_MAX) errno = ENAMETOOLONG;
+    return length;
+}
 
 /* A file under a temporary name in `dir`, for kernels and file systems without O_TMPFILE. */
 static int rbf_open_named(rbf_file *f, const char *dir, char *name, size_t size) {
@@ -212,14 +221,16 @@ static int rbf_open_named(rbf_file *f, const char *dir, char *name, size_t size)
 
 /* One attempt. anonymous: the file has no name until it is complete (O_TMPFILE); otherwise it
  * is built under a temporary name. *retry is set when the anonymous way is not available. */
-static rbf_status rbf_create_once(rbf_file *f, const char *path, const rbf_params *p, rbf_lock lock, int anonymous,
-                                  int *retry) {
+static rbf_status rbf_create_once(rbf_file *f, const char *path, const rbf_params *p, rbf_lock lock, bool anonymous,
+                                  bool *retry) {
     uint8_t header[RBF_HEADER_BYTES];
-    size_t length = strlen(path), room = length + RBF_TEMP_ROOM;
-    int named = 0, linked = 0, saved;
+    size_t length = rbf_path_length(path), room = length + RBF_TEMP_ROOM;
+    bool named = false, linked = false;
+    int saved;
     rbf_status status = RBF_E_OS;
-    char *dir = rbf_scratch_alloc(length + 2), *temp = dir != NULL ? rbf_scratch_alloc(room) : NULL;
     rbf_file_init(f);
+    if (length > RBF_PATH_MAX) return RBF_E_OS;
+    char *dir = rbf_scratch_alloc(length + 2), *temp = dir != NULL ? rbf_scratch_alloc(room) : NULL;
     if (temp == NULL) {
         rbf_scratch_free(dir);
         return RBF_E_OS;
@@ -233,7 +244,7 @@ static rbf_status rbf_create_once(rbf_file *f, const char *path, const rbf_param
         }
     } else {
         if (rbf_open_named(f, dir, temp, room) != 0) goto fail;
-        named = 1;
+        named = true;
     }
     if (rbf_reserve(f->fd, f->file_bytes) != 0) goto fail;
     rbf_header_encode(p, RBF_FILE_LIVE, header);
@@ -245,15 +256,15 @@ static rbf_status rbf_create_once(rbf_file *f, const char *path, const rbf_param
     if (rbf_map(f, 0) != 0) goto fail;
     if (named) {
         if (rbf_sys_link(temp, path) != 0) goto fail; /* link, not rename: an existing file is never replaced */
-        linked = 1;
+        linked = true;
         unlink(temp);
-        named = 0;
+        named = false;
     } else {
         if (rbf_sys_link_fd(f->fd, path) != 0) {
             *retry = errno == ENOENT; /* no /proc to name the file through (or the directory is gone) */
             goto fail;
         }
-        linked = 1;
+        linked = true;
     }
     if (rbf_sync_dir(dir) != 0) goto fail;
     rbf_scratch_free(temp);
@@ -271,13 +282,13 @@ fail:
 }
 
 RBF_INTERNAL rbf_status rbf_file_create(rbf_file *f, const char *path, const rbf_params *p, rbf_lock lock) {
-    int retry = 0;
+    bool retry = false;
     rbf_status status = RBF_E_OS;
     if (!RBF_LACKS(RBF_LACKS_TMPFILE)) {
-        status = rbf_create_once(f, path, p, lock, 1, &retry);
+        status = rbf_create_once(f, path, p, lock, true, &retry);
         if (!retry) return status;
     }
-    return rbf_create_once(f, path, p, lock, 0, &retry);
+    return rbf_create_once(f, path, p, lock, false, &retry);
 }
 
 /* ---- open ------------------------------------------------------------------------------ */
@@ -339,8 +350,8 @@ RBF_INTERNAL int rbf_file_flush(rbf_file *f) {
     return rbf_sys_msync(f->base, f->file_bytes);
 }
 
+/* On a handle that is closed already, or dead, both steps do nothing. */
 RBF_INTERNAL int rbf_file_close(rbf_file *f) {
-    if (f->dead || f->fd < 0) return 0;
     int rc = rbf_file_flush(f), saved = errno;
     rbf_registry_close(f);
     errno = saved;
