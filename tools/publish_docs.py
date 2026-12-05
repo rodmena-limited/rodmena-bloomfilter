@@ -149,7 +149,11 @@ def publish(kb, pages):
             kb.call("POST", f"/documents/{held[slug]['id']}/move", {"parent_id": None, "position": position})
             held[slug]["revision"] = kb.document(held[slug]["id"])["revision"]
         elif action == "home":
-            kb.call("PUT", f"/spaces/{kb.env['KB_SPACE']}/home", {"document_id": held[slug]["id"]})
+            try:
+                kb.call("PUT", f"/spaces/{kb.env['KB_SPACE']}/home", {"document_id": held[slug]["id"]})
+            except SystemExit as refused:  # a setting of the space: an editor's key may not change it
+                print(f"home     {slug}: NOT SET ({refused}). A person sets it under Space settings.")
+                continue
         print(f"{action:8} {slug}")
     print(f"publish: {len(actions)} change(s) to {public_base(kb.env)}")
     return 0

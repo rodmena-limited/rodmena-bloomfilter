@@ -53,15 +53,24 @@ space https://kb.rodmena.co.uk/docs/platform/rodmena-bloomfilter (workspace `pla
   semicolon, stub sentence) and a plain one none but a literal "each". On the pages, 39 flagged
   sentences were rewritten; what remains flagged is "each" and "every" where they are literally
   true, and the terse cells of tables.
-- D1, D6: **not done on 2026-12-05.** The key the owner supplied belongs to an application whose
-  role is `viewer`: it reads, and `tools/publish_docs.py plan` runs against the live space (31
-  changes planned), but creating a page is refused with 403. Raising the role is for a signed-in
-  person. Once that is done: `set -a; . ./.env; set +a; python3 tools/publish_docs.py publish`
-  and then `check`.
+- D1, D5, D6: published on 2026-12-05 at 22:11 UTC with `tools/publish_docs.py publish`, once the
+  owner had raised the application behind the key from Viewer to Editor (as Viewer, every create
+  was refused with 403 although write and publish were among its ticked actions: the knowledge
+  base grants what the role and the actions both allow). Ten pages created, published and ordered.
+  `check`: 10 of 10 pages served from the public address, without the key, with their titles and
+  their text. Looked at in a browser: headings, tables, code blocks and the links between pages
+  render.
+- Two things are not as D1 and D5 ask:
+  - The home page of the space is not set. The key is refused that setting (403), and
+    `publish_docs.py plan` keeps reporting one change, `home index`. Until a person sets it under
+    Space settings, the address of the space shows the first page of the public list.
+  - The public list of pages is not in the order the pages were given. The workspace tree holds
+    positions 0 to 9 as sent; the public listing (`/api/v1/docs/platform/rodmena-bloomfilter`)
+    comes sorted by each page's internal path, which is its id. This is the knowledge base's
+    doing and has to be reported to its team.
 
 ## Not verified
 
-- Publishing and the public pages (see above).
-- How the knowledge base renders the pages: tables, code blocks and links have been checked in
-  the Markdown source only.
+- Every page was fetched; three were looked at in a browser (home, saving and sharing, and the
+  contents list). The other seven were not looked at as rendered.
 - No second reader has read the pages against the writing standard.
