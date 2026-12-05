@@ -15,9 +15,9 @@ SANOPT   := allocator_may_return_null=1
 TMP      := --basetemp=out/pytest-tmp
 # CPython's headers as system headers: findings inside them are not ours to fix.
 PYINC    := -isystem $(shell $(PY) -c "import sysconfig; print(sysconfig.get_paths()['include'])")
-CSOURCES := $(shell find src/c tests/c -name '*.[ch]' -o -name '*.inc')
+CSOURCES := $(shell find src/c tests/c tests/fuzz -name '*.[ch]' -o -name '*.inc')
 
-.PHONY: dev test test-c test-py gates lint coverage sanitize tsan analyze valgrind mutate degenerate degenerate-c sdist wheels
+.PHONY: dev test test-c test-py gates lint coverage sanitize tsan analyze valgrind mutate degenerate degenerate-c fuzz fuzz-control sdist wheels
 
 # The dev build always recompiles: the same output file is shared with the
 # coverage and sanitizer flavours, so a stale object would go unnoticed.
@@ -115,6 +115,34 @@ degenerate:
 
 degenerate-c:
 	$(PY) tools/degenerate_c.py $(DEGARGS)
+
+# H7: coverage-guided fuzzing of the decoders (clang libFuzzer + ASan + UBSan). RBF_SANITIZE:
+# filters come from malloc, so the sanitizer sees a probe that leaves one.
+FUZZFLAGS := $(BASE) $(WARN) -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -DRBF_SANITIZE=1
+out/fuzz/fuzz_raw: $(CSOURCES)
+	@mkdir -p out/fuzz
+	$(CC_CLANG) $(FUZZFLAGS) tests/fuzz/fuzz_decode.c -o $@
+
+out/fuzz/fuzz_sealed: $(CSOURCES)
+	@mkdir -p out/fuzz
+	$(CC_CLANG) $(FUZZFLAGS) -DRBF_FUZZ_SEALED=1 tests/fuzz/fuzz_decode.c -o $@
+
+out/fuzz/fuzz_fields: $(CSOURCES)
+	@mkdir -p out/fuzz
+	$(CC_CLANG) $(FUZZFLAGS) -DRBF_FUZZ_FIELDS=1 tests/fuzz/fuzz_decode.c -o $@
+
+out/fuzz/seeds: $(CSOURCES)
+	@mkdir -p out/fuzz
+	$(CC_CLANG) $(BASE) $(WARN) -O1 -g -DRBF_FUZZ_SEEDS=1 tests/fuzz/fuzz_decode.c -o $@
+
+# FUZZ_SECONDS per harness: 120 at milestone tier, 900 at full tier.
+FUZZ_SECONDS ?= 120
+fuzz:
+	$(PY) tools/fuzz.py run --seconds $(FUZZ_SECONDS)
+
+# H8: planted decoder defects must be found, each by its harness, within its budget.
+fuzz-control:
+	$(PY) tools/fuzz.py control $(FUZZARGS)
 
 # Release artifacts. Wheels are built FROM THE SDIST, never from the working
 # tree: the tree may hold stale build output, and this proves the sdist is complete.

@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Fuzz the decoders (H7) and show that the fuzzing can find something (H8).
+
+usage: fuzz.py run [--seconds N] [--min-inputs N]
+       fuzz.py control [name ...]         (no names: every planted defect)
+
+run      builds the three harnesses of tests/fuzz/fuzz_decode.c (raw, sealed, fields) and runs each for N
+         seconds on a fresh copy of the seed corpus plus tests/fuzz/regressions/. It passes only
+         if libFuzzer exits 0, no artifact was written, at least --min-inputs inputs were
+         executed and the harness reports at least one accepted snapshot and one accepted live
+         image: a run that reached nothing proves nothing.
+control  breaks one line of a copy of the core under out/fuzz/planted/, builds the named harness
+         from the copy and runs it: the defect must be reported within its budget, with the kind
+         of report named here. The working tree is not touched.
+"""
+import argparse
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OUT = ROOT / "out" / "fuzz"
+REGRESSIONS = ROOT / "tests" / "fuzz" / "regressions"
+HARNESSES = ("raw", "sealed", "fields")
+FORMAT, SNAPFILE = "core/rbf_format.c", "core/rbf_snapfile.c"
+# A read outside the image (near: a red zone; far: unmapped memory), and an index outside a table.
+WILD_READ = r"AddressSanitizer: (heap-buffer-overflow|SEGV)"
+TABLE_OVERRUN = r"runtime error: index -?\d+ out of bounds|AddressSanitizer: global-buffer-overflow"
+
+# name: (file under src/c, text to break, replacement, harness that must find it, report expected, seconds)
+PLANTED = {
+    "snapshot-length-not-compared": (
+        FORMAT, "    if (len != rbf_snapshot_bytes(&decoded)) return RBF_E_LENGTH;\n", "", "raw",
+        WILD_READ, 60),
+    "grid-bound-removed": (
+        FORMAT, "if (grid < RBF_GRID_MIN || grid > RBF_GRID_USER_MAX) return RBF_E_FIELD;",
+        "if (grid < RBF_GRID_MIN) return RBF_E_FIELD;", "sealed", TABLE_OVERRUN, 60),
+    "grid-lower-bound-off-by-one": (                 # one value of 65,536 in a two-byte field behind the checksum
+        FORMAT, "if (grid < RBF_GRID_MIN || grid > RBF_GRID_USER_MAX) return RBF_E_FIELD;",
+        "if (grid + 1 < RBF_GRID_MIN || grid > RBF_GRID_USER_MAX) return RBF_E_FIELD;", "fields", TABLE_OVERRUN, 60),
+    "units-not-compared": (
+        FORMAT, "if (rbf_get64(in + 32) != want.units || rbf_get64(in + 40) != want.payload_bytes)",
+        "if (rbf_get64(in + 40) != want.payload_bytes)", "sealed", r"ORACLE", 60),
+    "reserved-not-checked": (
+        FORMAT, "        if (in[i] != 0) return RBF_E_FIELD;\n", "        (void)in;\n", "sealed", r"ORACLE", 60),
+    "blocked-rate-bound-removed": (                  # a Blocked header with a rate Blocked does not take
+        "core/rbf_params.c", "        if (p->grid < RBF_BLOCKED_GRID_MIN) return 0;", "", "fields", TABLE_OVERRUN, 60),
+    "classic-probe-past-the-end": (                  # a valid filter whose probes leave it by up to 64 bits
+        "core/rbf_classic.c", "    return rbf_mulhi(x, units);", "    return rbf_mulhi(x, units + 64);", "fields",
+        r"AddressSanitizer: heap-buffer-overflow", 60),
+    "descriptor-kept-on-refusal": (
+        SNAPFILE, "    saved = errno;\n    close(s->fd);\n    s->fd = -1;", "    saved = errno;\n    s->fd = -1;",
+        "raw", r"ORACLE", 60),
+}
+
+
+def sh(command, **kw):
+    return subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, **kw)
+
+
+def fresh(path):
+    if path.exists():
+        shutil.rmtree(path)
+    path.mkdir(parents=True)
+    return path
+
+
+def build_commands():
+    """The commands `make` would run for the harnesses, by name."""
+    out = {}
+    for name in HARNESSES:
+        dry = sh(["make", "-n", "-B", f"out/fuzz/fuzz_{name}"])
+        lines = [line for line in dry.stdout.splitlines() if "fuzz_decode.c" in line]
+        if dry.returncode != 0 or len(lines) != 1:
+            raise SystemExit(f"cannot read the build command of fuzz_{name} from make\n{dry.stderr[-800:]}")
+        out[name] = lines[0]
+    return out
+
+
+def corpus(directory):
+    """A fresh corpus: the generated seeds and the committed regression inputs."""
+    fresh(directory)
+    seeded = sh([str(OUT / "seeds"), str(directory)])
+    if seeded.returncode != 0 or not any(directory.iterdir()):
+        raise SystemExit(f"the seed corpus could not be written\n{seeded.stderr[-800:]}")
+    if REGRESSIONS.is_dir():
+        for item in sorted(REGRESSIONS.iterdir()):
+            shutil.copy(item, directory / f"regression-{item.name}")
+    return directory
+
+
+def start(binary, directory, seconds, artifacts, log):
+    command = [str(binary), str(directory), f"-max_total_time={seconds}", "-timeout=5", "-max_len=4096",
+               "-print_final_stats=1", f"-artifact_prefix={artifacts}/"]
+    return subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=open(log, "w"))
+
+
+def stats(text):
+    """(inputs executed, snapshots accepted, live images accepted) from a harness log; 0 where absent."""
+    ran = re.search(r"stat::number_of_executed_units:\s+(\d+)", text)
+    seen = re.search(r"fuzz: \d+ inputs, (\d+) snapshots accepted, (\d+) live images accepted", text)
+    return (int(ran.group(1)) if ran else 0, *(map(int, seen.groups()) if seen else (0, 0)))
+
+
+def judge_run(name, code, text, artifacts, min_inputs):
+    """Why a clean-looking run does not count, or None if it does."""
+    inputs, snapshots, lives = stats(text)
+    if code != 0:
+        return f"libFuzzer exited {code}"
+    if artifacts:
+        return f"artifacts written: {artifacts}"
+    if inputs < min_inputs:
+        return f"only {inputs} inputs executed (need {min_inputs})"
+    if snapshots < 1 or lives < 1:
+        return f"{snapshots} snapshots and {lives} live images accepted: the decoders' accepting side was not reached"
+    return None
+
+
+def run(seconds, min_inputs):
+    built = sh(["make", "-s", *(f"out/fuzz/fuzz_{name}" for name in HARNESSES), "out/fuzz/seeds"])
+    if built.returncode != 0:
+        raise SystemExit(f"the fuzz harnesses do not build\n{built.stderr[-1500:]}")
+    jobs = {}
+    for name in HARNESSES:
+        artifacts = fresh(OUT / f"artifacts-{name}")
+        log = OUT / f"{name}.log"
+        process = start(OUT / f"fuzz_{name}", corpus(OUT / f"corpus-{name}"), seconds, artifacts, log)
+        jobs[name] = (process, artifacts, log)
+    failed = False
+    for name, (process, artifacts, log) in jobs.items():
+        code = process.wait()
+        text = log.read_text(errors="replace")
+        why = judge_run(name, code, text, sorted(p.name for p in artifacts.iterdir()), min_inputs)
+        inputs, snapshots, lives = stats(text)
+        print(f"{'FAILED' if why else 'clean '} {name}: {inputs} inputs in {seconds} s, {snapshots} snapshots and "
+              f"{lives} live images accepted" + (f" - {why}; see {log.relative_to(ROOT)}" if why else ""))
+        failed = failed or why is not None
+    print(f"fuzz: {'FINDINGS' if failed else 'nothing reported'} ({seconds} s per harness)")
+    return 1 if failed else 0
+
+
+def control(name, commands):
+    rel, old, new, harness, expected, seconds = PLANTED[name]
+    base = fresh(OUT / "planted" / name)
+    shutil.copytree(ROOT / "src" / "c", base / "c")
+    text = (base / "c" / rel).read_text()
+    if text.count(old) != 1:
+        raise SystemExit(f"{name}: expected 1 occurrence of the text to break in {rel}, found {text.count(old)} "
+                         "- the source changed, update this tool")
+    (base / "c" / rel).write_text(text.replace(old, new))
+    binary = base / f"fuzz_{harness}"
+    build = commands[harness].replace("-Isrc/c", f"-I{base / 'c'}")
+    build = build.replace(f"-o out/fuzz/fuzz_{harness}", f"-o {binary}")
+    built = sh(build, shell=True)
+    if built.returncode != 0:
+        raise SystemExit(f"{name}: build failed\n{built.stderr[-1500:]}")
+    artifacts, log, began = fresh(base / "artifacts"), base / "fuzz.log", time.monotonic()
+    code = start(binary, corpus(base / "corpus"), seconds, artifacts, log).wait()
+    took, text = time.monotonic() - began, log.read_text(errors="replace")
+    report = re.search(expected, text)
+    detected = code != 0 and report is not None and any(artifacts.iterdir())
+    what = report.group(0) if report else "no report of the expected kind"
+    print(f"{'DETECTED' if detected else 'MISSED  '} {name} by {harness}: {what} after {took:.0f} s "
+          f"(budget {seconds} s, exit {code})")
+    return detected
+
+
+def main(argv):
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="mode", required=True)
+    one = sub.add_parser("run")
+    one.add_argument("--seconds", type=int, default=120)
+    one.add_argument("--min-inputs", type=int, default=100000)
+    two = sub.add_parser("control")
+    two.add_argument("names", nargs="*")
+    a = ap.parse_args(argv[1:])
+    if a.mode == "run":
+        return run(a.seconds, a.min_inputs)
+    names = a.names or list(PLANTED)
+    unknown = [n for n in names if n not in PLANTED]
+    if unknown:
+        raise SystemExit(f"unknown defect(s): {unknown}; known: {list(PLANTED)}")
+    built = sh(["make", "-s", "out/fuzz/seeds"])
+    if built.returncode != 0:
+        raise SystemExit(f"the seed writer does not build\n{built.stderr[-1500:]}")
+    commands = build_commands()
+    missed = [n for n in names if not control(n, commands)]
+    print(f"fuzz-control: {len(names) - len(missed)}/{len(names)} planted defects found")
+    return 1 if missed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

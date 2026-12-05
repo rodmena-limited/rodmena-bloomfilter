@@ -75,7 +75,7 @@
   "line": "while (n > cur &&",
   "why": "Loop that records the largest allocation seen (test statistics): with >= the compare-and-swap stores a value equal to the one already there."
  },
- "core/rbf_sysfile.c:107:14:40->41": {
+ "core/rbf_sysfile.c:119:14:40->41": {
   "line": "char name[40];",
   "why": "Size of the buffer for \"/proc/self/fd/<int>\" (at most 25 bytes). One byte more changes nothing."
  },

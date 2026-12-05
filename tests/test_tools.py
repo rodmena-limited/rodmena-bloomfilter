@@ -311,3 +311,27 @@ def test_a_justification_stops_counting_when_its_source_line_changes(tmp_path):
         {"core/rbf_classic.c:9:1:a->b": "the line is as recorded"},
         ["core/rbf_classic.c:11:1:a->b", "core/rbf_classic.c:99999:1:a->b"])
     assert mutate.load_equivalents(tmp_path / "none.json") == ({}, [])
+
+
+def test_a_fuzz_run_counts_only_if_it_ran_enough_and_reached_the_accepting_side():
+    """A fuzzer that exits 0 has found nothing - also when it executed nothing."""
+    import fuzz
+    log = ("stat::number_of_executed_units: 250000\nstat::peak_rss_mb: 80\n"
+           "fuzz: 250000 inputs, 12 snapshots accepted, 7 live images accepted\n")
+    assert fuzz.stats(log) == (250000, 12, 7)
+    assert fuzz.stats("") == (0, 0, 0)
+    assert fuzz.judge_run("raw", 0, log, [], 100000) is None
+    assert fuzz.judge_run("raw", 77, log, [], 100000) == "libFuzzer exited 77"
+    assert fuzz.judge_run("raw", 0, log, ["crash-1f"], 100000) == "artifacts written: ['crash-1f']"
+    assert fuzz.judge_run("raw", 0, log, [], 250001) == "only 250000 inputs executed (need 250001)"
+    for unreached in (log.replace("12 snapshots", "0 snapshots"), log.replace("7 live", "0 live")):
+        assert fuzz.judge_run("raw", 0, unreached, [], 100000).endswith("accepting side was not reached")
+    assert fuzz.judge_run("raw", 0, "", [], 1) == "only 0 inputs executed (need 1)"
+
+
+def test_every_planted_fuzz_defect_still_names_one_place_in_the_source():
+    import fuzz
+    found = {name: (ROOT / "src" / "c" / rel).read_text().count(old) for name, (rel, old, *_) in fuzz.PLANTED.items()}
+    assert found == dict.fromkeys(fuzz.PLANTED, 1) and len(found) >= 8
+    assert {harness for _, _, _, harness, _, _ in fuzz.PLANTED.values()} == set(fuzz.HARNESSES)
+    assert all(0 < seconds <= 60 for *_, seconds in fuzz.PLANTED.values())

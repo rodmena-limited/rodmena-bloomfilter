@@ -66,7 +66,8 @@ Each requirement has an ID. Tests name the ID they verify.
 - **P3** (UNWNT) If `create` hits a full disk, then it shall raise `OSError` and leave no file.
 - **P4** (UNWNT) If a second non-concurrent writer opens an mmap filter, then the library
   shall raise `LockedError`; when the first writer closes, exits or is killed, a new open
-  shall succeed, including while a forked child of that writer is alive.
+  shall succeed, including while a forked child of that writer is alive (S6 says when: at
+  once if the child has run, within 1 s otherwise).
 - **P5** (UNWNT) If a file-backed handle is used in a forked child, or any handle after
   `close()`, then the library shall raise `ValueError`.
 - **P6** (STATE) While `concurrent=True`, a Classic or Blocked filter written by 4 processes
@@ -138,7 +139,7 @@ Refines P3-P6. Applies to `BloomFilter` and `BlockedBloomFilter`.
 - S3 (UNWNT) If open is given a missing path, then FileNotFoundError; a snapshot file, then ValueError naming load(); a live file of the other class, then ValueError naming that class; a file whose header is damaged, forged, or whose length is not 128 + payload bytes, then CorruptFilterError - in every case with nothing mapped and no lock left behind. (A flipped payload bit in a live file is NOT detectable: live files carry no payload checksum.)
 - S4 (UNWNT, = P3) If the space for a new file cannot be reserved (ENOSPC injected; a real EFBIG from RLIMIT_FSIZE), then create shall raise OSError with that errno and leave no file at the path and no temporary file in the directory.
 - S5 (UNWNT) If any system call of create or open fails (each call the shim knows, each occurrence), then the call shall raise OSError (MemoryError for ENOMEM from mmap), leave no file descriptor open, no lock held, and - for create - no file.
-- S6 (UNWNT, = P4) If a writer opens a file that another handle holds as non-concurrent writer, or opens it non-concurrently while concurrent writers hold it, then LockedError (an OSError). Concurrent writers shall coexist. When the holder calls close(), is destroyed, exits or is killed (SIGKILL), the next open shall succeed at once - also while a forked child of the holder is still alive.
+- S6 (UNWNT, = P4) If a writer opens a file that another handle holds as non-concurrent writer, or opens it non-concurrently while concurrent writers hold it, then LockedError (an OSError). Concurrent writers shall coexist. When the holder calls close(), is destroyed, exits or is killed (SIGKILL), the next open shall succeed at once - also while a forked child of the holder is still alive, once that child has run. (Corrected at M6: between fork() and the child's first instruction the child holds the file exactly as its parent does, and no fork handler can run earlier. A writer killed in that moment leaves the lock to the child until the child runs: the next open shall then succeed within 1 s. Measured: the lock outlived such a writer in 5 of 150 forced attempts, by 14 ms at most; in 0 of 150 once the child had run.)
 - S7 (STATE) While a file is open read-only, reading shall work without any lock and never keep a writer out; add, update, add_fixed and clear shall raise ReadOnlyError (a ValueError) and change nothing. A reader in another process shall see a key as soon as the writer's add has returned (no flush needed).
 - S8 (UNWNT, = P5) If a file-backed handle is used in a forked child, then every method shall raise ValueError and neither the child's use, exit nor garbage collection shall change the file, the parent's handle or the parent's lock. Heap filters shall keep working in the child.
 - S9 (STATE, = P6) While concurrent=True, 4 processes adding disjoint keys to one file shall leave a payload equal to that of one filter given all the keys.
@@ -162,6 +163,27 @@ TECHNICAL PROBLEMS (build order): (1) create a file that either exists complete 
 SOLUTION DOMAINS: POSIX file API (open(2) O_TMPFILE + linkat(2) via /proc/self/fd, posix_fallocate(3), fsync(2) of file and directory, rename(2)); flock(2) (open-file-description locks: released on last close, shared across fork - hence the registry); mmap(2)/madvise(2) MADV_DONTFORK; pthread_atfork(3). Existing code: rbf_sys shim (fault ids declared at M0), header validation of M2/M4, object lifetime of M3.
 
 ALTERNATIVES: decided in SPEC 2.3 (rows Process lock, Storage) and plan section 'Storage, locks, fork'. New at M5: live file = header + payload with NO payload checksum [CHOSEN] vs a checksum updated on flush [REJECTED: a crash between writes and flush would make every crashed file unreadable, defeating S10]. Registry = intrusive doubly linked list under one pthread mutex taken in the atfork prepare handler [CHOSEN] vs a Python-level weak set with os.register_at_fork [REJECTED: runs only for os.fork, not for a fork() made by another C extension]. Stale-path check after locking = error ESTALE [CHOSEN] vs retry loop [REJECTED: unbounded under a replacing writer; the caller can retry].
+
+### Hostile input (added at M6, ticket #8)
+
+Refines P2. "Input" is whatever `from_bytes`, `load` and `open` are handed: bytes or a regular
+file whose content the caller does not control. Applies to `BloomFilter` and `BlockedBloomFilter`.
+
+- H1 (UNWNT) If from_bytes is given any bytes at all, then it shall return a filter or raise CorruptFilterError (damage), or ValueError (another format version; a live-file image; an intact snapshot of the other class) - nothing else, and no crash.
+- H2 (UNWNT) If load or open is given a regular file with any content, then the same shall hold (for open: ValueError for a snapshot image and for the other class), and after a refusal the process shall hold no descriptor, lock or mapping it did not hold before.
+- H3 (UBIQ) Every image from_bytes or load accepts shall be byte-identical to to_bytes() of the filter returned (there is one encoding of a filter); every file open accepts shall begin with exactly the 128 bytes create writes for those parameters.
+- H4 (UBIQ) load(path) and from_bytes(content of the file) shall give the same verdict for every content: equal filters, or the same exception type - and for CorruptFilterError the same message (the two ValueError texts name different methods).
+- H5 (UNWNT, = the allocation bound of P2) If an input is refused, then no payload memory shall have been requested (allocator shim: largest request 0): from_bytes requests nothing at all, load only its fixed 1 MiB verification buffer whatever the header declares, open maps nothing. If an input is accepted, the largest request shall equal the payload length, which is the input length minus 136 (snapshot) - an input cannot make the library ask for more memory than its own length.
+- H6 (EVENT) When a writable open returns, every block of the file shall be allocated (st_blocks x 512 >= file length), so that a full disk is an OSError at open and not a SIGBUS at a later add: a live file that was copied or restored may be sparse. If the reservation fails (ENOSPC injected), then OSError with nothing left open, locked or mapped; if the file system cannot reserve (EOPNOTSUPP), open shall proceed. The reservation shall never rewrite a byte of the file (fallocate(2) mode 0, not the libc emulation: other writers may be using the file). A read-only open shall reserve nothing and leave st_blocks as it was.
+- H7 (UBIQ) Three libFuzzer harnesses over the core's decoders - the in-memory snapshot check, the snapshot file reader, and live-file open read-only and writable - built with clang ASan + UBSan, shall report nothing in >= 120 s each at milestone tier and >= 900 s each at full tier. "raw" hands the input over as it is; "sealed" first repairs the magic and both checksums, so that mutated bytes reach the code behind the checksums; "fields" reads the input as a recipe - kind, rate, capacity, up to three header fields set to a literal or to a value next to a range limit, the payload - and seals the result, so that boundary values and valid filters of every rate, capacity and kind are reached. A finding is a sanitizer report, a crash, one input taking over 5 s, or a failure of H3-H5 and of the descriptor and registry balance of H2 as restated in C inside the harness; every accepted filter is also queried, added to and queried again, on the heap and through the mapping, with the same result required. A run counts only if it executed >= 100,000 inputs and accepted at least one snapshot and one live image (printed by the harness).
+- H8 (UBIQ, control) Each planted decoder defect shall be found by its named harness within 60 s, with the kind of report named: the snapshot length comparison removed (raw: read outside the image); the grid upper bound removed (sealed: table overrun); the grid lower bound off by one (fields: table overrun at one value of 65,536); the units field not compared (sealed: H3); reserved bytes not checked (sealed: H3); the Blocked rate bound removed (fields: table overrun); Classic probes reaching up to 64 bits past the filter (fields: heap overflow); descriptor kept on a refused snapshot file (raw: H2).
+Controls through the Python suite (planted defects that must fail named tests): reserved bytes not checked; k-or-s field not compared; a wrong magic reported as a checksum mismatch; sparse file not reserved on open. Through the C harness: a reader asks to reserve; a file system without fallocate fails the open; an interrupted reservation is not asked again; the snapshot file's length is not compared.
+
+Synthesis for M6:
+
+TECHNICAL PROBLEMS: (1) a decoder whose every accepted input is one the encoder could have produced (canonical form) - then "accepts garbage" has a testable meaning; (2) reaching the code behind two checksums with random mutation; (3) showing the fuzzing can find something; (4) a sparse live file defeats the reservation made at create.
+SOLUTION DOMAINS: coverage-guided fuzzing (libFuzzer, LLVM docs: fuzz target rules, -max_total_time, seed corpus); sanitizers as the crash oracle; differential and round-trip oracles (McKeeman 1998; property-based testing - Hypothesis already in the dev set); fallocate(2).
+ALTERNATIVES: Fuzz target = the C core with files on memfd through /proc/self/fd [CHOSEN: 2,000-6,000 inputs per second per harness as measured, exact-size heap copies so ASan sees one byte too many] vs the Python extension under Atheris [REJECTED: a dependency built from source per interpreter, and two orders slower; the binding's own part of the path is covered by the Hypothesis tests]. Checksum handling = a second harness that reseals [CHOSEN, plan] plus a third whose input is a recipe for a header [ADDED during M6: the sealed harness found a planted off-by-one at a range limit in 2 of 11 one-minute runs, the recipe harness in 7 of 7 within 9 s] vs a libFuzzer custom mutator [REJECTED: the same idea with a second entry point to keep right] vs compiling the checksums out with a fuzzing macro [REJECTED: the fuzzed code would not be the shipped code]. Sparse files = fallocate(2) mode 0 on writable open [CHOSEN] vs refusing sparse files (st_blocks check) [REJECTED: st_blocks is not exact on every file system, and a copied file is a legitimate file] vs documenting SIGBUS [REJECTED: create already promises an error instead]. posix_fallocate on open [REJECTED: where the file system lacks fallocate glibc emulates it by reading and rewriting a byte per block, which can undo a bit another writer sets in between].
 
 ### Performance
 
@@ -489,9 +511,9 @@ Added at M2 (ticket #4):
 - The golden snapshot's bits come from the pure-Python model and its checksums from PyPI
   `xxhash`; the sizes in it come from our own generator, which has no external reference
   beyond the hand-worked rows in `tests/test_sizing.py`.
-- P2 is covered only as far as M2 needs: truncation, extension, every single-bit flip of a
+- P2 was covered at M2 as far as M2 needed: truncation, extension, every single-bit flip of a
   144-byte snapshot, sampled flips of a larger one, 21 forged-but-sealed headers. Fuzzing and
-  the allocation bound under arbitrary input are M6.
+  the allocation bound under arbitrary input were added at M6 (H1-H8).
 - `to_bytes()` of a filter too large for memory, and construction near the 2^40 capacity
   limit, are not exercised (the machine cannot allocate them); the size arithmetic at 2^40 is
   tested in the C harness.
@@ -662,3 +684,51 @@ Added at M5 (ticket #7):
   mapping exists (the mapping keeps the kernel's open file description alive). `close()` must
   unlock explicitly, and a forked child must not inherit the mapping; each was confirmed by a
   planted defect that removes it.
+
+Added at M6 (ticket #8):
+
+- What is fuzzed is the C core. The binding's part of from_bytes, load and open is covered by
+  the property tests of `tests/test_hostile.py` (300 to 500 examples per property and class),
+  not by a fuzzer.
+- Fuzzing ran 120 s per harness (milestone tier): 0.80 M, 0.70 M and 0.24 M inputs, nothing
+  reported. The 900 s runs are due at the next full tier (M9). No corpus is kept between runs:
+  every run starts from the generated seeds (and `tests/fuzz/regressions/`, which is empty
+  because nothing was found).
+- Fuzzed inputs are at most 4096 bytes (raw, sealed) or 64 KiB of payload (fields). A payload
+  of more than one 1 MiB copy block reaches the readers only in the unit tests of M5 and in
+  one M6 test (60 MB of holes).
+- The fuzzed files live in a memfd (tmpfs). The file readers were not fuzzed on a disk file
+  system, and nothing changes a file while a fuzzed reader is on it.
+- A VALID file can be large. `load` reads a snapshot twice and asks for as much memory as the
+  file is long; a sparse file with the right checksum for its zeros costs its maker nothing to
+  store and the reader time and memory in proportion (the format allows 5.5 TB). There is no
+  size limit argument in v1; a caller who does not trust a file must look at its size first.
+  To be said in the security notes (M9). Tested up to 60 MB.
+- H6 was exercised on the development machine's XFS. A file system without `fallocate` is
+  reached by an injected EOPNOTSUPP, a full disk by an injected ENOSPC. "No byte is rewritten"
+  is asserted with nobody else writing; that `fallocate(2)` mode 0 leaves other writers' bits
+  alone is the kernel's contract, not something tested here.
+- The property tests that edit header fields need PyPI `xxhash` to seal them again, so on an
+  installed wheel only the unsealed edits and the sparse-file test run.
+- Mutation testing was not re-run for the lines M6 added to the core (15 lines); it is part
+  of the full tier. Their evidence is 4 planted defects through Python tests and 5 through
+  the C harness, all detected.
+- Paths: a hostile local user who can rename files in the filter's directory while it is being
+  opened is covered only by the stale-path check of M5. Symbolic links are followed.
+- Finding (test amendment 14, S6 corrected): a writer killed between its own fork() and the
+  child's first instruction leaves the lock to the child until the child runs. Found when the
+  killed-writer test failed once on an unbroken build, in the control run of the planted-defect
+  tool; measured afterwards (5 of 150 forced attempts, 14 ms at most). The old test let the
+  writer report before its child had run; it now waits for the child, and a new test kills
+  the writer at once, 8 times per class, and requires the lock within 1 s. The C test had the
+  same flaw and the same repair. Both are shown able to fail by the planted defects
+  `fork-child-keeps-descriptor` and `mapping-inherited-by-child`. Whether a reader of
+  `/proc/<pid>/maps` (a monitoring agent) can also delay the release by holding the dead
+  writer's address space was tried (2 threads reading it in a loop, 300 rounds) and not seen.
+- Two defects of the new tests themselves were found by planted defects before the tests were
+  first committed: the junk-bytes property never drew 128 bytes or more, so it never reached
+  the magic check; and a failing assertion left a file handle open, which turned the next
+  example's failure into a lock error.
+- Fuzzer finding about the method: the sealed harness (random bytes, checksums repaired) found
+  a planted off-by-one at a range limit in 2 of 11 one-minute runs. The fields harness was
+  added for that reason and found it in 7 of 7 runs within 9 s.

@@ -131,13 +131,17 @@ DEGENERATES = {
     "fork-child-keeps-descriptor": ("core/rbf_storage.c", "        close(f->fd);\n        f->fd = -1;\n        f->base",
                                     "        f->fd = -1;\n        f->base", 1,
                                     ["test_files_procs.py::test_a_killed_writer_frees_the_lock_while_its_forked_"
-                                     "child_lives[classic]"]),
+                                     "child_lives[classic]",
+                                     "test_files_procs.py::test_a_writer_killed_before_its_forked_child_has_run_frees_the_lock_"
+                                     "within_a_second[blocked]"]),
     # A mapping inherited by a child keeps the file open there, and with it the lock.
     "mapping-inherited-by-child": ("core/rbf_storage.c",
                                    "return rbf_sys_madvise(area, f->reserved_bytes, MADV_DONTFORK);",
                                    "return area == NULL ? rbf_sys_madvise(area, 0, 0) : 0;", 1,
                                    ["test_files_procs.py::test_a_killed_writer_frees_the_lock_while_its_forked_"
-                                    "child_lives[blocked]"]),
+                                    "child_lives[blocked]",
+                                    "test_files_procs.py::test_a_writer_killed_before_its_forked_child_has_run_frees_the_lock_"
+                                    "within_a_second[classic]"]),
     "flush-without-msync": ("core/rbf_storage.c", "    return rbf_sys_msync(f->base, f->file_bytes);",
                             "    return f->base == NULL ? rbf_sys_msync(f->base, 0) : 0;", 1,
                             ["test_files.py::test_flush_is_one_msync_and_reports_its_failure",
@@ -160,6 +164,28 @@ DEGENERATES = {
                                      ["test_files_procs.py::test_create_fails_cleanly_when_the_kernel_refuses_the_space",
                                       "test_files.py::test_a_failing_system_call_in_create_raises_and_leaves_nothing"
                                       "[fallocate-1-28-OSError]"]),
+    # --- M6: hostile input ---
+    "reserved-bytes-unchecked": ("core/rbf_format.c", "        if (in[i] != 0) return RBF_E_FIELD;\n",
+                                 "        (void)in;\n", 1,
+                                 ["test_hostile.py::test_a_sealed_snapshot_with_edited_fields_is_refused_or_is_the_one_encoding[classic]",
+                                  "test_hostile.py::test_a_sealed_live_file_with_edited_fields_is_refused_or_is_what_"
+                                  "create_writes[blocked]"]),
+    "k-field-unchecked": ("core/rbf_format.c", "    if (in[13] != want.k_or_s) return RBF_E_FIELD;\n", "", 1,
+                          ["test_hostile.py::test_a_sealed_snapshot_with_edited_fields_is_refused_or_is_the_one_encoding[classic]",
+                           "test_hostile.py::test_a_sealed_live_file_with_edited_fields_is_refused_or_is_what_"
+                           "create_writes[blocked]"]),
+    "bad-magic-read-as-checksum": ("core/rbf_format.c", "return RBF_E_MAGIC;", "return RBF_E_CHECKSUM;", 1,
+                                   ["test_hostile.py::test_bytes_that_were_never_a_filter_are_corrupt_to_every_reader"
+                                    "[classic]",
+                                    "test_hostile.py::test_an_edited_snapshot_is_refused_for_its_reason_by_from_bytes_"
+                                    "and_by_load[blocked]"]),
+    "open-leaves-holes": ("core/rbf_storage.c",
+                          "    if (!readonly && rbf_sys_fill_holes(f->fd, st.st_size) != 0 && errno != EOPNOTSUPP) "
+                          "goto fail;\n",
+                          "    if (0 && rbf_sys_fill_holes(f->fd, st.st_size) != 0) goto fail;\n", 1,
+                          ["test_hostile.py::test_a_writable_open_gives_a_sparse_file_its_blocks[classic]",
+                           "test_hostile.py::test_a_writable_open_gives_a_sparse_file_its_blocks[blocked]",
+                           "test_hostile.py::test_a_reservation_that_fails_is_an_oserror_at_open_and_leaves_nothing"]),
     "readonly-open-waits-for-a-fifo": ("core/rbf_storage.c", "(O_RDONLY | O_CLOEXEC | O_NONBLOCK)",
                                        "(O_RDONLY | O_CLOEXEC)", 1,
                                        ["test_files_procs.py::test_a_fifo_at_the_path_is_refused_and_nobody_waits_for_its_"

@@ -35,6 +35,20 @@ DEFECTS = {
                       "rbf_sys_mmap(NULL, mapped + page, PROT_READ,", "mapping_ends", {}),
     "stale-path-accepted": (STORAGE, "at_path.st_ino != st.st_ino", "at_path.st_ino == 0", "path_replaced", {}),
     "nfs-allowed": (STORAGE, "    if (fs_type == RBF_NFS_SUPER_MAGIC) return RBF_E_NFS;\n", "", "nfs", {}),
+    "reader-asks-to-reserve": (STORAGE, "if (!readonly && rbf_sys_fill_holes(f->fd, st.st_size) != 0 && errno",
+                               "if (rbf_sys_fill_holes(f->fd, st.st_size) != 0 && !readonly && errno", "sparse", {}),
+    "no-fallocate-fails-the-open": (STORAGE, "rbf_sys_fill_holes(f->fd, st.st_size) != 0 && errno != EOPNOTSUPP)",
+                                    "rbf_sys_fill_holes(f->fd, st.st_size) != 0)", "reservation", {}),
+    "reservation-not-asked-again": ("core/rbf_sysfile.c",
+                                    "        rc = RBF_GLITCHED(RBF_SYS_FALLOCATE, fallocate(fd, 0, 0, bytes));\n"
+                                    "    } while (rc != 0 && errno == EINTR);",
+                                    "        rc = RBF_GLITCHED(RBF_SYS_FALLOCATE, fallocate(fd, 0, 0, bytes));\n"
+                                    "    } while (0);", "reservation", {}),
+    "snapshot-file-length-unchecked": ("core/rbf_snapfile.c",
+                                       "    if ((uint64_t)st.st_size != rbf_snapshot_bytes(&found)) goto fail;\n", "",
+                                       "terabytes", {}),
+    "fork-child-keeps-descriptor": (STORAGE, "        close(f->fd);\n        f->fd = -1;\n        f->base",
+                                    "        f->fd = -1;\n        f->base", "killed_writer", {}),
     "mapping-inherited-by-child": (STORAGE, "return rbf_sys_madvise(area, f->reserved_bytes, MADV_DONTFORK);",
                                    "return area == NULL ? rbf_sys_madvise(area, 0, 0) : 0;", "forked_child", {}),
 }

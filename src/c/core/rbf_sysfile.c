@@ -71,6 +71,18 @@ static int rbf_sys_fallocate(int fd, off_t bytes) {
     return -1;
 }
 
+/* Give every hole of an existing file its blocks, changing no byte. fallocate(2) itself, never
+ * posix_fallocate: where the file system has no fallocate, glibc emulates it by reading and
+ * rewriting a byte in every block, which can undo a bit another writer sets in between. */
+static int rbf_sys_fill_holes(int fd, off_t bytes) {
+    int rc;
+    if (RBF_FAULT(RBF_SYS_FALLOCATE)) return -1;
+    do {
+        rc = RBF_GLITCHED(RBF_SYS_FALLOCATE, fallocate(fd, 0, 0, bytes));
+    } while (rc != 0 && errno == EINTR);
+    return rc;
+}
+
 static void *rbf_sys_mmap(void *where, size_t bytes, int prot, int flags, int fd) {
     if (RBF_FAULT(RBF_SYS_MMAP)) return MAP_FAILED;
     return mmap(where, bytes, prot, flags, fd, 0);

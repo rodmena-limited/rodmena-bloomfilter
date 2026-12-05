@@ -334,6 +334,10 @@ RBF_INTERNAL rbf_status rbf_file_open(rbf_file *f, const char *path, int readonl
             goto fail;
         }
     }
+    /* A file that was copied or restored may be sparse: a writer gets its blocks now, so that a
+     * full disk is an error here and not a SIGBUS at some later add. Where the file system
+     * cannot reserve, the file is opened as it is. */
+    if (!readonly && rbf_sys_fill_holes(f->fd, st.st_size) != 0 && errno != EOPNOTSUPP) goto fail;
     f->file_bytes = (size_t)st.st_size;
     if (rbf_map(f, readonly) != 0) goto fail;
     return RBF_OK;

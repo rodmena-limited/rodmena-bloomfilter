@@ -142,3 +142,19 @@ def test_make_analyze_passes_on_the_real_sources():
     r = run_analyze()
     assert r.returncode == 0, r.stdout + r.stderr
     assert "report nothing (core and binding)" in r.stdout
+
+
+@pytest.mark.slow
+def test_the_fuzzers_find_every_planted_decoder_defect():
+    # H8: three fuzzers that report nothing on the real decoders are evidence only if they report
+    # a broken one. Each defect is built into a copy of the core and must be found in 60 s.
+    need("clang")
+    probe = subprocess.run(["clang", "-print-file-name=libclang_rt.fuzzer.a"], capture_output=True, text=True,
+                           check=False)
+    if not pathlib.Path(probe.stdout.strip()).is_file():
+        pytest.skip("NOT RUN: clang has no libFuzzer runtime here")
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "fuzz.py"), "control"], capture_output=True, text=True,
+                       cwd=ROOT, check=False)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.count("DETECTED") == 8 and "MISSED" not in r.stdout
+    assert "fuzz-control: 8/8 planted defects found" in r.stdout
