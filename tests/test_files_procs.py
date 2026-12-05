@@ -12,6 +12,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -59,12 +60,16 @@ HOLD = """
 cls = CLASSES[sys.argv[2]]
 f = cls.create(sys.argv[1], 10_000, concurrent=sys.argv[3] == "shared")
 f.add_fixed(ints(0, 5000), 8, domain="int")
-if sys.argv[4] == "fork":                      # a child of the writer that outlives it
+if sys.argv[4].startswith("fork"):             # a child of the writer that outlives it
+    started, start = os.pipe()
     pid = os.fork()
     if pid == 0:
         os.close(1)                            # only the writer's own output is waited for
+        os.write(start, b"x")                  # the child runs: its fork handler has closed the file by now
         time.sleep(120)
         os._exit(0)
+    if sys.argv[4] == "fork":
+        os.read(started, 1)                    # "fork-unseen": do not wait for the child to have run
     print(pid, flush=True)
 print("holding", flush=True)
 command = sys.stdin.readline().strip()         # blocks until the test says what to do
@@ -122,6 +127,36 @@ def test_a_killed_writer_frees_the_lock_while_its_forked_child_lives(cls, tmp_pa
         writer.wait(60)
         if child:
             os.kill(child, signal.SIGKILL)
+
+
+@BOTH
+def test_a_writer_killed_before_its_forked_child_has_run_frees_the_lock_within_a_second(cls, tmp_path):
+    """Between fork() and the child's first instruction the child holds the file as its parent
+    does, and nothing can prevent that. A writer killed in that moment leaves the lock to the
+    child until the child runs (measured: up to 14 ms). Never longer than a second."""
+    freed = []
+    for attempt in range(8):                       # the moment is short: several chances to land in it
+        path = tmp_path / f"f{attempt}.rbf"
+        writer = filekit.spawn(HOLD, path, cls.__name__, "exclusive", "fork-unseen")
+        child = None
+        try:
+            child = int(writer.stdout.readline())
+            assert writer.stdout.readline().strip() == "holding"
+            writer.send_signal(signal.SIGKILL)
+            assert writer.wait(60) == -signal.SIGKILL
+            began = time.monotonic()
+            while locked(cls, path) and time.monotonic() - began < 5:
+                time.sleep(0.001)
+            freed.append(time.monotonic() - began)
+            assert freed[-1] < 1.0
+            os.kill(child, 0)                      # the child outlived all of it
+            assert cls.open(path).count_fixed(ints(0, 5000), 8, domain="int") == 5000
+        finally:
+            writer.kill()
+            writer.wait(60)
+            if child:
+                os.kill(child, signal.SIGKILL)
+    assert len(freed) == 8
 
 
 def test_concurrent_writers_in_other_processes_share_and_keep_an_exclusive_writer_out(tmp_path):

@@ -334,10 +334,14 @@ TEST(a_killed_writer_frees_the_lock_even_while_its_child_lives) {
         st_add(&f, 0, 100);
         pid_t g = fork();
         if (g == 0) {
+            /* The child of the writer: lives on. It reports itself, so the test goes on only once
+             * this child has run - until then it holds the file exactly as the writer does. */
+            g = getpid();
+            if (write(pipefd[1], &g, sizeof g) != (ssize_t)sizeof g) _exit(4);
             close(pipefd[1]);
-            for (;;) pause(); /* the child of the writer: lives on */
+            for (;;) pause();
         }
-        if (write(pipefd[1], &g, sizeof g) != (ssize_t)sizeof g) _exit(4);
+        close(pipefd[1]);
         for (;;) pause();
     }
     CHECK(writer > 0);
