@@ -26,5 +26,6 @@
 #include "core/rbf_atomic.h"
 #include "core/rbf_hash.h"
 #include "core/rbf_filter.h"
+#include "core/rbf_storage.h"
 
 #endif

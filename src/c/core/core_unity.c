@@ -11,3 +11,5 @@
 #include "core/rbf_format.c"
 #include "core/rbf_classic.c"
 #include "core/rbf_blocked.c"
+#include "core/rbf_sysfile.c"
+#include "core/rbf_storage.c"

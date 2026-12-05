@@ -1,0 +1,345 @@
+/* File-backed filters. See rbf_storage.h. */
+#include "core/rbf_core.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#ifdef RBF_TESTING
+static unsigned rbf_storage_lacks;
+static void (*rbf_storage_stat_hook)(void);
+RBF_INTERNAL void rbf_storage_test_lacks(unsigned what) { rbf_storage_lacks = what; }
+RBF_INTERNAL void rbf_storage_test_before_stat(void (*hook)(void)) { rbf_storage_stat_hook = hook; }
+#define RBF_LACKS(what) ((rbf_storage_lacks & (what)) != 0)
+#else
+#define RBF_LACKS(what) 0
+#endif
+
+/* ---- The registry: every handle that owns a descriptor --------------------------------- */
+
+static struct {
+    pthread_mutex_t lock;
+    rbf_file *head;
+    size_t count;
+    int handlers; /* the fork handlers are installed */
+} rbf_registry = {.lock = PTHREAD_MUTEX_INITIALIZER};
+
+/* fork() takes the lock first, so the child's copy of the list is never half-changed. */
+static void rbf_registry_before_fork(void) { pthread_mutex_lock(&rbf_registry.lock); }
+static void rbf_registry_in_parent(void) { pthread_mutex_unlock(&rbf_registry.lock); }
+
+/* In the child: give up every descriptor (the lock would otherwise be held for as long as the
+ * child lives) and mark the handles dead. The mappings were not inherited. */
+static void rbf_registry_in_child(void) {
+    for (rbf_file *f = rbf_registry.head, *next; f != NULL; f = next) {
+        next = f->next;
+        close(f->fd);
+        f->fd = -1;
+        f->base = NULL;
+        f->reserved_bytes = 0;
+        f->registered = 0;
+        f->prev = f->next = NULL;
+        f->dead = 1;
+        if (f->fork_flag != NULL) __atomic_store_n(f->fork_flag, RBF_FORK_FLAG, __ATOMIC_SEQ_CST);
+    }
+    rbf_registry.head = NULL;
+    rbf_registry.count = 0;
+    pthread_mutex_init(&rbf_registry.lock, NULL);
+}
+
+/* Open a descriptor and enter the handle in the registry as one step: a fork in between
+ * would give the child a descriptor nobody closes, and with it a share in the lock. */
+static int rbf_registry_open(rbf_file *f, const char *path, int flags, mode_t mode) {
+    int rc = -1, saved;
+    pthread_mutex_lock(&rbf_registry.lock);
+    if (!rbf_registry.handlers &&
+        pthread_atfork(rbf_registry_before_fork, rbf_registry_in_parent, rbf_registry_in_child) != 0) {
+        errno = ENOMEM;
+    } else {
+        rbf_registry.handlers = 1;
+        f->fd = rbf_sys_open(path, flags, mode);
+        if (f->fd >= 0) {
+            f->prev = NULL;
+            f->next = rbf_registry.head;
+            if (f->next != NULL) f->next->prev = f;
+            rbf_registry.head = f;
+            rbf_registry.count++;
+            f->registered = 1;
+            rc = 0;
+        }
+    }
+    saved = errno;
+    pthread_mutex_unlock(&rbf_registry.lock);
+    errno = saved;
+    return rc;
+}
+
+/* Unlock, close the descriptor and leave the registry. */
+static void rbf_registry_close(rbf_file *f) {
+    pthread_mutex_lock(&rbf_registry.lock);
+    if (f->registered) {
+        flock(f->fd, LOCK_UN); /* said out loud: close alone would not unlock a description shared with a child */
+        close(f->fd);
+        if (f->prev != NULL) f->prev->next = f->next;
+        if (f->next != NULL) f->next->prev = f->prev;
+        if (rbf_registry.head == f) rbf_registry.head = f->next;
+        rbf_registry.count--;
+        f->prev = f->next = NULL;
+        f->registered = 0;
+        f->fd = -1;
+    }
+    pthread_mutex_unlock(&rbf_registry.lock);
+}
+
+#ifdef RBF_TESTING
+RBF_INTERNAL size_t rbf_storage_registered(void) {
+    pthread_mutex_lock(&rbf_registry.lock);
+    size_t n = rbf_registry.count;
+    pthread_mutex_unlock(&rbf_registry.lock);
+    return n;
+}
+#endif
+
+/* ---- Pieces shared by create and open -------------------------------------------------- */
+
+RBF_INTERNAL void rbf_file_init(rbf_file *f) {
+    memset(f, 0, sizeof *f);
+    f->fd = -1;
+}
+
+/* Undo everything a failed create or open has done to *f. errno is kept. */
+static void rbf_file_abandon(rbf_file *f) {
+    int saved = errno;
+    rbf_registry_close(f);
+    if (f->base != NULL) munmap(f->base, f->reserved_bytes);
+    rbf_file_init(f);
+    errno = saved;
+}
+
+static rbf_status rbf_take_lock(int fd, rbf_lock lock) {
+    long fs_type = 0;
+    if (lock == RBF_LOCK_NONE) return RBF_OK;
+    if (rbf_sys_fs_type(fd, &fs_type) != 0) return RBF_E_OS;
+    if (fs_type == RBF_NFS_SUPER_MAGIC) return RBF_E_NFS;
+    if (rbf_sys_flock(fd, lock == RBF_LOCK_SHARED ? (LOCK_SH | LOCK_NB) : (LOCK_EX | LOCK_NB)) == 0) return RBF_OK;
+    return errno == EWOULDBLOCK ? RBF_E_LOCKED : RBF_E_OS;
+}
+
+/* Map the file from its first byte. The address range is taken first, one page longer than
+ * the file needs, and that last page stays inaccessible: a read past the end faults at once
+ * instead of reading whatever happens to be mapped next. */
+static int rbf_map(rbf_file *f, int readonly) {
+    size_t page = (size_t)sysconf(_SC_PAGESIZE);
+    size_t mapped = (f->file_bytes + page - 1) / page * page;
+    void *area = rbf_sys_mmap(NULL, mapped + page, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1);
+    if (area == MAP_FAILED) return -1;
+    f->base = area;
+    f->reserved_bytes = mapped + page;
+    f->readonly = readonly;
+    if (rbf_sys_mmap(area, f->file_bytes, readonly ? PROT_READ : PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED,
+                     f->fd) == MAP_FAILED) {
+        return -1;
+    }
+    return rbf_sys_madvise(area, f->reserved_bytes, MADV_DONTFORK);
+}
+
+/* ---- create ---------------------------------------------------------------------------- */
+
+static int rbf_reserve(int fd, size_t bytes) {
+    static const uint8_t zeros[1 << 16];
+    if (!RBF_LACKS(RBF_LACKS_FALLOCATE)) {
+        if (rbf_sys_fallocate(fd, (off_t)bytes) == 0) return 0;
+        if (errno != EOPNOTSUPP) return -1;
+    }
+    for (size_t done = 0; done < bytes;) { /* no fallocate here (musl on some file systems): write it out */
+        size_t n = bytes - done < sizeof zeros ? bytes - done : sizeof zeros;
+        if (rbf_sys_pwrite_full(fd, zeros, n, (off_t)done) != 0) return -1;
+        done += n;
+    }
+    return 0;
+}
+
+/* Make the new directory entry durable. EINVAL: a file system that cannot sync a directory. */
+static int rbf_sync_dir(const char *dir) {
+    int fd = rbf_sys_open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0);
+    if (fd < 0) return -1;
+    int rc = rbf_sys_fsync(fd), saved = errno;
+    close(fd);
+    errno = saved;
+    return rc != 0 && errno != EINVAL ? -1 : 0;
+}
+
+/* A file under a temporary name in `dir`, for kernels and file systems without O_TMPFILE. */
+static int rbf_open_named(rbf_file *f, const char *dir, char *name, size_t size) {
+    static unsigned counter;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    for (int attempt = 0; attempt < 16; attempt++) {
+        unsigned long long salt = (unsigned long long)now.tv_nsec ^ ((unsigned long long)now.tv_sec << 30);
+        salt += __atomic_fetch_add(&counter, 1, __ATOMIC_RELAXED);
+        snprintf(name, size, "%s/.rbf-%ld-%llx.tmp", dir, (long)getpid(), salt);
+        if (rbf_registry_open(f, name, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600) == 0) return 0;
+        if (errno != EEXIST) break;
+    }
+    return -1;
+}
+
+/* One attempt. anonymous: the file has no name until it is complete (O_TMPFILE); otherwise it
+ * is built under a temporary name. *retry is set when the anonymous way is not available. */
+static rbf_status rbf_create_once(rbf_file *f, const char *path, const rbf_params *p, rbf_lock lock, int anonymous,
+                                  int *retry) {
+    uint8_t header[RBF_HEADER_BYTES];
+    size_t length = strlen(path), room = length + 64;
+    const char *slash = strrchr(path, '/');
+    int named = 0, linked = 0, saved;
+    rbf_status status = RBF_E_OS;
+    char *dir = rbf_scratch_alloc(length + 2), *temp = dir != NULL ? rbf_scratch_alloc(room) : NULL;
+    rbf_file_init(f);
+    if (temp == NULL) {
+        rbf_scratch_free(dir);
+        return RBF_E_OS;
+    }
+    if (slash == NULL) {
+        memcpy(dir, ".", 2);
+    } else {
+        size_t n = slash == path ? 1 : (size_t)(slash - path); /* "/name" lives in "/" */
+        memcpy(dir, path, n);
+        dir[n] = '\0';
+    }
+    f->file_bytes = RBF_HEADER_BYTES + (size_t)p->payload_bytes;
+    if (anonymous) {
+        if (rbf_registry_open(f, dir, O_TMPFILE | O_RDWR | O_CLOEXEC, 0600) != 0) {
+            *retry = errno == EOPNOTSUPP || errno == EISDIR; /* file system or kernel without O_TMPFILE */
+            goto fail;
+        }
+    } else {
+        if (rbf_open_named(f, dir, temp, room) != 0) goto fail;
+        named = 1;
+    }
+    if (rbf_reserve(f->fd, f->file_bytes) != 0) goto fail;
+    rbf_header_encode(p, RBF_FILE_LIVE, header);
+    if (rbf_sys_pwrite_full(f->fd, header, sizeof header, 0) != 0) goto fail;
+    if (rbf_sys_fsync(f->fd) != 0) goto fail;
+    status = rbf_take_lock(f->fd, lock); /* before the file has a name: nobody can get in first */
+    if (status != RBF_OK) goto fail;
+    status = RBF_E_OS;
+    if (rbf_map(f, 0) != 0) goto fail;
+    if (named) {
+        if (rbf_sys_link(temp, path) != 0) goto fail; /* link, not rename: an existing file is never replaced */
+        linked = 1;
+        unlink(temp);
+        named = 0;
+    } else {
+        if (rbf_sys_link_fd(f->fd, path) != 0) {
+            *retry = errno == ENOENT; /* no /proc to name the file through (or the directory is gone) */
+            goto fail;
+        }
+        linked = 1;
+    }
+    if (rbf_sync_dir(dir) != 0) goto fail;
+    rbf_scratch_free(temp);
+    rbf_scratch_free(dir);
+    return RBF_OK;
+fail:
+    saved = errno;
+    if (linked) unlink(path);
+    if (named) unlink(temp);
+    rbf_file_abandon(f);
+    rbf_scratch_free(temp);
+    rbf_scratch_free(dir);
+    errno = saved;
+    return status;
+}
+
+RBF_INTERNAL rbf_status rbf_file_create(rbf_file *f, const char *path, const rbf_params *p, rbf_lock lock) {
+    int retry = 0;
+    rbf_status status = RBF_E_OS;
+    if (!RBF_LACKS(RBF_LACKS_TMPFILE)) {
+        status = rbf_create_once(f, path, p, lock, 1, &retry);
+        if (!retry) return status;
+    }
+    return rbf_create_once(f, path, p, lock, 0, &retry);
+}
+
+/* ---- open ------------------------------------------------------------------------------ */
+
+RBF_INTERNAL rbf_status rbf_file_open(rbf_file *f, const char *path, int readonly, rbf_lock lock, uint8_t kind,
+                                      rbf_params *p) {
+    uint8_t header[RBF_HEADER_BYTES], file_type = 0;
+    struct stat st, at_path;
+    rbf_params found;
+    size_t got = 0;
+    rbf_status status = RBF_E_OS;
+    rbf_file_init(f);
+    /* O_NONBLOCK: a FIFO at the path must not hang the caller. It means nothing for a regular file. */
+    int flags = readonly ? (O_RDONLY | O_CLOEXEC | O_NONBLOCK) : (O_RDWR | O_CLOEXEC | O_NONBLOCK);
+    if (rbf_registry_open(f, path, flags, 0) != 0) goto fail;
+    if (rbf_sys_fstat(f->fd, &st) != 0) goto fail;
+    if (!S_ISREG(st.st_mode)) {
+        errno = S_ISDIR(st.st_mode) ? EISDIR : EINVAL;
+        goto fail;
+    }
+    if (rbf_sys_pread_full(f->fd, header, sizeof header, 0, &got) != 0) goto fail;
+    status = got < sizeof header ? RBF_E_SHORT : rbf_header_decode(header, &found, &file_type);
+    if (status != RBF_OK) goto fail;
+    status = RBF_E_FILETYPE;
+    if (file_type != RBF_FILE_LIVE) goto fail;
+    status = RBF_E_LENGTH; /* everything is checked on the bytes read, before anything is mapped */
+    if ((uint64_t)st.st_size != RBF_HEADER_BYTES + found.payload_bytes) goto fail;
+    *p = found;
+    status = RBF_E_KIND;
+    if (found.kind != kind) goto fail;
+    status = rbf_take_lock(f->fd, lock);
+    if (status != RBF_OK) goto fail;
+    status = RBF_E_OS;
+    if (lock != RBF_LOCK_NONE) { /* is the file we locked still the one at the path? */
+#ifdef RBF_TESTING
+        void (*hook)(void) = rbf_storage_stat_hook;
+        rbf_storage_stat_hook = NULL;
+        if (hook != NULL) hook();
+#endif
+        if (rbf_sys_stat(path, &at_path) != 0) goto fail;
+        if (at_path.st_dev != st.st_dev || at_path.st_ino != st.st_ino) {
+            errno = ESTALE;
+            goto fail;
+        }
+    }
+    f->file_bytes = (size_t)st.st_size;
+    if (rbf_map(f, readonly) != 0) goto fail;
+    return RBF_OK;
+fail:
+    rbf_file_abandon(f);
+    return status;
+}
+
+/* ---- flush, close, release ------------------------------------------------------------- */
+
+RBF_INTERNAL int rbf_file_flush(rbf_file *f) {
+    if (f->dead || f->fd < 0 || f->readonly) return 0;
+    return rbf_sys_msync(f->base, f->file_bytes);
+}
+
+RBF_INTERNAL int rbf_file_close(rbf_file *f) {
+    if (f->dead || f->fd < 0) return 0;
+    int rc = rbf_file_flush(f), saved = errno;
+    rbf_registry_close(f);
+    errno = saved;
+    return rc;
+}
+
+RBF_INTERNAL void rbf_file_release(rbf_file *f) {
+    if (f->dead) return; /* in a forked child: the descriptor is closed and nothing is mapped */
+    int saved = errno;
+    (void)rbf_file_close(f);
+    if (f->base != NULL) munmap(f->base, f->reserved_bytes);
+    f->base = NULL;
+    f->reserved_bytes = 0;
+    errno = saved;
+}

@@ -13,6 +13,8 @@
 #include "test_threads.c"
 #include "test_blocked.c"
 #include "test_halfblock.c"
+#include "test_storage.c"
+#include "test_storage_fork.c"
 
 int main(int argc, char **argv) {
     rbf_t_filter = argc > 1 ? argv[1] : NULL;
@@ -23,6 +25,8 @@ int main(int argc, char **argv) {
     run_thread_tests();
     run_blocked_tests();
     run_halfblock_tests();
+    run_storage_tests();
+    run_storage_fork_tests();
     printf("%d tests, %d checks, %d failures\n", rbf_t_tests, rbf_t_checks, rbf_t_fail);
     return rbf_t_fail ? 1 : 0;
 }

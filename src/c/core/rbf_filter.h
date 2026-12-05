@@ -26,7 +26,11 @@ typedef enum {
     RBF_E_SHORT,    /* fewer bytes than a header */
     RBF_E_FILETYPE, /* a live file where a snapshot is expected, or the reverse */
     RBF_E_LENGTH,   /* the length differs from what the header declares */
-    RBF_E_PAYLOAD   /* payload checksum mismatch */
+    RBF_E_PAYLOAD,  /* payload checksum mismatch */
+    RBF_E_OS,       /* a system call failed: errno says which way (M5) */
+    RBF_E_LOCKED,   /* another writer holds the file */
+    RBF_E_NFS,      /* writers are not allowed on NFS: its locks cannot be relied on */
+    RBF_E_KIND      /* a valid file of another filter kind */
 } rbf_status;
 
 typedef struct {

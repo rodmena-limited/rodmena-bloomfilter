@@ -129,6 +129,36 @@ Each requirement has an ID. Tests name the ID they verify.
   fail named tests; filters with 3.65 % / 3.27 % / 2.19 % of their blocks removed at
   2^-7 / 2^-10 / 2^-13 shall fail C3 and C5.
 
+### File-backed filters (added at M5, ticket #7)
+
+Refines P3-P6. Applies to `BloomFilter` and `BlockedBloomFilter`.
+
+- S1 (EVENT) When Cls.create(path, capacity, fpr=0.01, *, seed=0, concurrent=False) returns, the file shall be exactly 128 + payload bytes long, mode 0600, hold a header of file type 2 (live) that the independent decoder reads with the same fields as the object, and an all-zero payload. If the path exists, then create shall raise FileExistsError and leave that file byte for byte as it was.
+- S2 (EVENT) When flush() or close() of a writable file-backed filter has returned, the payload bytes in the file shall equal the payload of a heap filter given the same keys, and Cls.open(path) in the same or another process shall report every key.
+- S3 (UNWNT) If open is given a missing path, then FileNotFoundError; a snapshot file, then ValueError naming load(); a live file of the other class, then ValueError naming that class; a file whose header is damaged, forged, or whose length is not 128 + payload bytes, then CorruptFilterError - in every case with nothing mapped and no lock left behind. (A flipped payload bit in a live file is NOT detectable: live files carry no payload checksum.)
+- S4 (UNWNT, = P3) If the space for a new file cannot be reserved (ENOSPC injected; a real EFBIG from RLIMIT_FSIZE), then create shall raise OSError with that errno and leave no file at the path and no temporary file in the directory.
+- S5 (UNWNT) If any system call of create or open fails (each call the shim knows, each occurrence), then the call shall raise OSError (MemoryError for ENOMEM from mmap), leave no file descriptor open, no lock held, and - for create - no file.
+- S6 (UNWNT, = P4) If a writer opens a file that another handle holds as non-concurrent writer, or opens it non-concurrently while concurrent writers hold it, then LockedError (an OSError). Concurrent writers shall coexist. When the holder calls close(), is destroyed, exits or is killed (SIGKILL), the next open shall succeed at once - also while a forked child of the holder is still alive.
+- S7 (STATE) While a file is open read-only, reading shall work without any lock and never keep a writer out; add, update, add_fixed and clear shall raise ReadOnlyError (a ValueError) and change nothing. A reader in another process shall see a key as soon as the writer's add has returned (no flush needed).
+- S8 (UNWNT, = P5) If a file-backed handle is used in a forked child, then every method shall raise ValueError and neither the child's use, exit nor garbage collection shall change the file, the parent's handle or the parent's lock. Heap filters shall keep working in the child.
+- S9 (STATE, = P6) While concurrent=True, 4 processes adding disjoint keys to one file shall leave a payload equal to that of one filter given all the keys.
+- S10 (EVENT) When a writer process is killed (SIGKILL) after N adds have returned and without flush, a new open shall report all N keys (process-crash safety; power loss is not covered).
+- S11 (EVENT) When flush() is called, the library shall issue msync(MS_SYNC) over the whole mapping (asserted through the shim's counter and with strace) and raise OSError if it fails; on a heap filter flush() shall do nothing; on a read-only handle it shall do nothing.
+- S12 (EVENT) When close() returns on a file-backed handle, its lock shall be released and its descriptor closed (the number of open descriptors of the process is back to what it was before create/open); destroying a handle without close() shall do the same. The mapping is released only when the object is destroyed.
+- S13 (UNWNT) If a writer is opened on NFS (file system type faked through a test hook), then OSError; read-only shall be allowed.
+- S14 (EVENT) When save(path) returns, the path shall hold a complete snapshot written through a temporary file, fsync and rename (an existing file is replaced atomically; a failure leaves the old file intact and no temporary file); Cls.load(path) shall return an equal heap filter and shall reject everything from_bytes rejects, plus live files (ValueError naming open()). save onto the handle's own live file shall raise ValueError.
+- S15 (= P7) If save() runs while another thread adds keys (concurrent filter), then the saved file shall load and hold every key whose add returned before save was called.
+- T1-T4 shall hold for file-backed filters.
+Controls (planted defects that must fail named tests): no flock; flock not released on close; fd not closed in the fork child; no MADV_DONTFORK; msync skipped in flush; header written with file type 1; temporary file left behind on failure; save without rename (writes in place).
+
+Synthesis for M5:
+
+TECHNICAL PROBLEMS (build order): (1) create a file that either exists complete or not at all; (2) validate an untrusted file before mapping it; (3) mutual exclusion between processes that survives crashes and fork; (4) a mapping whose lifetime is the object's, with handles that die in a forked child; (5) durability points (flush/close); (6) atomic replacement for snapshots; (7) failure injection for every system call.
+
+SOLUTION DOMAINS: POSIX file API (open(2) O_TMPFILE + linkat(2) via /proc/self/fd, posix_fallocate(3), fsync(2) of file and directory, rename(2)); flock(2) (open-file-description locks: released on last close, shared across fork - hence the registry); mmap(2)/madvise(2) MADV_DONTFORK; pthread_atfork(3). Existing code: rbf_sys shim (fault ids declared at M0), header validation of M2/M4, object lifetime of M3.
+
+ALTERNATIVES: decided in SPEC 2.3 (rows Process lock, Storage) and plan section 'Storage, locks, fork'. New at M5: live file = header + payload with NO payload checksum [CHOSEN] vs a checksum updated on flush [REJECTED: a crash between writes and flush would make every crashed file unreadable, defeating S10]. Registry = intrusive doubly linked list under one pthread mutex taken in the atfork prepare handler [CHOSEN] vs a Python-level weak set with os.register_at_fork [REJECTED: runs only for os.fork, not for a fork() made by another C extension]. Stale-path check after locking = error ESTALE [CHOSEN] vs retry loop [REJECTED: unbounded under a replacing writer; the caller can retry].
+
 ### Performance
 
 Measured on CPython 3.13 (GIL build), the manylinux-built wheel, one pinned CPU, counters via
