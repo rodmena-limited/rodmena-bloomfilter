@@ -97,6 +97,10 @@ def test_create_never_replaces_a_file(tmp_path):
     assert os.listdir(tmp_path) == ["taken"]
     with pytest.raises(FileNotFoundError):
         BloomFilter.create(tmp_path / "no-such-dir" / "f", 1000)
+    os.symlink(tmp_path / "nowhere", tmp_path / "dangling")    # a link that points at nothing is a taken name too
+    with pytest.raises(FileExistsError):
+        BloomFilter.create(tmp_path / "dangling", 1000)
+    assert sorted(os.listdir(tmp_path)) == ["dangling", "taken"] and os.path.islink(tmp_path / "dangling")
     assert filekit.open_fds() == fds
 
 
@@ -362,3 +366,57 @@ def test_writers_are_refused_on_nfs(tmp_path):
     finally:
         _ext._t_fs_type(0)
     assert BloomFilter.open(path).readonly is False
+
+
+@BOTH
+@pytest.mark.parametrize("concurrent", [True, False], ids=["concurrent", "plain"])
+def test_four_threads_adding_to_a_file_backed_filter_equal_one_thread(cls, concurrent, tmp_path):
+    import threading
+    n = 400_000
+    serial = cls(4 * n, 2.0**-10)
+    serial.add_fixed(ints(0, 4 * n), 8, domain="int")
+    for attempt in range(2):
+        path = tmp_path / f"f{attempt}.rbf"
+        f = cls.create(path, 4 * n, 2.0**-10, concurrent=concurrent)
+        barrier = threading.Barrier(4)
+        blocks = [ints(t * n, n) for t in range(4)]
+        def job(block, start=barrier, target=f):
+            return lambda: (start.wait(60), target.add_fixed(block, 8, domain="int"))
+
+        threads = [threading.Thread(target=job(block)) for block in blocks]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(300)
+        assert not any(t.is_alive() for t in threads)
+        assert f.to_bytes() == serial.to_bytes()
+        f.close()
+        assert filekit.read(path)[128:] == serial.to_bytes()[128:-8]
+
+
+def test_closing_a_file_backed_filter_under_writers_stops_them_cleanly(tmp_path):
+    """No planted defect fails this one: it is here for the sanitizer and free-threaded runs."""
+    import threading
+    path = tmp_path / "f.rbf"
+    f = BloomFilter.create(path, 4_000_000, concurrent=True)
+    block, stopped = ints(0, 1_000_000), []
+
+    def writer():
+        try:
+            while True:
+                f.add_fixed(block, 8, domain="int")
+        except ValueError as e:
+            stopped.append(str(e))
+
+    threads = [threading.Thread(target=writer) for _ in range(3)]
+    for t in threads:
+        t.start()
+    while BloomFilter.open(path, readonly=True).count_fixed(block[:8000], 8, domain="int") < 1000:
+        pass                                              # the writers are at work, as another handle sees it
+    f.close()                                             # waits for the chunks in flight, then syncs and unlocks
+    assert filekit.unlocked(path)
+    for t in threads:
+        t.join(60)
+    assert stopped == ["filter is closed"] * 3
+    g = BloomFilter.open(path)                            # the file is whole and can be taken at once
+    assert g.count_fixed(block[:8000], 8, domain="int") == 1000

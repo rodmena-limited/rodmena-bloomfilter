@@ -370,6 +370,13 @@ of that rate from one filter to the next, grows from 0.4 % at 2^-4 to 19 % at 2^
 | Counting | no `concurrent=True`; `remove(key) -> bool` |
 | Scalable | `ScalableBloomFilter(initial_capacity, fpr=0.01, *, seed=0, kind="classic"|"blocked")`; no `concurrent`, no mmap, no set operations; full at 40 stages -> `OverflowError` |
 | Linked libraries | manylinux: `libc.so.6`, `libm.so.6`, `libpthread.so.0` only; musllinux: the musl libc only |
+| Live file (M5) | header (file type 2) + payload, exactly `128 + payload bytes` long, mode 0600, mapped shared from byte 0 (the payload starts 64-byte aligned) with one inaccessible page after it. No payload checksum: a flipped payload bit in a live file is not detectable |
+| Locks (M5) | `flock` on the handle's one descriptor: exclusive for a writer, shared for `concurrent=True` writers, none for `readonly=True`. Taken before a new file gets its name. `close()` unlocks explicitly (the mapping outlives `close()` and would keep the lock). Advisory: a program that does not use the library is not kept out |
+| `flush()` (M5) | file-backed and writable: `msync(MS_SYNC)` over the whole file; heap or read-only: nothing; closed: `ValueError` |
+| `readonly` property (M5) | `True` only for a handle opened with `readonly=True`; every change raises `ReadOnlyError("filter is read-only")` |
+| Forked child (M5) | every file-backed handle is closed for good there: methods raise `ValueError` ("a file-backed filter cannot be used in a forked child; open the file again"), `close()` and destruction touch nothing |
+| `save` / `load` (M5) | `save(path)`: temporary file in the same directory, mode 0600, checksum over what is written, `fsync`, `rename`, directory `fsync`; refuses the handle's own live file under any of its names. `load(path, *, concurrent=False)`: verifies header, length and payload checksum through a 1 MiB block before asking for the filter's memory, then reads the payload and checks the checksum again |
+| Errors of the file API (M5) | `OSError` subclass by errno, with the path as `filename`; `ENOMEM` -> `MemoryError`; held by another writer -> `LockedError` (errno `EWOULDBLOCK`); writer on NFS -> `OSError` (errno `ENOTSUP`); snapshot given to `open` or live file given to `load`, other class, other format version -> `ValueError`; anything else wrong with the bytes -> `CorruptFilterError` |
 | Durability claim | process-crash safe; `flush()` = `msync(MS_SYNC)` over the whole mapping; power-loss durability designed, not tested; Counting mmap not power-loss consistent; external truncation is fatal |
 
 ## 5. Constants (frozen at M0)
@@ -564,3 +571,33 @@ Added at M4 (ticket #6):
   keys, one pinned CPU on a loaded machine, unpaired): `count_fixed` hits 287.6 against 74.3
   cycles per key (Blocked / Classic 0.26, limit 0.75); misses 188.2 against 68.1 (0.36). The
   gate, with paired runs on the release wheel, is M10.
+
+Added at M5 (ticket #7):
+
+- Power loss has not been tested. What is asserted is that the calls are made (file `fsync`
+  before the name appears, directory `fsync` after), through injected failures of each call.
+- NFS: writers are refused, tested by faking the file system type. No NFS mount was used, and
+  no other network or FUSE file system (CIFS, sshfs, 9p) has been tried; `flock` there may
+  not exclude anyone.
+- A kernel or file system without `O_TMPFILE`, without `fallocate`, or a system without
+  `/proc`: reached by injected errors and a test switch, not by running on one.
+- A full disk: injected `ENOSPC`, and a real `EFBIG` from a file size limit. No disk was
+  filled.
+- Another program truncating a mapped file ends the process (SIGBUS). Documented, not tested.
+- The check that the locked file is still the one at the path is reached only through a test
+  hook that swaps the file at the right moment.
+- The largest file created by the tests is a few megabytes; no file of 256 MiB or more.
+- A reader in another process: tested to see keys once the writer's `add` has returned, with
+  no flush. It has not been stressed continuously against a running writer.
+- `save()` on a free-threaded build, while another thread closes the same file-backed filter,
+  may compare against a descriptor that has just been closed; the worst outcome is that it
+  replaces the file of a handle that is already closed. Not tested.
+- `test_closing_a_file_backed_filter_under_writers_stops_them_cleanly` has no planted defect
+  that fails it; it is there for the sanitizer and free-threaded runs.
+- The process tests (`tests/test_files_procs.py`) were written after the code. Their evidence
+  of being able to fail is the planted defects, all detected: 14 through Python tests
+  (`tools/degenerate.py`) and 11 through the C harness (`tools/degenerate_c.py`).
+- Finding kept for the record: closing the descriptor does not release the lock while the
+  mapping exists (the mapping keeps the kernel's open file description alive). `close()` must
+  unlock explicitly, and a forked child must not inherit the mapping; each was confirmed by a
+  planted defect that removes it.

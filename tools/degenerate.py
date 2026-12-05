@@ -66,7 +66,8 @@ DEGENERATES = {
     # --- M3: threads and lifetime ---
     "plain-or": ("core/rbf_classic.c", "if ((old & bit) == 0) old = rbf_word_fetch_or(&words[pos >> 6], bit);",
                  "rbf_word_store(&words[pos >> 6], old | bit);", 1,
-                 ["test_threads.py::test_four_threads_adding_disjoint_keys_equal_one_thread[add_fixed-concurrent]"]),
+                 ["test_threads.py::test_four_threads_adding_disjoint_keys_equal_one_thread[add_fixed-concurrent]",
+                  "test_files.py::test_four_threads_adding_to_a_file_backed_filter_equal_one_thread[concurrent-classic]"]),
     "close-does-not-wait": ("ext/ext_filter.c", "while (__atomic_load_n(&self->in_flight, __ATOMIC_SEQ_CST) != 0) "
                             "sched_yield();", "(void)sched_yield;", 1,
                             ["test_threads.py::test_close_returns_only_after_writes_in_flight_have_finished"]),
