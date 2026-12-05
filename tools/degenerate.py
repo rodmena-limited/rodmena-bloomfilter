@@ -153,6 +153,26 @@ DEGENERATES = {
     "handle-usable-after-fork": ("ext/ext_file.c", "    self->file.fork_flag = &self->closed;", "", 1,
                                  ["test_files_procs.py::test_a_forked_child_cannot_use_the_handle_and_cannot_"
                                   "disturb_the_parent[classic]"]),
+    # --- M5: snapshot files ---
+    "save-leaves-temp-file": ("core/rbf_snapfile.c", "    if (made) unlink(temp);\n", "    if (made) (void)temp;\n", 1,
+                              ["test_savefile.py::test_a_failing_system_call_in_save_leaves_the_old_snapshot_or_the_"
+                               "new_one_whole[write-2-28-OSError-False]"]),
+    "save-sums-the-live-bits": ("core/rbf_snapfile.c",
+                                "        rbf_checksum_update(&sum, block, n);\n        if (rbf_sys_pw",
+                                "        rbf_checksum_update(&sum, (const uint8_t *)words + done, n);\n"
+                                "        if (rbf_sys_pw", 1,
+                                ["test_savefile.py::test_a_snapshot_saved_while_keys_are_added_loads_and_holds_what_"
+                                 "was_added_before[classic]"]),
+    "save-skips-fsync": ("core/rbf_snapfile.c", "    if (rbf_sys_fsync(fd) != 0) goto out; /*", "    /*", 1,
+                         ["test_savefile.py::test_a_failing_system_call_in_save_leaves_the_old_snapshot_or_the_new_"
+                          "one_whole[fsync-2-5-OSError-True]"]),
+    "save-replaces-own-file": ("core/rbf_snapfile.c", "if (rbf_same_file(&at_path, &mine)) return RBF_E_OWNFILE;",
+                               "if (rbf_same_file(&at_path, &mine)) errno = 0;", 1,
+                               ["test_savefile.py::test_a_file_backed_filter_saves_anywhere_but_onto_its_own_file"
+                                "[classic]"]),
+    "load-skips-payload-check": ("core/rbf_snapfile.c", "rbf_checksum_end(&sum) ? RBF_OK : RBF_E_PAYLOAD;",
+                                 "rbf_checksum_end(&sum) ? RBF_OK : RBF_OK;", 1,
+                                 ["test_savefile.py::test_load_rejects_what_from_bytes_rejects_and_live_files[blocked]"]),
 }
 # Only on a free-threaded interpreter (run this tool with one): there the GIL keeps nobody apart.
 FREE_THREADED_ONLY = {

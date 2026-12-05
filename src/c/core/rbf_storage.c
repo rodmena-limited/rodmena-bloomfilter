@@ -176,15 +176,34 @@ static int rbf_sync_dir(const char *dir) {
     return rc != 0 && errno != EINVAL ? -1 : 0;
 }
 
-/* A file under a temporary name in `dir`, for kernels and file systems without O_TMPFILE. */
-static int rbf_open_named(rbf_file *f, const char *dir, char *name, size_t size) {
+/* The directory a path is in: "." for a bare name, "/" for "/name". dir: strlen(path) + 2 bytes. */
+static void rbf_path_dir(const char *path, char *dir) {
+    const char *slash = strrchr(path, '/');
+    if (slash == NULL) {
+        memcpy(dir, ".", 2);
+        return;
+    }
+    size_t n = slash == path ? 1 : (size_t)(slash - path);
+    memcpy(dir, path, n);
+    dir[n] = '\0';
+}
+
+/* A fresh name for a temporary file in `dir`; the caller opens it with O_EXCL and asks again
+ * if it exists. */
+static void rbf_temp_name(const char *dir, char *name, size_t size) {
     static unsigned counter;
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
+    unsigned long long salt = (unsigned long long)now.tv_nsec ^ ((unsigned long long)now.tv_sec << 30U);
+    salt += __atomic_fetch_add(&counter, 1, __ATOMIC_RELAXED);
+    snprintf(name, size, "%s/.rbf-%ld-%llx.tmp", dir, (long)getpid(), salt);
+}
+#define RBF_TEMP_ROOM 64 /* what rbf_temp_name adds to the directory's length */
+
+/* A file under a temporary name in `dir`, for kernels and file systems without O_TMPFILE. */
+static int rbf_open_named(rbf_file *f, const char *dir, char *name, size_t size) {
     for (int attempt = 0; attempt < 16; attempt++) {
-        unsigned long long salt = (unsigned long long)now.tv_nsec ^ ((unsigned long long)now.tv_sec << 30);
-        salt += __atomic_fetch_add(&counter, 1, __ATOMIC_RELAXED);
-        snprintf(name, size, "%s/.rbf-%ld-%llx.tmp", dir, (long)getpid(), salt);
+        rbf_temp_name(dir, name, size);
         if (rbf_registry_open(f, name, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600) == 0) return 0;
         if (errno != EEXIST) break;
     }
@@ -196,8 +215,7 @@ static int rbf_open_named(rbf_file *f, const char *dir, char *name, size_t size)
 static rbf_status rbf_create_once(rbf_file *f, const char *path, const rbf_params *p, rbf_lock lock, int anonymous,
                                   int *retry) {
     uint8_t header[RBF_HEADER_BYTES];
-    size_t length = strlen(path), room = length + 64;
-    const char *slash = strrchr(path, '/');
+    size_t length = strlen(path), room = length + RBF_TEMP_ROOM;
     int named = 0, linked = 0, saved;
     rbf_status status = RBF_E_OS;
     char *dir = rbf_scratch_alloc(length + 2), *temp = dir != NULL ? rbf_scratch_alloc(room) : NULL;
@@ -206,13 +224,7 @@ static rbf_status rbf_create_once(rbf_file *f, const char *path, const rbf_param
         rbf_scratch_free(dir);
         return RBF_E_OS;
     }
-    if (slash == NULL) {
-        memcpy(dir, ".", 2);
-    } else {
-        size_t n = slash == path ? 1 : (size_t)(slash - path); /* "/name" lives in "/" */
-        memcpy(dir, path, n);
-        dir[n] = '\0';
-    }
+    rbf_path_dir(path, dir);
     f->file_bytes = RBF_HEADER_BYTES + (size_t)p->payload_bytes;
     if (anonymous) {
         if (rbf_registry_open(f, dir, O_TMPFILE | O_RDWR | O_CLOEXEC, 0600) != 0) {

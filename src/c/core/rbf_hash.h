@@ -22,6 +22,14 @@ RBF_INTERNAL rbf_pair rbf_hash_int64(int64_t value, uint64_t seed);
 
 /* XXH3-64, seed 0: header and payload checksums (integrity only, not a MAC). */
 RBF_INTERNAL uint64_t rbf_checksum64(const void *data, size_t len);
+/* The same checksum over data that arrives in pieces: begin, any number of updates, end. */
+typedef struct {
+    _Alignas(64) uint8_t opaque[768]; /* room for the hash's own state; checked in rbf_hash.c */
+} rbf_checksum_state;
+RBF_INTERNAL void rbf_checksum_begin(rbf_checksum_state *state);
+RBF_INTERNAL void rbf_checksum_update(rbf_checksum_state *state, const void *data, size_t len);
+RBF_INTERNAL uint64_t rbf_checksum_end(const rbf_checksum_state *state);
+
 /* Hash n items of `itemsize` bytes laid end to end: out[i] is what rbf_hash_key gives for item i. */
 RBF_INTERNAL void rbf_hash_fixed(const uint8_t *data, size_t itemsize, size_t n, uint64_t seed, rbf_domain domain,
                                  rbf_pair *out);

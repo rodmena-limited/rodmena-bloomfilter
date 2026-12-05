@@ -59,6 +59,32 @@ RBF_INTERNAL int rbf_file_close(rbf_file *f);
 /* Close if still open, then unmap. A dead handle is left alone. */
 RBF_INTERNAL void rbf_file_release(rbf_file *f);
 
+/* ---- Snapshot files (save / load) -------------------------------------------------------- */
+
+/* Write a snapshot of (p, words) to `path` through a temporary file in the same directory and
+ * a rename: the path holds what it held before or the complete snapshot, never a part of one.
+ * The checksum is taken over what is written, so the file verifies even if bits are being set
+ * meanwhile. own: a file-backed handle whose file must not be replaced (or NULL).
+ * RBF_E_OS (errno), RBF_E_OWNFILE. No temporary file is left behind. */
+RBF_INTERNAL rbf_status rbf_snapshot_save(const char *path, const rbf_params *p, const uint64_t *words,
+                                          const rbf_file *own);
+
+typedef struct {
+    int fd; /* -1: not open */
+    rbf_params params;
+    unsigned version_seen; /* after RBF_E_VERSION */
+} rbf_snapshot_file;
+
+/* Open a snapshot file and verify all of it - header, length, payload checksum - reading the
+ * payload through a small buffer: nothing is allocated for a file that does not verify.
+ * RBF_E_OS (errno), RBF_E_KIND (params is filled), or any status of rbf_snapshot_check. On
+ * failure nothing is left open. */
+RBF_INTERNAL rbf_status rbf_snapshot_open(rbf_snapshot_file *s, const char *path, uint8_t kind);
+/* Read the payload into `words` (params.payload_bytes of room), checking the checksum once
+ * more: the file may have changed since it was verified. RBF_E_OS, RBF_E_PAYLOAD, RBF_E_LENGTH. */
+RBF_INTERNAL rbf_status rbf_snapshot_read(rbf_snapshot_file *s, uint64_t *words);
+RBF_INTERNAL void rbf_snapshot_close(rbf_snapshot_file *s);
+
 #ifdef RBF_TESTING
 /* Pretend every file system is of this type (0: ask the kernel). */
 RBF_INTERNAL void rbf_storage_test_fs_type(long type);

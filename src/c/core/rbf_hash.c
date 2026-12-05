@@ -30,6 +30,21 @@ RBF_INTERNAL uint64_t rbf_checksum64(const void *data, size_t len) {
     return XXH3_64bits(len ? data : "", len);
 }
 
+_Static_assert(sizeof(XXH3_state_t) <= sizeof(rbf_checksum_state) && _Alignof(XXH3_state_t) <= 64,
+               "rbf_checksum_state is too small for an XXH3 state");
+
+RBF_INTERNAL void rbf_checksum_begin(rbf_checksum_state *state) {
+    (void)XXH3_64bits_reset((XXH3_state_t *)(void *)state); /* cannot fail without a custom secret */
+}
+
+RBF_INTERNAL void rbf_checksum_update(rbf_checksum_state *state, const void *data, size_t len) {
+    if (len != 0) (void)XXH3_64bits_update((XXH3_state_t *)(void *)state, data, len);
+}
+
+RBF_INTERNAL uint64_t rbf_checksum_end(const rbf_checksum_state *state) {
+    return XXH3_64bits_digest((const XXH3_state_t *)(const void *)state);
+}
+
 RBF_INTERNAL void rbf_hash_fixed(const uint8_t *data, size_t itemsize, size_t n, uint64_t seed, rbf_domain domain,
                                  rbf_pair *out) {
     for (size_t i = 0; i < n; i++) out[i] = rbf_hash_key(data + i * itemsize, itemsize, seed, domain);

@@ -150,6 +150,89 @@ static PyObject *ext_filter_get_readonly(PyObject *op, void *closure) {
     return PyBool_FromLong(((ext_filter *)op)->file.readonly);
 }
 
+/* ---- Snapshot files ---------------------------------------------------------------------- */
+
+static PyObject *ext_filter_save(PyObject *op, PyObject *arg) {
+    ext_filter *self = (ext_filter *)op;
+    PyObject *path = NULL;
+    rbf_status status;
+    int code;
+    if (ext_is_closed(self)) return ext_raise_closed(self);
+    if (!PyUnicode_FSConverter(arg, &path)) return NULL;
+    ext_copy_begin(self); /* as to_bytes(): on a free-threaded build the one writer of a non-concurrent filter waits */
+    Py_BEGIN_ALLOW_THREADS
+    status = rbf_snapshot_save(PyBytes_AS_STRING(path), &self->params, self->words,
+                               self->file_backed ? &self->file : NULL);
+    code = errno;
+    Py_END_ALLOW_THREADS
+    ext_copy_end(self);
+    if (status == RBF_E_OWNFILE) {
+        PyErr_SetString(PyExc_ValueError, "save() would replace the file this filter lives in");
+    } else if (status != RBF_OK) {
+        ext_raise_file_error(status, code, path, &self->file, &self->params);
+    }
+    Py_DECREF(path);
+    if (status != RBF_OK) return NULL;
+    Py_RETURN_NONE;
+}
+
+static void ext_raise_load_error(rbf_status status, int code, PyObject *path, const rbf_snapshot_file *snap) {
+    switch (status) {
+    case RBF_E_OS:
+        ext_raise_file_error(status, code, path, NULL, NULL);
+        break;
+    case RBF_E_KIND:
+        PyErr_Format(PyExc_ValueError, "this snapshot holds a %s; load it with %s.load()",
+                     ext_classes[snap->params.kind].name, ext_classes[snap->params.kind].name);
+        break;
+    case RBF_E_FILETYPE:
+        PyErr_SetString(PyExc_ValueError, "this file is a live filter file, not a snapshot; open it with open()");
+        break;
+    case RBF_E_VERSION:
+        PyErr_Format(PyExc_ValueError, "format version %u is not supported by this release", snap->version_seen);
+        break;
+    default:
+        PyErr_SetString(ext_CorruptFilterError, ext_corrupt_reason[status]);
+    }
+}
+
+/* The file is verified in full - header, length, payload checksum - before memory for the
+ * filter is asked for (P2), and its checksum is checked again as the payload is read in. */
+static PyObject *ext_filter_load(PyObject *cls, PyObject *args, PyObject *kwargs) {
+    static char *names[] = {"path", "concurrent", NULL};
+    PyObject *path = NULL, *concurrent_obj = NULL;
+    ext_filter *self = NULL;
+    rbf_snapshot_file snap;
+    rbf_status status;
+    int concurrent, code;
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O&|$O:load", names, PyUnicode_FSConverter, &path,
+                                     &concurrent_obj)) {
+        return NULL;
+    }
+    if (ext_bool_arg(concurrent_obj, "concurrent", &concurrent) < 0) {
+        Py_DECREF(path);
+        return NULL;
+    }
+    Py_BEGIN_ALLOW_THREADS
+    status = rbf_snapshot_open(&snap, PyBytes_AS_STRING(path), ext_kind_of((PyTypeObject *)cls));
+    code = errno;
+    Py_END_ALLOW_THREADS
+    if (status == RBF_OK) {
+        self = ext_filter_alloc((PyTypeObject *)cls, &snap.params, concurrent); /* NULL: MemoryError is set */
+        if (self != NULL) {
+            Py_BEGIN_ALLOW_THREADS
+            status = rbf_snapshot_read(&snap, self->words);
+            code = errno;
+            Py_END_ALLOW_THREADS
+            if (status != RBF_OK) Py_CLEAR(self);
+        }
+        rbf_snapshot_close(&snap);
+    }
+    if (status != RBF_OK) ext_raise_load_error(status, code, path, &snap);
+    Py_DECREF(path);
+    return (PyObject *)self;
+}
+
 static int ext_file_register(PyObject *module) {
     if (ext_ReadOnlyError == NULL) {
         ext_ReadOnlyError = PyErr_NewExceptionWithDoc("rodmena_bloomfilter.ReadOnlyError",

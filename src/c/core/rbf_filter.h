@@ -30,7 +30,8 @@ typedef enum {
     RBF_E_OS,       /* a system call failed: errno says which way (M5) */
     RBF_E_LOCKED,   /* another writer holds the file */
     RBF_E_NFS,      /* writers are not allowed on NFS: its locks cannot be relied on */
-    RBF_E_KIND      /* a valid file of another filter kind */
+    RBF_E_KIND,     /* a valid file of another filter kind */
+    RBF_E_OWNFILE   /* save() onto the live file the filter itself lives in */
 } rbf_status;
 
 typedef struct {

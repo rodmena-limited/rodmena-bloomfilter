@@ -302,6 +302,13 @@ static PyMethodDef ext_filter_methods[] = {
      "open($type, path, *, readonly=False, concurrent=False)\n--\n\n"
      "The filter kept in the file at `path`. One process may write, or any number with\n"
      "concurrent=True; LockedError otherwise. readonly=True reads without waiting for anyone."},
+    {"save", ext_filter_save, METH_O,
+     "save($self, path, /)\n--\n\n"
+     "Write a snapshot to `path`. A file already there is replaced in one step: the path holds\n"
+     "the old content or the whole snapshot, never a part."},
+    {"load", (PyCFunction)(void (*)(void))ext_filter_load, METH_VARARGS | METH_KEYWORDS | METH_CLASS,
+     "load($type, path, *, concurrent=False)\n--\n\n"
+     "A new filter from a snapshot file. CorruptFilterError unless the whole file verifies."},
     {"flush", ext_filter_flush, METH_NOARGS,
      "flush($self, /)\n--\n\nWrite a file-backed filter through to its file. Does nothing for any other filter."},
     {"from_bytes", (PyCFunction)(void (*)(void))ext_filter_from_bytes, METH_VARARGS | METH_KEYWORDS | METH_CLASS,
