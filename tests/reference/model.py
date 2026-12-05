@@ -149,3 +149,34 @@ class CountingModel:
         for pos, c in enumerate(self.counters):
             out[pos >> 1] |= c << (4 * (pos & 1))
         return bytes(out)
+
+
+class ScalableModel:
+    """A row of Classic or Blocked models: stage i holds `initial << i` keys at grid `grid + 88 + 8i`.
+    A key reported by any stage is not inserted; otherwise it goes into the last stage, and a new
+    stage is opened first if the last has taken as many keys as it holds.
+
+    `stage(capacity, grid)` makes the empty model for a stage - its size comes from the caller
+    (the sizing generator), not from here."""
+
+    def __init__(self, initial, grid, stage):
+        self.initial, self.grid, self._stage = initial, grid, stage
+        self.stages, self.inserted = [], []
+        self._open()
+
+    def _open(self):
+        i = len(self.stages)
+        self.stages.append(self._stage(self.initial << i, self.grid + 88 + 8 * i))
+        self.inserted.append(0)
+
+    def __contains__(self, key):
+        return any(key in stage for stage in self.stages)
+
+    def add(self, key):
+        if key in self:
+            return False
+        if self.inserted[-1] >= self.initial << (len(self.stages) - 1):
+            self._open()
+        self.stages[-1].add(key)
+        self.inserted[-1] += 1
+        return True

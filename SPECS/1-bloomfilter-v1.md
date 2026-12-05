@@ -221,18 +221,37 @@ that the whole keeps to `fpr` however many keys arrive.
 - G5 (EVENT, = C10) When a filter with Classic stages and initial capacity >= 10^5 has received 16 x its initial capacity of distinct keys (5 stages), the compound rate computed from the stages' bits, 1 - prod(1 - X_i^k_i), shall be <= 1.02 x the rate predicted from the stage sizes and inserted counts and <= fpr, for fpr in {2^-7, 2^-10, 2^-20}; at 2^-7, false positives sampled over 1.4 x 10^7 absent keys shall lie within 4.8 sigma of the computed rate. With Blocked stages at 2^-7 the sampled count shall be <= fpr x queries.
 - G6 (UNWNT) If a key has to be inserted while the last stage is full and it is stage 40, or the next stage's capacity would exceed 2^40, then add shall raise OverflowError; if the memory for the next stage cannot be had, MemoryError. In both cases nothing shall have changed: the key is not inserted, the stage count is what it was, keys already present are still reported (and adding one of them still returns False), and after a MemoryError the next add shall try again and succeed.
 - G7 (UBIQ) to_bytes() shall be: the 128-byte header with kind 4, k-or-s = the stage kind (1 or 2), grid = j0, the seed, capacity = initial capacity, units = stage count, payload bytes = the length of what follows less the checksum; then for each stage its inserted count (u64) and its complete snapshot (header, bits, checksum); then XXH3-64 of everything after the header. The independent decoder shall read every field. from_bytes, save and load shall restore an equal filter that goes on growing as the original would.
-- G8 (UNWNT, = H1-H5 for kind 4) If the bytes given to from_bytes or load are not exactly what to_bytes() writes for some filter, then CorruptFilterError - in particular for: any flipped bit, truncation, extension; a stage count of 0 or above 40; a stage whose header is not the one G1 gives for its place (kind, seed, capacity, grid, sizes, file type); an inserted count above the stage's capacity, or below it in a stage that is not the last; a kind-4 header marked as a live file. A snapshot of another class shall raise ValueError naming that class, and the other classes shall name ScalableBloomFilter. Refusing shall not ask for memory beyond one buffer of the input's own length (load).
+- G8 (UNWNT, = H1-H5 for kind 4) If the bytes given to from_bytes or load cannot be what to_bytes() writes for a filter, as far as the checks listed here can tell, then CorruptFilterError - for: any flipped bit, truncation, extension; a stage count of 0 or above 40; a stage whose header is not the one G1 gives for its place (kind, seed, capacity, grid, sizes, file type); an inserted count above the stage's capacity, below it in a stage that is not the last, or 0 in a stage after the first; a stage with fewer bits set than keys inserted or more than its keys can have set; a kind-4 header marked as a live file. (Whether the bits are those of some actual set of keys cannot be checked.) A snapshot of another class shall raise ValueError naming that class, and the other classes shall name ScalableBloomFilter. Refusing shall not ask for memory beyond one buffer of the input's own length (load).
 - G9 (UNWNT) ScalableBloomFilter shall take no `concurrent` argument (TypeError) and have no create, open or set operations. clear() shall leave one empty stage (memory of the others is kept for reuse and released with the object). After close() every method shall raise ValueError.
 - G10 (STATE) While one thread adds, any number may read without waiting, also while a stage is being opened: a stage becomes visible only once it is complete (stage count published after the stage). On a free-threaded build 4 threads adding disjoint keys shall leave every key present and the stages' inserted counts summing to the number of adds that returned True.
 - G11 (UBIQ) Properties: initial_capacity, capacity (sum over the stages in use), fpr (the grid value of j0), seed, kind, num_stages, num_bits and size_in_bytes (sums over the stages in use), closed. Methods: add, `in`, update, contains_many, add_fixed, contains_fixed, count_fixed, clear, to_bytes, from_bytes, save, load, close.
 - G12 (UBIQ) The fuzz harnesses shall cover kind 4 (H7), and a planted defect of the stage validation shall be found by one of them.
-Controls (planted defects that must fail named tests): only the last stage is asked (false negatives after growth); growth one key late / one key early; stage grid not tightened; stage capacity not doubled; inserted count not checked on load; a failed growth that leaves the stage count raised; stage count published before the stage is ready is NOT plantable as a failing test here (see the not-verified list).
+Controls (planted defects that must fail named tests): only the last stage is asked; growth one key late; stage rate not tightened; stage capacity not doubled; a key the filter reports inserted again; inserted counts taken on trust on load; a failed growth not reported; mutex not taken on a free-threaded build. Through the fuzzers: counts not checked; a stage's own checksum not checked.
 
 Synthesis for M8:
 
 TECHNICAL PROBLEMS: (1) a bound on the compound rate over an unbounded number of stages; (2) growth that is all-or-nothing when memory runs out; (3) readers that never wait while the set of stages changes; (4) a snapshot whose every size is implied by a few header fields, so that nothing in it can be forged.
 SOLUTION DOMAINS: Almeida, Baquero, Preguica, Hutchison 2007 (scalable Bloom filters: geometric growth s, tightening ratio r, compound bound P0/(1-r)); existing code: Classic and Blocked stages, sizing table to j = 1360 (made for this at M2), snapshot format, write sections of the filter object; publication by a single atomic store (the stage count) for readers.
 ALTERNATIVES: decided in SPEC 2.3 (row Scalable: growth 2, tightening 2^(-1/4), first stage at j0 + 88, compound 0.934 x fpr). New at M8: one hash per key for all stages [CHOSEN: stages hold disjoint key sets, so their false positives are independent although a key's probes are related; measured in G5] vs a seed per stage [REJECTED: one more XXH3 per stage and per query]. Stages in a fixed array of 40 [CHOSEN, plan] vs a growing vector [REJECTED: readers would need the vector kept alive]. Snapshot = the generic snapshot (header, payload, checksum) whose payload is the stages [CHOSEN: from_bytes, save and load reuse the verified code path, and the header check derives the payload length from kind, stage kind, grid, capacity and stage count] vs a format of its own [REJECTED: a second decoder to fuzz]. Order of lookup = newest stage first [CHOSEN: it holds half of all keys].
+
+### Statistics, set operations, copy and pickle, documentation (added at M9, ticket #11)
+
+- A1 (UBIQ) fill_ratio shall be X / m, where m is the number of positions (bits; counters for Counting; summed over the stages in use for Scalable) and X the number of them that are set (non-zero), equal to what the test counts in the snapshot.
+- A2 (UBIQ) estimate_count() shall return, as a float: Classic and Counting -(m/k) ln(1 - X/m); Blocked -m / (512 (1 - (63/64)^s)) ln(1 - X/m); with X = m taken as X = m - 1 (a full filter says "at least"); Scalable the number of keys inserted (the sum of its stages' counts: exact, and less than the number of distinct keys added by the false positives among them). Within 1e-9 relative of the same formula worked in Python from the snapshot; and within 3 % of the true number of distinct keys for filters of 10^5 keys filled to 10 %, 50 % and 100 % of capacity.
+- A3 (UBIQ) estimated_fpr() shall return: Classic and Counting (X/m)^k; Blocked the mean over the blocks of the product over the eight sectors of (set bits of the sector / 64)^s; Scalable 1 - prod(1 - rate of stage i). Within 1e-9 relative of the same worked in Python from the snapshot; 0.0 for an empty filter.
+- A4 (EVENT) When two filters of one class (BloomFilter or BlockedBloomFilter) with equal size, hash count and seed are combined, a | b and a & b shall return a new filter in memory, not concurrent, with the left operand's arguments, whose bits are the OR (AND) of theirs - so a | b equals the filter that was given the keys of both, bit for bit - whatever the operands live in (memory, file, read-only, concurrent). a |= b and a &= b shall change a and return a.
+- A5 (UNWNT) If the operands differ in size, hash count or seed, then ValueError; if they are of different classes, or one is not a filter, or the class is Counting or Scalable, then TypeError (Python's, from NotImplemented); if either is closed, ValueError; if the target of |= or &= is read-only, ReadOnlyError, or concurrent, ValueError - in each case with no bit changed.
+- A6 (EVENT) When copy() is called (also through copy.copy and copy.deepcopy), every class shall return a new filter in memory with the same arguments, mode and bits, independent of the original: a file-backed original gives a filter that is not file-backed.
+- A7 (EVENT) When a filter in memory is pickled and unpickled (protocols 2 to 5), the result shall be of the same class with the same arguments, mode (concurrent) and bits. If a file-backed filter is pickled, then TypeError; a closed one, ValueError. If the pickled snapshot is damaged, then CorruptFilterError on unpickling; the function a pickle names shall accept this library's four classes and nothing else (TypeError).
+- A8 (UBIQ) The type stubs shall describe every public name, argument and return type as the built module has it (stubtest, zero findings).
+- A9 (UBIQ) README.md shall state, with the numbers of this specification: what each class is for and costs; the guarantees (no false negatives and their conditions, the rate at capacity, what the grid does to a requested rate); thread, process and fork rules; the file format's compatibility promise; durability as designed and as tested; what the checksums are not (a signature) and the cautions for untrusted files; the limits. Every code example in it shall run (extracted and executed by a test).
+Controls (planted defects that must fail named tests): fill counted over the wrong unit for Blocked; estimate without the clamp; | implemented as &; in-place operation that does not return its target; operands' seeds not compared; copy that shares the original's memory is not plantable (it would crash); pickle that drops the mode.
+
+Synthesis for M9:
+
+TECHNICAL PROBLEMS: (1) estimators that match each variant's way of setting bits; (2) set operations that are only offered where the bits of two filters mean the same; (3) object copying that never duplicates a lock or a mapping.
+SOLUTION DOMAINS: Swamidass & Baldi 2007 (cardinality from fill: n = -(m/k) ln(1 - X/m)); the block model of SPEC 3.3 for Blocked; Python data model (number protocol for | &, __copy__/__deepcopy__/__reduce__); the snapshot format as the one serialisation.
+ALTERNATIVES: decided in SPEC 4 (rows Set operations, Pickle / copy, Stats). New at M9: pickle through a module function `_unpickle(cls, snapshot, concurrent)` that accepts only our classes [CHOSEN] vs `cls.from_bytes` as the reduce callable [REJECTED: cannot carry the mode] vs functools.partial [REJECTED: an import at pickling time for the same effect]. Scalable estimate_count = its exact inserted count [CHOSEN: it has one] vs the fill formula per stage [REJECTED: less accurate than a number already kept]. Statistics use libm (log1p, pow) [CHOSEN: they are estimates; libm is on the allowed list] vs fixed-point [REJECTED: no requirement for bit-identical estimates].
 
 ### Performance
 
@@ -814,3 +833,38 @@ Added at M7 (ticket #9):
   never took a counter to 15 (no example added one key sixteen times), so a counter that
   wraps passed it. Steps are now repeated 1 to 20 times. Another: a thread test compared two
   empty payloads against the stub and passed; it now requires counts to be there.
+
+Added at M8 (ticket #10) - closed on the fast checks only; the heavy gates run once before
+the release (decision on ticket #1):
+
+- Not run for M8: coverage thresholds, valgrind, TSan, mutation, the full planted-defect
+  tables, 120 s / 900 s fuzzing (30 s per harness was run), other interpreters than 3.13 and
+  the free-threaded 3.14 control, installed wheels.
+- The Python tests of the class were written after the code; the C tests were red first (75
+  failed checks against a stub). What shows the Python tests can fail is 7 planted defects,
+  all detected, and 2 fuzz controls.
+- OverflowError: no filter can really reach stage 40 or 2^40 keys on a machine. The path is
+  entered through a test hook (Python) and by overwriting a field (C) that make a small filter
+  believe it is at the limit. `rbf_stage_params` is tested directly for stage 40 and for the
+  capacity bound.
+- The compound rate is measured at 5 stages (16 x the initial capacity) for three rates with
+  Classic stages and one with Blocked. The bound for many stages (0.934 x fpr) is arithmetic,
+  not measured; a filter of 11 stages was sampled once (0.2 M queries, below fpr).
+- One hash serves every stage. That the stages' false positives are independent enough is
+  what the sampled test at 2^-7 shows (within 4.8 sigma of the rate computed stage by stage);
+  it was not examined at other rates or with adversarial keys.
+- A reader during growth: the stage count is published after the stage (release/acquire). No
+  test can fail on the opposite order here - a reader would have to load the count between
+  two stores of the writer - so the ordering is by construction and by review. The thread
+  test (4 writers, each also reading) passes on the free-threaded 3.14 build and fails with
+  the mutex removed.
+- `save` copies the stages before writing (the filter's size in memory once more); `load`
+  holds the file's payload and the stages at once (twice the size). Not measured.
+- A stage's bits are checked only for a possible number of set bits. A snapshot whose bits
+  were replaced by other bits of a plausible count, with every checksum made right, is
+  accepted: the checksums are not a signature.
+- The hostile-input property tests of M6 (`tests/test_hostile.py`) were not extended to the
+  Scalable class; its own tests flip every 211th bit, truncate, extend and forge counts and a
+  stage header, and the fuzzers cover kind 4 (two of the three through valid seeds, the
+  third through a recipe that overwrites payload bytes).
+- No pickle, copy, set operations or statistics yet (M9). No performance number.

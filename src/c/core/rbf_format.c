@@ -66,8 +66,11 @@ RBF_INTERNAL rbf_status rbf_header_decode(const uint8_t in[RBF_HEADER_BYTES], rb
     for (int i = 48; i < RBF_HEADER_SUM_AT; i++) {
         if (in[i] != 0) return RBF_E_FIELD;
     }
-    rbf_params want = {.kind = in[10], .grid = (uint16_t)grid, .seed = rbf_get64(in + 16), .capacity = capacity};
+    /* k-or-s and units are recomputed for every kind but Scalable, which is told them here. */
+    rbf_params want = {.kind = in[10], .k_or_s = in[13], .grid = (uint16_t)grid, .seed = rbf_get64(in + 16),
+                       .capacity = capacity, .units = rbf_get64(in + 32)};
     if (!rbf_params_derive(&want)) return RBF_E_FIELD;
+    if (want.kind == RBF_KIND_SCALABLE && type != RBF_FILE_SNAPSHOT) return RBF_E_FIELD; /* never a live file */
     if (in[13] != want.k_or_s) return RBF_E_FIELD;
     if (rbf_get64(in + 32) != want.units || rbf_get64(in + 40) != want.payload_bytes) return RBF_E_FIELD;
 

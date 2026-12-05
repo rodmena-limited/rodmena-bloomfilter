@@ -44,8 +44,9 @@ static int ext_bool_arg(PyObject *obj, const char *name, int *value) {
 
 /* capacity, fpr and seed as the constructor and create() take them -> *p. Everything is
  * checked here, before anything is allocated or created (C13). */
-static int ext_sizing_args(uint8_t kind, PyObject *capacity_obj, PyObject *fpr_obj, PyObject *seed_obj, rbf_params *p) {
-    if (ext_require(capacity_obj, PyLong_Check(capacity_obj), "capacity", "an int") < 0) return -1;
+static int ext_sizing_args(uint8_t kind, const char *capacity_name, PyObject *capacity_obj, PyObject *fpr_obj,
+                           PyObject *seed_obj, rbf_params *p) {
+    if (ext_require(capacity_obj, PyLong_Check(capacity_obj), capacity_name, "an int") < 0) return -1;
     if (fpr_obj != NULL && ext_require(fpr_obj, PyFloat_Check(fpr_obj), "fpr", "a float") < 0) return -1;
     if (seed_obj != NULL && ext_require(seed_obj, PyLong_Check(seed_obj), "seed", "an int") < 0) return -1;
     int overflow = 0;
@@ -55,7 +56,7 @@ static int ext_sizing_args(uint8_t kind, PyObject *capacity_obj, PyObject *fpr_o
     case RBF_OK:
         break;
     case RBF_E_CAPACITY:
-        PyErr_SetString(PyExc_ValueError, "capacity must be between 1 and 2**40");
+        PyErr_Format(PyExc_ValueError, "%s must be between 1 and 2**40", capacity_name);
         return -1;
     default:
         PyErr_SetString(PyExc_ValueError, ext_classes[kind].fpr_range);
@@ -82,7 +83,7 @@ static PyObject *ext_filter_new(PyTypeObject *type, PyObject *args, PyObject *kw
                    &concurrent_obj)) {
         return NULL;
     }
-    if (ext_sizing_args(kind, capacity_obj, fpr_obj, seed_obj, &p) < 0) return NULL;
+    if (ext_sizing_args(kind, "capacity", capacity_obj, fpr_obj, seed_obj, &p) < 0) return NULL;
     if (ext_concurrent_arg(concurrent_obj, &concurrent) < 0) return NULL;
     return (PyObject *)ext_filter_alloc(type, &p, concurrent);
 }
@@ -381,12 +382,14 @@ static int ext_add_type(PyObject *module, const char *name, PyTypeObject *type) 
 }
 
 #include "ext/ext_counting.c"
+#include "ext/ext_scalable.c"
 
 static int ext_filter_register(PyObject *module) {
     if (ext_add_type(module, "BloomFilter", &ext_filter_type) < 0) return -1;
     if (ext_add_type(module, "BlockedBloomFilter", &ext_blocked_type) < 0) return -1;
     ext_counting_fill_methods();
     if (ext_add_type(module, "CountingBloomFilter", &ext_counting_type) < 0) return -1;
+    if (ext_add_type(module, "ScalableBloomFilter", &ext_scalable_type) < 0) return -1;
     if (ext_CorruptFilterError == NULL) {
         ext_CorruptFilterError = PyErr_NewExceptionWithDoc(
             "rodmena_bloomfilter.CorruptFilterError",

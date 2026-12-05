@@ -48,6 +48,7 @@ static const ext_class ext_classes[] = {
     [RBF_KIND_CLASSIC] = {"BloomFilter", "O|O$OO:BloomFilter", "fpr must be between 2**-30 and 0.5"},
     [RBF_KIND_BLOCKED] = {"BlockedBloomFilter", "O|O$OO:BlockedBloomFilter", "fpr must be between 2**-30 and 2**-4"},
     [RBF_KIND_COUNTING] = {"CountingBloomFilter", "O|O$OO:CountingBloomFilter", "fpr must be between 2**-30 and 0.5"},
+    [RBF_KIND_SCALABLE] = {"ScalableBloomFilter", NULL, NULL}, /* an object of its own: ext_scalable.c */
 };
 
 static uint8_t ext_kind_of(const PyTypeObject *type) {
@@ -79,13 +80,19 @@ static void ext_filter_dealloc(PyObject *op) {
     Py_TYPE(op)->tp_free(op);
 }
 
-static inline int ext_is_closed(ext_filter *self) { return __atomic_load_n(&self->closed, __ATOMIC_SEQ_CST) != 0; }
+static inline uint32_t ext_closed_state(ext_filter *self) { return __atomic_load_n(&self->closed, __ATOMIC_SEQ_CST); }
+static inline int ext_is_closed(ext_filter *self) { return ext_closed_state(self) != 0; }
+
+/* Sets the ValueError for a filter whose closed flag reads `state` (not 0). Returns NULL. */
+static PyObject *ext_closed_error(uint32_t state) {
+    PyErr_SetString(PyExc_ValueError, state == RBF_FORK_FLAG
+                                          ? "a file-backed filter cannot be used in a forked child; open the file again"
+                                          : "filter is closed");
+    return NULL;
+}
 
 static PyObject *ext_raise_closed(ext_filter *self) {
-    int forked = __atomic_load_n(&self->closed, __ATOMIC_SEQ_CST) == RBF_FORK_FLAG;
-    PyErr_SetString(PyExc_ValueError, forked ? "a file-backed filter cannot be used in a forked child; open the file again"
-                                             : "filter is closed");
-    return NULL;
+    return ext_closed_error(__atomic_load_n(&self->closed, __ATOMIC_SEQ_CST));
 }
 
 static PyObject *ext_ReadOnlyError, *ext_LockedError; /* created in ext_file.c */

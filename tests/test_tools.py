@@ -338,7 +338,8 @@ def test_a_fuzz_run_counts_only_if_it_ran_enough_and_reached_the_accepting_side(
     """A fuzzer that exits 0 has found nothing - also when it executed nothing."""
     import fuzz
     log = ("stat::number_of_executed_units: 250000\nstat::peak_rss_mb: 80\n"
-           "fuzz: 250000 inputs, 12 snapshots accepted, 7 live images accepted\n")
+           "fuzz: 250000 inputs, 12 snapshots accepted, 7 live images accepted\n"
+           "fuzz: 3 of the snapshots were Scalable filters whose stages were accepted\n")
     assert fuzz.stats(log) == (250000, 12, 7)
     assert fuzz.stats("") == (0, 0, 0)
     assert fuzz.judge_run("raw", 0, log, [], 100000) is None
@@ -348,11 +349,13 @@ def test_a_fuzz_run_counts_only_if_it_ran_enough_and_reached_the_accepting_side(
     for unreached in (log.replace("12 snapshots", "0 snapshots"), log.replace("7 live", "0 live")):
         assert fuzz.judge_run("raw", 0, unreached, [], 100000).endswith("accepting side was not reached")
     assert fuzz.judge_run("raw", 0, "", [], 1) == "only 0 inputs executed (need 1)"
+    for none in (log.replace("fuzz: 3 of", "fuzz: 0 of"), log.split("fuzz: 3 of")[0]):
+        assert fuzz.judge_run("raw", 0, none, [], 100000).startswith("no Scalable snapshot had its stages accepted")
 
 
 def test_every_planted_fuzz_defect_still_names_one_place_in_the_source():
     import fuzz
     found = {name: (ROOT / "src" / "c" / rel).read_text().count(old) for name, (rel, old, *_) in fuzz.PLANTED.items()}
-    assert found == dict.fromkeys(fuzz.PLANTED, 1) and len(found) >= 9
+    assert found == dict.fromkeys(fuzz.PLANTED, 1) and len(found) >= 11
     assert {harness for _, _, _, harness, _, _ in fuzz.PLANTED.values()} == set(fuzz.HARNESSES)
     assert all(0 < seconds <= 60 for *_, seconds in fuzz.PLANTED.values())

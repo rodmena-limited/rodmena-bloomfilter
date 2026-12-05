@@ -114,6 +114,21 @@ static PyObject *ext_t_fs_type(PyObject *self, PyObject *arg) {
     Py_RETURN_NONE;
 }
 
+/* _t_scalable_exhaust(filter): fill the last stage's count and make the next stage too large to
+ * exist, so that the next new key finds a filter that cannot grow. Only add and `in` make sense after. */
+static PyObject *ext_t_scalable_exhaust(PyObject *self, PyObject *filter) {
+    (void)self;
+    if (!Py_IS_TYPE(filter, &ext_scalable_type)) {
+        PyErr_SetString(PyExc_TypeError, "_t_scalable_exhaust() needs a ScalableBloomFilter");
+        return NULL;
+    }
+    rbf_scalable *s = &((ext_scalable *)filter)->core;
+    rbf_stage *last = &s->stages[s->count - 1];
+    last->inserted = last->params.capacity;
+    s->params.capacity = RBF_CAPACITY_MAX;
+    Py_RETURN_NONE;
+}
+
 #define EXT_TEST_METHODS                                                 \
     {"_t_canonical", ext_t_canonical, METH_O, "test hook"},              \
     {"_t_hash_key", ext_t_hash_key, METH_VARARGS, "test hook"},          \
@@ -124,7 +139,8 @@ static PyObject *ext_t_fs_type(PyObject *self, PyObject *arg) {
     {"_t_sys_reset_stats", ext_t_sys_reset_stats, METH_NOARGS, "test hook"}, \
     {"_t_payload", ext_t_payload, METH_O, "test hook"}, \
     {"_t_force_impl", ext_t_force_impl, METH_O, "test hook"}, \
-    {"_t_fs_type", ext_t_fs_type, METH_O, "test hook"},
+    {"_t_fs_type", ext_t_fs_type, METH_O, "test hook"}, \
+    {"_t_scalable_exhaust", ext_t_scalable_exhaust, METH_O, "test hook"},
 #else
 #define EXT_TEST_METHODS
 #endif

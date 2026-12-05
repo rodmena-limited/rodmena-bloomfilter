@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Generate tests/fixtures/classic_golden.bin, blocked_golden.bin and counting_golden.bin: the
-snapshots every build must produce (C9).
+"""Generate tests/fixtures/classic_golden.bin, blocked_golden.bin, counting_golden.bin and
+scalable_golden.bin: the snapshots every build must produce (C9).
 
 Nothing here comes from the library. The bits come from the pure-Python
 reference model, the layout from the independent decoder, the checksums from
@@ -24,6 +24,8 @@ BLOCKED_CAPACITY, BLOCKED_GRID, BLOCKED_S, BLOCKED_BLOCKS = 1000, 480, 2, 52
 COUNTING_OUT = ROOT / "tests" / "fixtures" / "counting_golden.bin"
 # CountingBloomFilter(1000, 0.01, seed=SEED): grid 213, 7 probes, 9632 counters (9618 rounded up to 16).
 COUNTING_UNITS = 9632
+SCALABLE_OUT = ROOT / "tests" / "fixtures" / "scalable_golden.bin"
+SCALABLE_INITIAL = 50
 
 
 def keys():
@@ -60,8 +62,25 @@ def render_counting():
                          units=COUNTING_UNITS)
 
 
+def render_scalable():
+    """ScalableBloomFilter(50, 0.01, seed=SEED) given every key: three Classic stages, sized by the generator."""
+    import gen_sizing
+
+    def stage(capacity, grid):
+        k, bpk_q16 = gen_sizing.classic_row(grid)
+        return model.ClassicModel(gen_sizing.classic_units(capacity, k, bpk_q16), k, SEED)
+    m = model.ScalableModel(SCALABLE_INITIAL, GRID, stage)
+    for key in keys():
+        m.add(key)
+    stages = [(inserted, decoder.build(k=s.k, grid=GRID + 88 + 8 * i, seed=SEED, capacity=SCALABLE_INITIAL << i,
+                                       payload=s.payload()))
+              for i, (s, inserted) in enumerate(zip(m.stages, m.inserted))]
+    return decoder.build_scalable(stage_kind=1, grid=GRID, seed=SEED, capacity=SCALABLE_INITIAL, stages=stages)
+
+
 def main(argv):
-    outputs = ((OUT, render()), (BLOCKED_OUT, render_blocked()), (COUNTING_OUT, render_counting()))
+    outputs = ((OUT, render()), (BLOCKED_OUT, render_blocked()), (COUNTING_OUT, render_counting()),
+               (SCALABLE_OUT, render_scalable()))
     if "--check" in argv:
         stale = [path.name for path, data in outputs if not path.exists() or path.read_bytes() != data]
         print("golden snapshots:", f"MISMATCH in {stale}" if stale else "committed files match the generator")

@@ -1,0 +1,115 @@
+/* to_bytes / from_bytes / save / load of ScalableBloomFilter. Included by ext_scalable.c.
+ *
+ * A snapshot is the ordinary one - header, payload, checksum - whose payload is the stages
+ * (SPEC 4). The header and the outer checksum are checked by the code every class uses; what
+ * the payload holds is checked by rbf_scalable_check before any stage is given memory. */
+
+/* A new object from the payload of a snapshot whose header (*outer) and checksum are good. */
+static PyObject *ext_scalable_from_payload(PyTypeObject *type, const rbf_params *outer, const uint8_t *payload) {
+    rbf_status status = rbf_scalable_check(outer, payload);
+    if (status != RBF_OK) {
+        PyErr_SetString(ext_CorruptFilterError, status == RBF_E_PAYLOAD ? "payload checksum mismatch"
+                                                                        : "the stages are not those of a filter");
+        return NULL;
+    }
+    ext_scalable *self = (ext_scalable *)type->tp_alloc(type, 0);
+    if (self == NULL) return NULL;
+    if (rbf_scalable_load(&self->core, outer, payload) != RBF_OK) {
+        Py_DECREF(self);
+        return PyErr_NoMemory();
+    }
+    return (PyObject *)self;
+}
+
+static PyObject *ext_scalable_to_bytes(PyObject *op, PyObject *noargs) {
+    ext_scalable *self = (ext_scalable *)op;
+    (void)noargs;
+    for (;;) {
+        if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed();
+        /* The size is read, the bytes object made with no lock held (making it may run other
+         * code), and the filter written only if it still has that size: a stage may have been
+         * opened in between. */
+        uint64_t bytes = rbf_snapshot_bytes(&self->core.params);
+        PyObject *out = PyBytes_FromStringAndSize(NULL, (Py_ssize_t)bytes);
+        if (out == NULL) return NULL;
+        ext_scalable_lock(self);
+        int same = rbf_snapshot_bytes(&self->core.params) == bytes &&
+                   rbf_scalable_write(&self->core, (uint8_t *)PyBytes_AS_STRING(out), (size_t)bytes);
+        ext_scalable_unlock(self);
+        if (same) return out;
+        Py_DECREF(out);
+    }
+}
+
+static PyObject *ext_scalable_from_bytes(PyObject *cls, PyObject *data) {
+    Py_buffer view;
+    rbf_params p;
+    PyObject *out = NULL;
+    if (PyObject_GetBuffer(data, &view, PyBUF_SIMPLE) < 0) return NULL;
+    rbf_status status = rbf_snapshot_check(view.buf, (size_t)view.len, &p);
+    if (status != RBF_OK) {
+        ext_raise_snapshot_error(status, view.buf);
+    } else if (p.kind != RBF_KIND_SCALABLE) { /* intact, but another class's: not damage */
+        PyErr_Format(PyExc_ValueError, "this snapshot holds a %s; load it with %s.from_bytes()",
+                     ext_classes[p.kind].name, ext_classes[p.kind].name);
+    } else {
+        out = ext_scalable_from_payload((PyTypeObject *)cls, &p, (const uint8_t *)view.buf + RBF_HEADER_BYTES);
+    }
+    PyBuffer_Release(&view);
+    return out;
+}
+
+/* The stages are copied out first (one writer at a time, as for to_bytes) and the copy is
+ * written to the file without the GIL: saving takes the filter's size in memory once more. */
+static PyObject *ext_scalable_save(PyObject *op, PyObject *arg) {
+    ext_scalable *self = (ext_scalable *)op;
+    PyObject *path = NULL;
+    rbf_status status = RBF_E_OS;
+    int code = ENOMEM;
+    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed();
+    if (!PyUnicode_FSConverter(arg, &path)) return NULL;
+    ext_scalable_lock(self);
+    rbf_params outer = self->core.params;
+    uint64_t *copy = rbf_scalable_payload_copy(&self->core);
+    ext_scalable_unlock(self);
+    if (copy != NULL) {
+        Py_BEGIN_ALLOW_THREADS
+        status = rbf_snapshot_save(PyBytes_AS_STRING(path), &outer, copy, NULL);
+        code = errno;
+        Py_END_ALLOW_THREADS
+        rbf_scratch_free(copy);
+    }
+    if (status != RBF_OK) ext_raise_file_error(status, code, path, NULL, NULL);
+    Py_DECREF(path);
+    if (status != RBF_OK) return NULL;
+    Py_RETURN_NONE;
+}
+
+/* The file is verified in full before its payload is read into memory (one buffer of the
+ * file's own length); the stages get theirs only once that payload has been checked. */
+static PyObject *ext_scalable_load(PyObject *cls, PyObject *arg) {
+    PyObject *path = NULL, *out = NULL;
+    rbf_snapshot_file snap;
+    rbf_status status;
+    uint8_t *payload = NULL;
+    int code;
+    if (!PyUnicode_FSConverter(arg, &path)) return NULL;
+    Py_BEGIN_ALLOW_THREADS
+    status = rbf_snapshot_open(&snap, PyBytes_AS_STRING(path), RBF_KIND_SCALABLE);
+    code = errno;
+    if (status == RBF_OK) {
+        payload = rbf_scratch_alloc((size_t)snap.params.payload_bytes);
+        status = payload == NULL ? RBF_E_OS : rbf_snapshot_read(&snap, (uint64_t *)(void *)payload);
+        code = errno;
+        rbf_snapshot_close(&snap);
+    }
+    Py_END_ALLOW_THREADS
+    if (status == RBF_OK) {
+        out = ext_scalable_from_payload((PyTypeObject *)cls, &snap.params, payload);
+    } else {
+        ext_raise_load_error(status, code, path, &snap);
+    }
+    rbf_scratch_free(payload);
+    Py_DECREF(path);
+    return out;
+}

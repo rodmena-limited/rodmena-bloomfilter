@@ -31,7 +31,8 @@ typedef enum {
     RBF_E_LOCKED,   /* another writer holds the file */
     RBF_E_NFS,      /* writers are not allowed on NFS: its locks cannot be relied on */
     RBF_E_KIND,     /* a valid file of another filter kind */
-    RBF_E_OWNFILE   /* save() onto the live file the filter itself lives in */
+    RBF_E_OWNFILE,  /* save() onto the live file the filter itself lives in */
+    RBF_E_FULL      /* a Scalable filter that cannot open another stage (M8) */
 } rbf_status;
 
 typedef struct {
@@ -75,7 +76,8 @@ RBF_INTERNAL rbf_status rbf_snapshot_check(const uint8_t *data, size_t len, rbf_
 /* Fills k_or_s, units and payload_bytes from kind, capacity and grid (capacity and grid
  * already in range). Returns 0 if this release does not build the kind, or the kind does not
  * take that grid point. This is the one place sizes come from: constructors and the header
- * check both use it. */
+ * check both use it. Kind 4 (Scalable) is the exception: its k_or_s (the kind of its stages) and
+ * units (how many) are given, and only the payload length follows from them. */
 RBF_INTERNAL int rbf_params_derive(rbf_params *p);
 RBF_INTERNAL rbf_status rbf_params_init(rbf_params *p, uint8_t kind, uint64_t capacity, double fpr, uint64_t seed);
 

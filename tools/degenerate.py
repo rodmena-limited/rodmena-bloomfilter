@@ -212,6 +212,42 @@ DEGENERATES = {
                                            ["test_counting.py::test_sizes_worked_by_hand_and_the_arguments_of_the_class",
                                             "test_counting.py::test_every_build_reports_the_size_the_generator_works_"
                                             "out[1000@213]"]),
+    # --- M8: Scalable ---
+    "scalable-asks-only-the-last-stage": ("core/rbf_scalable.c",
+                                          "        if (rbf_stage_contains(&s->stages[i - 1], h)) return 1;\n",
+                                          "        return rbf_stage_contains(&s->stages[i - 1], h);\n", 1,
+                                          ["test_scalable.py::test_no_key_is_lost_through_many_stages_and_the_rate_"
+                                           "holds[classic]",
+                                           "test_scalable.py::test_no_key_is_lost_through_many_stages_and_the_rate_"
+                                           "holds[blocked]",
+                                           "test_scalable_model.py::test_scalable_filter_equals_the_reference_model"]),
+    "scalable-grows-a-key-late": ("core/rbf_scalable.c", "if (last->inserted >= last->params.capacity) {",
+                                  "if (last->inserted > last->params.capacity) {", 1,
+                                  ["test_scalable.py::test_a_new_stage_opens_for_the_key_after_the_last_one_that_fits[classic]",
+                                   "test_scalable_model.py::test_scalable_filter_equals_the_reference_model"]),
+    "scalable-rate-not-tightened": ("core/rbf_scalable.c", "RBF_STAGE_GRID_STEP * i),", "RBF_STAGE_GRID_STEP * 0 * i),",
+                                    1,
+                                    ["test_scalable.py::test_a_new_stage_opens_for_the_key_after_the_last_one_that_fits[classic]",
+                                     "test_scalable.py::test_snapshot_is_byte_identical_to_the_committed_golden_and_the_"
+                                     "decoder_reads_it"]),
+    "scalable-capacity-not-doubled": ("core/rbf_scalable.c", ".capacity = outer->capacity << i};",
+                                      ".capacity = outer->capacity << (i * 0)};", 1,
+                                      ["test_scalable.py::test_a_new_stage_opens_for_the_key_after_the_last_one_that_fits[classic]",
+                                       "test_scalable_model.py::test_scalable_filter_equals_the_reference_model"]),
+    "scalable-inserts-a-key-it-reports": ("core/rbf_scalable.c", "    if (rbf_scalable_contains(s, h)) return 0;\n",
+                                          "", 1,
+                                          ["test_scalable.py::test_a_new_stage_opens_for_the_key_after_the_last_one_that_fits[classic]",
+                                           "test_scalable_model.py::test_scalable_filter_equals_the_reference_model"]),
+    "scalable-counts-taken-on-trust": ("core/rbf_scalable.c",
+                                       "        if (inserted > p.capacity || (i + 1 < outer->units && inserted != "
+                                       "p.capacity)) return RBF_E_FIELD;\n", "", 1,
+                                       ["test_scalable.py::test_stages_that_no_filter_could_have_are_refused_although_"
+                                        "every_checksum_is_right"]),
+    "scalable-failed-growth-not-reported": ("ext/ext_scalable.c", "            rc = -2;\n", "            rc = 0;\n", 1,
+                                            ["test_scalable.py::test_no_memory_for_the_next_stage_is_a_memoryerror_"
+                                             "and_changes_nothing",
+                                             "test_scalable.py::test_a_filter_that_cannot_grow_any_further_raises_"
+                                             "overflowerror_and_keeps_answering"]),
     "readonly-open-waits-for-a-fifo": ("core/rbf_storage.c", "(O_RDONLY | O_CLOEXEC | O_NONBLOCK)",
                                        "(O_RDONLY | O_CLOEXEC)", 1,
                                        ["test_files_procs.py::test_a_fifo_at_the_path_is_refused_and_nobody_waits_for_its_"
@@ -243,6 +279,10 @@ FREE_THREADED_ONLY = {
                  "#define PyMutex_Lock(m) ((void)(m))\n#define PyMutex_Unlock(m) ((void)(m))\n", 1,
                  ["test_threads.py::test_four_threads_adding_disjoint_keys_equal_one_thread[update-plain]",
                   "test_threads.py::test_four_threads_adding_disjoint_keys_equal_one_thread[add_fixed-plain]"]),
+    "no-mutex-scalable": ("ext/ext_object.c", "#include <sched.h>\n",
+                          "#include <sched.h>\n#undef PyMutex_Lock\n#undef PyMutex_Unlock\n"
+                          "#define PyMutex_Lock(m) ((void)(m))\n#define PyMutex_Unlock(m) ((void)(m))\n", 1,
+                          ["test_scalable.py::test_four_threads_adding_disjoint_keys_lose_none_and_count_them_all"]),
     "no-mutex-counting": ("ext/ext_object.c", "#include <sched.h>\n",
                           "#include <sched.h>\n#undef PyMutex_Lock\n#undef PyMutex_Unlock\n"
                           "#define PyMutex_Lock(m) ((void)(m))\n#define PyMutex_Unlock(m) ((void)(m))\n", 1,

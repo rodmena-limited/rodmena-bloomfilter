@@ -55,6 +55,14 @@ PLANTED = {
         "core/rbf_counting.c", "return (rbf_word_load(&words[pos >> 4]) >> rbf_counter_shift(pos)) & 15;",
         "return (rbf_word_load(&words[pos >> 3]) >> rbf_counter_shift(pos)) & 15;", "fields",
         r"AddressSanitizer: heap-buffer-overflow", 60),
+    "scalable-count-not-checked": (                  # a Scalable snapshot whose stage counts are taken on trust
+        "core/rbf_scalable.c",
+        "        if (inserted > p.capacity || (i + 1 < outer->units && inserted != p.capacity)) return RBF_E_FIELD;\n",
+        "", "fields", r"ORACLE", 60),
+    "scalable-stage-checksum-not-checked": (
+        "core/rbf_scalable.c",
+        "        if (rbf_get64(bits + bytes) != rbf_checksum64(bits, bytes)) return RBF_E_PAYLOAD;\n", "", "sealed",
+        r"ORACLE", 60),
     "descriptor-kept-on-refusal": (
         SNAPFILE, "    saved = errno;\n    close(s->fd);\n    s->fd = -1;", "    saved = errno;\n    s->fd = -1;",
         "raw", r"ORACLE", 60),
@@ -112,6 +120,7 @@ def stats(text):
 def judge_run(name, code, text, artifacts, min_inputs):
     """Why a clean-looking run does not count, or None if it does."""
     inputs, snapshots, lives = stats(text)
+    scalable = re.search(r"fuzz: (\d+) of the snapshots were Scalable", text)
     if code != 0:
         return f"libFuzzer exited {code}"
     if artifacts:
@@ -120,6 +129,8 @@ def judge_run(name, code, text, artifacts, min_inputs):
         return f"only {inputs} inputs executed (need {min_inputs})"
     if snapshots < 1 or lives < 1:
         return f"{snapshots} snapshots and {lives} live images accepted: the decoders' accepting side was not reached"
+    if not scalable or int(scalable.group(1)) < 1:
+        return "no Scalable snapshot had its stages accepted: that decoder's accepting side was not reached"
     return None
 
 

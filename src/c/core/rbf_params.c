@@ -45,6 +45,9 @@ RBF_INTERNAL int rbf_params_derive(rbf_params *p) {
         p->units = rbf_blocked_units(p->capacity, p->grid);
         p->payload_bytes = p->units * 64;
         return 1;
+    case RBF_KIND_SCALABLE:
+        p->payload_bytes = rbf_scalable_payload_bytes(p);
+        return p->payload_bytes != 0;
     default:
         return 0;
     }

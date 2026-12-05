@@ -92,7 +92,7 @@ static PyObject *ext_filter_create(PyObject *cls, PyObject *args, PyObject *kwar
                    &path, &capacity_obj, &fpr_obj, &seed_obj, &concurrent_obj)) {
         return NULL;
     }
-    if (ext_sizing_args(ext_kind_of((PyTypeObject *)cls), capacity_obj, fpr_obj, seed_obj, &p) == 0 &&
+    if (ext_sizing_args(ext_kind_of((PyTypeObject *)cls), "capacity", capacity_obj, fpr_obj, seed_obj, &p) == 0 &&
         ext_bool_arg(concurrent_obj, "concurrent", &concurrent) == 0) {
         out = ext_file_filter((PyTypeObject *)cls, path, &p, 0, concurrent);
     }

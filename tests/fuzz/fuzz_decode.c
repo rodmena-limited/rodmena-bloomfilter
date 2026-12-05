@@ -49,14 +49,16 @@ static void fz_pairs(rbf_pair *out) {
 
 #ifndef RBF_FUZZ_SEEDS
 
-static const uint8_t fz_kinds[3] = {RBF_KIND_CLASSIC, RBF_KIND_BLOCKED, RBF_KIND_COUNTING};
-static unsigned long fz_inputs, fz_snapshots, fz_lives;
+static const uint8_t fz_kinds[4] = {RBF_KIND_CLASSIC, RBF_KIND_BLOCKED, RBF_KIND_COUNTING, RBF_KIND_SCALABLE};
+#define FZ_PLAIN_KINDS 3 /* the kinds that are one filter with one payload */
+static unsigned long fz_inputs, fz_snapshots, fz_lives, fz_scalables;
 static int fz_file = -1;
 static char fz_path[64];
 
 static void fz_report(void) {
     fprintf(stderr, "fuzz: %lu inputs, %lu snapshots accepted, %lu live images accepted\n", fz_inputs,
             fz_snapshots, fz_lives);
+    fprintf(stderr, "fuzz: %lu of the snapshots were Scalable filters whose stages were accepted\n", fz_scalables);
 }
 
 /* The number the next descriptor would get: it rises if anything was left open. Compared
@@ -118,12 +120,39 @@ static const struct {
 } fz_fields[] = {{8, 2},  {10, 1}, {11, 1}, {12, 1}, {13, 1}, {14, 2},
                  {16, 8}, {24, 8}, {32, 8}, {40, 8}, {48, 1}, {119, 1}};
 
+/* A recipe for a Scalable filter: a small one is made and filled, then up to three bytes of its
+ * snapshot's payload are overwritten (the counts in front of the stages are where that matters:
+ * they lie outside the stages' own checksums) and the outer checksum is put right. */
+static uint8_t *fz_build_scalable(const uint8_t *recipe, const uint8_t *rest, size_t left, size_t *image_size) {
+    rbf_scalable s;
+    rbf_pair pairs[FZ_KEYS];
+    rbf_status why = RBF_OK;
+    int blocked = recipe[0] & 1;
+    unsigned low = blocked ? RBF_BLOCKED_GRID_MIN : RBF_GRID_MIN;
+    double fpr = rbf_grid_fpr(low + rbf_get16(recipe + 1) % (RBF_GRID_USER_MAX - low + 1));
+    FZ_REQUIRE(rbf_scalable_init(&s, blocked ? RBF_KIND_BLOCKED : RBF_KIND_CLASSIC, 1 + recipe[3] % 6, fpr, recipe[4]) == RBF_OK);
+    fz_pairs(pairs);
+    for (int i = 0; i < recipe[5] % (FZ_KEYS + 1); i++) (void)rbf_scalable_add(&s, pairs[i], &why);
+    *image_size = (size_t)rbf_snapshot_bytes(&s.params);
+    uint8_t *image = malloc(*image_size);
+    FZ_REQUIRE(image != NULL);
+    FZ_REQUIRE(rbf_scalable_write(&s, image, *image_size));
+    rbf_scalable_free(&s);
+    size_t payload = *image_size - RBF_HEADER_BYTES - RBF_TRAILER_BYTES;
+    for (int edit = 0; edit < 3 && left >= 4; edit++, rest += 4, left -= 4) {
+        if (rest[0] & 1) image[RBF_HEADER_BYTES + (rbf_get16(rest + 1) % payload)] = rest[3];
+    }
+    fz_seal(image, *image_size, 1);
+    return image;
+}
+
 static uint8_t *fz_build(const uint8_t *data, size_t size, size_t *image_size) {
     uint8_t recipe[FZ_RECIPE] = {0}, header[RBF_HEADER_BYTES];
     memcpy(recipe, data, size < FZ_RECIPE ? size : FZ_RECIPE);
     const uint8_t *rest = size > FZ_RECIPE ? data + FZ_RECIPE : NULL;
     size_t left = size > FZ_RECIPE ? size - FZ_RECIPE : 0;
-    uint8_t kind = fz_kinds[(recipe[0] >> 3) % sizeof fz_kinds];
+    if ((recipe[0] >> 3) % 4 == 3) return fz_build_scalable(recipe, rest, left, image_size);
+    uint8_t kind = fz_kinds[(recipe[0] >> 3) % FZ_PLAIN_KINDS];
     int blocked = kind == RBF_KIND_BLOCKED, live = (recipe[0] >> 1) & 1, keep_sizes = (recipe[0] >> 2) & 1;
     unsigned low = blocked ? RBF_BLOCKED_GRID_MIN : RBF_GRID_MIN;
     rbf_params p = {.kind = kind,
@@ -160,10 +189,15 @@ static uint8_t *fz_build(const uint8_t *data, size_t size, size_t *image_size) {
 
 /* What a valid header may say, from SPEC 4 and 3.4 - not from the decoder's own tables. */
 static void fz_params_are_sane(const rbf_params *p) {
-    FZ_REQUIRE(p->kind == RBF_KIND_CLASSIC || p->kind == RBF_KIND_BLOCKED || p->kind == RBF_KIND_COUNTING);
+    FZ_REQUIRE(p->kind >= RBF_KIND_CLASSIC && p->kind <= RBF_KIND_SCALABLE);
     FZ_REQUIRE(p->capacity >= 1 && p->capacity <= (UINT64_C(1) << 40));
     FZ_REQUIRE(p->grid >= 32 && p->grid <= 960);
     FZ_REQUIRE(p->payload_bytes >= 8 && p->payload_bytes % 8 == 0);
+    if (p->kind == RBF_KIND_SCALABLE) { /* units: stages; k_or_s: their kind; each stage is 8 + 128 + bits + 8 bytes */
+        FZ_REQUIRE(p->units >= 1 && p->units <= 40 && (p->k_or_s == RBF_KIND_CLASSIC || p->k_or_s == RBF_KIND_BLOCKED));
+        FZ_REQUIRE(p->payload_bytes >= p->units * 152 && (p->capacity << (p->units - 1)) <= (UINT64_C(1) << 40));
+        return;
+    }
     if (p->kind == RBF_KIND_CLASSIC) {
         FZ_REQUIRE(p->units == p->payload_bytes * 8 && p->k_or_s >= 1 && p->k_or_s <= 30);
         FZ_REQUIRE(p->units >= p->capacity); /* never less than a bit per key */
@@ -189,6 +223,51 @@ static void fz_use(const rbf_params *p, uint64_t *words) {
     }
 }
 
+/* A snapshot of kind 4 whose header and outer checksum are good: its stages are validated, and
+ * if they pass, the filter is built, compared with the image, checked against G1 and G2 as
+ * restated here, and grown. */
+static void fz_check_scalable(const rbf_params *outer, const uint8_t *image, size_t size) {
+    const uint8_t *payload = image + RBF_HEADER_BYTES;
+    rbf_scalable s;
+    rbf_pair pairs[FZ_KEYS];
+    rbf_status inner = rbf_scalable_check(outer, payload), why = RBF_OK;
+    FZ_REQUIRE(rbf_sys_calls(RBF_SYS_ALLOC) == 0 && rbf_sys_calls(RBF_SYS_SCRATCH) == 0);
+    if (inner != RBF_OK) {
+        FZ_REQUIRE(inner == RBF_E_FIELD || inner == RBF_E_PAYLOAD);
+        return;
+    }
+    fz_scalables++;
+    FZ_REQUIRE(rbf_scalable_load(&s, outer, payload) == RBF_OK);
+    FZ_REQUIRE(s.count == outer->units);
+    uint64_t inserted = 0, grown = 0;
+    for (uint32_t i = 0; i < s.count; i++) {
+        const rbf_stage *stage = &s.stages[i];
+        FZ_REQUIRE(stage->params.kind == outer->k_or_s && stage->params.seed == outer->seed);
+        FZ_REQUIRE(stage->params.capacity == outer->capacity << i);
+        FZ_REQUIRE(stage->params.grid == outer->grid + 88 + 8 * i);
+        FZ_REQUIRE(stage->inserted <= stage->params.capacity);
+        FZ_REQUIRE(i + 1 == s.count || stage->inserted == stage->params.capacity); /* only the last has room */
+        FZ_REQUIRE(i == 0 || stage->inserted >= 1);
+        inserted += stage->inserted;
+    }
+    uint8_t *again = fz_copy(image, size);
+    memset(again, 0x5A, size);
+    FZ_REQUIRE(rbf_scalable_write(&s, again, size)); /* H3: one encoding */
+    FZ_REQUIRE(memcmp(again, image, size) == 0);
+    free(again);
+    fz_pairs(pairs);
+    for (int i = 0; i < FZ_KEYS; i++) {
+        int one = rbf_scalable_add(&s, pairs[i], &why);
+        FZ_REQUIRE(one == 0 || one == 1 || why == RBF_E_FULL);
+        grown += one == 1;
+        FZ_REQUIRE(one < 0 || rbf_scalable_contains(&s, pairs[i]));
+    }
+    for (uint32_t i = 0; i < s.count; i++) inserted -= s.stages[i].inserted;
+    FZ_REQUIRE(inserted + grown == 0); /* the stages count exactly the keys that went in */
+    rbf_scalable_free(&s);
+    rbf_sys_reset_stats(); /* the stages were this harness's own doing, not a decoder's */
+}
+
 /* The in-memory check. Returns its verdict; *p is filled only on RBF_OK. */
 static rbf_status fz_check_memory(const uint8_t *image, size_t size, rbf_params *p) {
     rbf_params untouched;
@@ -209,6 +288,10 @@ static rbf_status fz_check_memory(const uint8_t *image, size_t size, rbf_params 
     rbf_snapshot_write(p, image + RBF_HEADER_BYTES, again); /* H3: one encoding */
     FZ_REQUIRE(memcmp(again, image, size) == 0);
     free(again);
+    if (p->kind == RBF_KIND_SCALABLE) {
+        fz_check_scalable(p, image, size);
+        return status;
+    }
     uint64_t *words = (uint64_t *)(void *)fz_copy(image + RBF_HEADER_BYTES, payload);
     fz_use(p, words);
     free(words);
@@ -358,6 +441,26 @@ int main(int argc, char **argv) {
         fz_write(argv[1], name, image, RBF_HEADER_BYTES + payload);
         free(image);
         free(words);
+    }
+    /* Scalable filters of both stage kinds, several stages each, and an empty one. */
+    static const struct {
+        uint8_t kind;
+        uint64_t initial;
+        int keys;
+    } rows[] = {{RBF_KIND_CLASSIC, 3, FZ_KEYS}, {RBF_KIND_BLOCKED, 2, FZ_KEYS / 2}, {RBF_KIND_CLASSIC, 5, 0}};
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+        rbf_scalable s;
+        rbf_status why = RBF_OK;
+        if (rbf_scalable_init(&s, rows[i].kind, rows[i].initial, 0.03, 11 * i) != RBF_OK) return 3;
+        for (int k = 0; k < rows[i].keys; k++) (void)rbf_scalable_add(&s, pairs[k], &why);
+        size_t bytes = (size_t)rbf_snapshot_bytes(&s.params);
+        uint8_t *image = malloc(bytes);
+        if (image == NULL) return 3;
+        if (!rbf_scalable_write(&s, image, bytes)) return 3;
+        snprintf(name, sizeof name, "scalable-%zu", i);
+        fz_write(argv[1], name, image, bytes);
+        free(image);
+        rbf_scalable_free(&s);
     }
     /* A sealed header that declares the largest filter there is, with nothing behind it. */
     rbf_params huge;

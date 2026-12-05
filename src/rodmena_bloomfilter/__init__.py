@@ -10,6 +10,7 @@ from ._ext import (
     CountingBloomFilter,
     LockedError,
     ReadOnlyError,
+    ScalableBloomFilter,
 )
 from ._version import __version__
 
@@ -20,5 +21,6 @@ __all__ = [
     "CountingBloomFilter",
     "LockedError",
     "ReadOnlyError",
+    "ScalableBloomFilter",
     "__version__",
 ]

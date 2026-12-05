@@ -156,5 +156,5 @@ def test_the_fuzzers_find_every_planted_decoder_defect():
     r = subprocess.run([sys.executable, str(ROOT / "tools" / "fuzz.py"), "control"], capture_output=True, text=True,
                        cwd=ROOT, check=False)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert r.stdout.count("DETECTED") == 9 and "MISSED" not in r.stdout
-    assert "fuzz-control: 9/9 planted defects found" in r.stdout
+    assert r.stdout.count("DETECTED") == 11 and "MISSED" not in r.stdout
+    assert "fuzz-control: 11/11 planted defects found" in r.stdout
