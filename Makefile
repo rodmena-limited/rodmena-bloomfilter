@@ -54,7 +54,7 @@ coverage:
 	@mkdir -p out/cov
 	$(PY) tools/coverage_report.py --reset out/cov build/temp.cov
 	$(CC_GCC) $(BASE) -O0 -g --coverage tests/c/test_main.c -o out/cov/test_core -lm -lpthread
-	cd out/cov && ./test_core > test_core.log
+	cd out/cov && RBF_TEST_TMP=$(CURDIR)/out ./test_core > test_core.log
 	RBF_BUILD=coverage $(PY) setup.py -q build_ext --inplace --force --build-temp build/temp.cov
 	PYTHONPATH=src $(PY) -m pytest -q -p no:cacheprovider $(TMP) > out/cov/pytest.log || (tail -20 out/cov/pytest.log; exit 1)
 	$(PY) tools/coverage_report.py $(COVARGS) $$(find out/cov build/temp.cov -name '*.gcda')
