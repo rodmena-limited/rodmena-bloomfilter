@@ -286,6 +286,38 @@ TEST(a_forked_child_gets_dead_handles_and_cannot_disturb_the_parent) {
     st_end();
 }
 
+/* Which of three handles a forked child finds dead, as a bit mask (bit i: handle i). */
+static unsigned st_dead_in_child(const rbf_file f[3]) {
+    int status = 0;
+    fflush(NULL);
+    pid_t child = fork();
+    if (child == 0) _exit((int)(f[0].dead | (f[1].dead << 1U) | (f[2].dead << 2U) | (rbf_storage_registered() << 3U)));
+    if (child < 0 || waitpid(child, &status, 0) != child || !WIFEXITED(status)) return 0xFFU;
+    return (unsigned)WEXITSTATUS(status);
+}
+
+/* The count alone would not show a list that has lost or kept the wrong entry. */
+TEST(the_registry_is_right_whichever_handle_leaves_first) {
+    st_begin();
+    rbf_params p = st_params();
+    for (unsigned order = 0; order < 6; order++) { /* every order in which three handles can leave */
+        unsigned first = order / 2, second = (first + 1 + order % 2) % 3, last = 3 - first - second;
+        rbf_file f[3]; /* 2 is opened last: the head of the list; 0 is its tail */
+        for (int i = 0; i < 3; i++) {
+            CHECK_EQ(rbf_file_create(&f[i], st_path(i == 0 ? "a" : i == 1 ? "b" : "c"), &p, RBF_LOCK_EXCLUSIVE), RBF_OK);
+        }
+        CHECK_EQ(st_dead_in_child(f), 7U);
+        CHECK_EQ(rbf_file_close(&f[first]), 0);
+        CHECK_EQ(st_dead_in_child(f), 7U & ~(1U << first)); /* the two still open, and only those */
+        CHECK_EQ(rbf_file_close(&f[second]), 0);
+        CHECK_EQ(st_dead_in_child(f), 1U << last);
+        for (int i = 0; i < 3; i++) rbf_file_release(&f[i]);
+        CHECK_EQ(st_dead_in_child(f), 0U);
+        CHECK_EQ(st_entries(st_dir, 1), 3);
+    }
+    st_end();
+}
+
 TEST(a_killed_writer_frees_the_lock_even_while_its_child_lives) {
     st_begin();
     const char *path = st_path("f.rbf");
@@ -332,5 +364,6 @@ static void run_storage_fork_tests(void) {
     RUN(a_path_replaced_while_opening_is_refused);
     RUN(the_mapping_ends_in_a_page_that_cannot_be_touched);
     RUN(a_forked_child_gets_dead_handles_and_cannot_disturb_the_parent);
+    RUN(the_registry_is_right_whichever_handle_leaves_first);
     RUN(a_killed_writer_frees_the_lock_even_while_its_child_lives);
 }

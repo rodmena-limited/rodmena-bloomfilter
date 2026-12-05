@@ -25,7 +25,7 @@ static void ext_raise_snapshot_error(rbf_status status, const uint8_t *data) {
 static PyObject *ext_filter_to_bytes(PyObject *op, PyObject *noargs) {
     ext_filter *self = (ext_filter *)op;
     (void)noargs;
-    if (ext_is_closed(self)) return ext_raise_closed();
+    if (ext_is_closed(self)) return ext_raise_closed(self);
     /* At most 2**40 keys x 44 bits: far below PY_SSIZE_T_MAX on the 64-bit targets we build for. */
     PyObject *out = PyBytes_FromStringAndSize(NULL, (Py_ssize_t)rbf_snapshot_bytes(&self->params));
     if (out != NULL) {

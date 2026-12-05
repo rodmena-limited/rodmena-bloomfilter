@@ -20,7 +20,7 @@ static int ext_fixed_parse(ext_filter *self, PyObject *args, PyObject *kwargs, c
     const char *domain = "bytes";
     if (!PyArg_ParseTupleAndKeywords(args, kwargs, format, names, &data, &itemsize, &domain)) return -1;
     if (ext_is_closed(self)) {
-        ext_raise_closed();
+        ext_raise_closed(self);
         return -1;
     }
     int as_int = strcmp(domain, "int") == 0;
@@ -74,7 +74,7 @@ static Py_ssize_t ext_fixed_run(ext_filter *self, const ext_fixed *fx, int writi
         }
     }
     if (ts != NULL) PyEval_RestoreThread(ts);
-    if (closed) ext_raise_closed();
+    if (closed) ext_raise_closed(self);
     return closed || interrupted ? -1 : (Py_ssize_t)total;
 }
 
@@ -82,6 +82,10 @@ static PyObject *ext_filter_add_fixed(PyObject *op, PyObject *args, PyObject *kw
     ext_filter *self = (ext_filter *)op;
     ext_fixed fx;
     if (ext_fixed_parse(self, args, kwargs, "On|$s:add_fixed", &fx) < 0) return NULL;
+    if (ext_refuse_readonly(self)) {
+        PyBuffer_Release(&fx.view);
+        return NULL;
+    }
     Py_ssize_t added = ext_fixed_run(self, &fx, 1, NULL);
     PyBuffer_Release(&fx.view);
     return added < 0 ? NULL : PyLong_FromSsize_t(added);

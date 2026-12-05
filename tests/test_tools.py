@@ -279,3 +279,6 @@ def test_every_planted_defect_still_finds_its_place_in_the_source():
     found = {name: (ROOT / "src" / "c" / rel).read_text().count(old) for name, (rel, old, _, _, _) in entries.items()}
     assert found == {name: entry[3] for name, entry in entries.items()}
     assert len(entries) >= 20 and all(entry[1] != entry[2] and entry[4] for entry in entries.values())
+    import degenerate_c
+    found = {name: (ROOT / "src" / "c" / rel).read_text().count(old) for name, (rel, old, *_) in degenerate_c.DEFECTS.items()}
+    assert found == dict.fromkeys(degenerate_c.DEFECTS, 1) and len(found) >= 11

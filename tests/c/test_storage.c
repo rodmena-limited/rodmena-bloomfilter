@@ -272,6 +272,14 @@ TEST(open_rejects_what_is_not_an_intact_live_file) {
         rbf_header_encode(&forged, RBF_FILE_LIVE, changed);
         st_write(bad, changed, ST_FILE + 8);
         st_rejected(bad, readonly, RBF_E_FIELD, 0, __LINE__);
+        memcpy(changed, image, ST_FILE); /* a later format version, sealed: not damage, and the caller is told which */
+        changed[8] = 7;
+        uint64_t sum = rbf_checksum64(changed, 120);
+        memcpy(changed + 120, &sum, 8);
+        st_write(bad, changed, ST_FILE);
+        st_rejected(bad, readonly, RBF_E_VERSION, 0, __LINE__);
+        CHECK_EQ(rbf_file_open(&f, bad, 1, RBF_LOCK_NONE, RBF_KIND_CLASSIC, &forged), RBF_E_VERSION);
+        CHECK_EQ(f.version_seen, 7);
         CHECK_EQ(rbf_t_fail, before);
     }
     st_write(bad, image, ST_FILE); /* control: the same bytes, untouched, do open */

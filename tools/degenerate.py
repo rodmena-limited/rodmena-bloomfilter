@@ -109,6 +109,50 @@ DEGENERATES = {
     "snapshot-kind-unchecked": ("ext/ext_snapshot.c", "} else if (p.kind != ext_kind_of((PyTypeObject *)cls)) {",
                                 "} else if (p.kind == 0) {", 1,
                                 ["test_blocked.py::test_from_bytes_restores_an_equal_filter_and_refuses_the_other_kind"]),
+    # --- M5: file-backed filters ---
+    "no-flock": ("core/rbf_storage.c",
+                 "if (rbf_sys_flock(fd, lock == RBF_LOCK_SHARED ? (LOCK_SH | LOCK_NB) : (LOCK_EX | LOCK_NB)) == 0) "
+                 "return RBF_OK;", "if (fd >= 0 || rbf_sys_flock(fd, 0) == 0) return RBF_OK;", 1,
+                 ["test_files.py::test_writers_exclude_each_other_and_readers_never_wait[classic]",
+                  "test_files_procs.py::test_the_lock_follows_the_writer_in_another_process[kill-classic]",
+                  "test_files_procs.py::test_concurrent_writers_in_other_processes_share_and_keep_an_exclusive_"
+                  "writer_out"]),
+    # The mapping outlives close() and keeps the file open inside the kernel, so only an explicit unlock frees it.
+    "close-keeps-lock": ("core/rbf_storage.c", "        flock(f->fd, LOCK_UN); /*", "        /*", 1,
+                         ["test_files.py::test_writers_exclude_each_other_and_readers_never_wait[blocked]",
+                          "test_files.py::test_close_and_destruction_release_the_descriptor_and_closed_handles_"
+                          "refuse_everything[classic]"]),
+    "close-keeps-descriptor": ("core/rbf_storage.c", "        close(f->fd);\n        if (f->prev != NULL)",
+                               "        if (f->prev != NULL)", 1,
+                               ["test_files.py::test_create_makes_a_complete_live_file[classic]",
+                                "test_files.py::test_close_and_destruction_release_the_descriptor_and_closed_"
+                                "handles_refuse_everything[blocked]"]),
+    "fork-child-keeps-descriptor": ("core/rbf_storage.c", "        close(f->fd);\n        f->fd = -1;\n        f->base",
+                                    "        f->fd = -1;\n        f->base", 1,
+                                    ["test_files_procs.py::test_a_killed_writer_frees_the_lock_while_its_forked_"
+                                     "child_lives[classic]"]),
+    # A mapping inherited by a child keeps the file open there, and with it the lock.
+    "mapping-inherited-by-child": ("core/rbf_storage.c",
+                                   "return rbf_sys_madvise(area, f->reserved_bytes, MADV_DONTFORK);",
+                                   "return area == NULL ? rbf_sys_madvise(area, 0, 0) : 0;", 1,
+                                   ["test_files_procs.py::test_a_killed_writer_frees_the_lock_while_its_forked_"
+                                    "child_lives[blocked]"]),
+    "flush-without-msync": ("core/rbf_storage.c", "    return rbf_sys_msync(f->base, f->file_bytes);",
+                            "    return f->base == NULL ? rbf_sys_msync(f->base, 0) : 0;", 1,
+                            ["test_files.py::test_flush_is_one_msync_and_reports_its_failure",
+                             "test_files_procs.py::test_flush_is_an_msync_ms_sync_over_the_whole_file_as_seen_by_"
+                             "strace"]),
+    "live-file-marked-snapshot": ("core/rbf_storage.c", "rbf_header_encode(p, RBF_FILE_LIVE, header);",
+                                  "rbf_header_encode(p, RBF_FILE_SNAPSHOT, header);", 1,
+                                  ["test_files.py::test_create_makes_a_complete_live_file[blocked]"]),
+    "open-ignores-the-length": ("core/rbf_storage.c",
+                                "    if ((uint64_t)st.st_size != RBF_HEADER_BYTES + found.payload_bytes) goto fail;\n",
+                                "", 1,
+                                ["test_files.py::test_open_rejects_what_is_not_an_intact_live_file_of_the_class"
+                                 "[reader-classic]"]),
+    "handle-usable-after-fork": ("ext/ext_file.c", "    self->file.fork_flag = &self->closed;", "", 1,
+                                 ["test_files_procs.py::test_a_forked_child_cannot_use_the_handle_and_cannot_"
+                                  "disturb_the_parent[classic]"]),
 }
 # Only on a free-threaded interpreter (run this tool with one): there the GIL keeps nobody apart.
 FREE_THREADED_ONLY = {

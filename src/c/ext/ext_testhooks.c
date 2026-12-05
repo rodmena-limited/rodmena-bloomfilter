@@ -104,6 +104,15 @@ static PyObject *ext_t_force_impl(PyObject *self, PyObject *name) {
     return PyBool_FromLong(rbf_cpu_force(want) == 0);
 }
 
+/* _t_fs_type(n): pretend every file system has statfs type n (0: ask the kernel). */
+static PyObject *ext_t_fs_type(PyObject *self, PyObject *arg) {
+    (void)self;
+    long type = PyLong_AsLong(arg);
+    if (type == -1 && PyErr_Occurred()) return NULL;
+    rbf_storage_test_fs_type(type);
+    Py_RETURN_NONE;
+}
+
 #define EXT_TEST_METHODS                                                 \
     {"_t_canonical", ext_t_canonical, METH_O, "test hook"},              \
     {"_t_hash_key", ext_t_hash_key, METH_VARARGS, "test hook"},          \
@@ -113,7 +122,8 @@ static PyObject *ext_t_force_impl(PyObject *self, PyObject *name) {
     {"_t_sys_max_alloc", ext_t_sys_max_alloc, METH_NOARGS, "test hook"},    \
     {"_t_sys_reset_stats", ext_t_sys_reset_stats, METH_NOARGS, "test hook"}, \
     {"_t_payload", ext_t_payload, METH_O, "test hook"}, \
-    {"_t_force_impl", ext_t_force_impl, METH_O, "test hook"},
+    {"_t_force_impl", ext_t_force_impl, METH_O, "test hook"}, \
+    {"_t_fs_type", ext_t_fs_type, METH_O, "test hook"},
 #else
 #define EXT_TEST_METHODS
 #endif

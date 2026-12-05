@@ -17,7 +17,7 @@ TMP      := --basetemp=out/pytest-tmp
 PYINC    := -isystem $(shell $(PY) -c "import sysconfig; print(sysconfig.get_paths()['include'])")
 CSOURCES := $(shell find src/c tests/c -name '*.[ch]' -o -name '*.inc')
 
-.PHONY: dev test test-c test-py gates lint coverage sanitize tsan analyze valgrind mutate degenerate sdist wheels
+.PHONY: dev test test-c test-py gates lint coverage sanitize tsan analyze valgrind mutate degenerate degenerate-c sdist wheels
 
 # The dev build always recompiles: the same output file is shared with the
 # coverage and sanitizer flavours, so a stale object would go unnoticed.
@@ -112,6 +112,9 @@ mutate:
 # Deliberately broken builds of the extension must fail named tests (full tier).
 degenerate:
 	$(PY) tools/degenerate.py $(DEGARGS)
+
+degenerate-c:
+	$(PY) tools/degenerate_c.py $(DEGARGS)
 
 # Release artifacts. Wheels are built FROM THE SDIST, never from the working
 # tree: the tree may hold stale build output, and this proves the sdist is complete.

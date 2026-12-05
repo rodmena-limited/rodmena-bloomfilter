@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Planted defects that only the C harness can see (tools/degenerate.py covers the ones a
+Python test sees). Each entry breaks one line of the core in a copy under out/degenerate-c/,
+builds the C harness from that copy and runs the named tests: they must FAIL (exit 1, by failed
+checks - a crash does not count). The working tree is not touched.
+
+usage: degenerate_c.py [name ...]      (no names: all of them)
+"""
+import pathlib
+import shutil
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OUT = ROOT / "out" / "degenerate-c"
+STORAGE = "core/rbf_storage.c"
+
+# name: (file under src/c, text to replace, replacement, filter for the tests to run, environment)
+DEFECTS = {
+    "blocked-constants-equal": ("core/rbf_const.h", "#define RBF_BLOCKED_C1 UINT32_C(0x34295163)",
+                                "#define RBF_BLOCKED_C1 UINT32_C(0x730906C3)", "half_block", {"RBF_STATS": "1"}),
+    "temp-file-left-behind": (STORAGE, "    if (named) unlink(temp);\n", "    if (named) (void)temp;\n",
+                              "every_failing_system_call_of_create", {}),
+    "linked-file-left-behind": (STORAGE, "    if (linked) unlink(path);\n", "    if (linked) (void)path;\n",
+                                "every_failing_system_call_of_create", {}),
+    "errno-lost-in-cleanup": (STORAGE, "    rbf_file_init(f);\n    errno = saved;\n}",
+                              "    rbf_file_init(f);\n    errno = saved * 0;\n}", "every_failing_system_call", {}),
+    "registry-keeps-old-head": (STORAGE, "        if (rbf_registry.head == f) rbf_registry.head = f->next;\n", "",
+                                "registry_is_right", {}),
+    "registry-drops-the-tail": (STORAGE, "        if (f->prev != NULL) f->prev->next = f->next;\n",
+                                "        if (f->prev != NULL) f->prev->next = NULL;\n", "registry_is_right", {}),
+    "registry-keeps-back-link": (STORAGE, "        if (f->next != NULL) f->next->prev = f->prev;\n", "",
+                                 "registry_is_right", {}),
+    "no-guard-page": (STORAGE, "rbf_sys_mmap(NULL, mapped + page, PROT_NONE,",
+                      "rbf_sys_mmap(NULL, mapped + page, PROT_READ,", "mapping_ends", {}),
+    "stale-path-accepted": (STORAGE, "at_path.st_ino != st.st_ino", "at_path.st_ino == 0", "path_replaced", {}),
+    "nfs-allowed": (STORAGE, "    if (fs_type == RBF_NFS_SUPER_MAGIC) return RBF_E_NFS;\n", "", "nfs", {}),
+    "mapping-inherited-by-child": (STORAGE, "return rbf_sys_madvise(area, f->reserved_bytes, MADV_DONTFORK);",
+                                   "return area == NULL ? rbf_sys_madvise(area, 0, 0) : 0;", "forked_child", {}),
+}
+
+
+def harness_command():
+    """The command `make out/test_core` would run."""
+    out = subprocess.run(["make", "-n", "-B", "out/test_core"], cwd=ROOT, capture_output=True, text=True, check=True)
+    return out.stdout.strip().splitlines()[-1]
+
+
+def run(name, command):
+    rel, old, new, tests, env = DEFECTS[name]
+    base = OUT / name
+    if base.exists():
+        shutil.rmtree(base)
+    shutil.copytree(ROOT / "src" / "c", base / "c")
+    text = (base / "c" / rel).read_text()
+    if text.count(old) != 1:
+        raise SystemExit(f"{name}: expected 1 occurrence of the text to break in {rel}, found {text.count(old)} "
+                         "- the source changed, update this tool")
+    (base / "c" / rel).write_text(text.replace(old, new))
+    build = command.replace("-Isrc/c", f"-I{base / 'c'}").replace("-o out/test_core", f"-o {base / 'test_core'}")
+    built = subprocess.run(build, shell=True, cwd=ROOT, capture_output=True, text=True, check=False)
+    if built.returncode != 0:
+        raise SystemExit(f"{name}: build failed\n{built.stderr[-1500:]}")
+    done = subprocess.run([str(base / "test_core"), tests], cwd=ROOT, capture_output=True, text=True, timeout=900,
+                          env={"PATH": "/usr/bin:/bin", **env}, check=False)
+    last = (done.stdout.strip().splitlines() or ["(no output)"])[-1]
+    detected = done.returncode == 1 and " 0 failures" not in last
+    print(f"{'DETECTED' if detected else 'MISSED  '} {name}: exit {done.returncode}; {last}")
+    return detected
+
+
+def main(argv):
+    names = argv[1:] or list(DEFECTS)
+    unknown = [n for n in names if n not in DEFECTS]
+    if unknown:
+        raise SystemExit(f"unknown defect(s): {unknown}; known: {list(DEFECTS)}")
+    command = harness_command()
+    sound = subprocess.run(["make", "-s", "out/test_core"], cwd=ROOT, capture_output=True, text=True, check=False)
+    if sound.returncode != 0:
+        raise SystemExit(f"the unbroken harness does not build\n{sound.stderr[-1500:]}")
+    for tests, env in sorted({(DEFECTS[n][3], tuple(DEFECTS[n][4].items())) for n in names}):
+        clean = subprocess.run([str(ROOT / "out" / "test_core"), tests], cwd=ROOT, capture_output=True, text=True,
+                               timeout=900, env={"PATH": "/usr/bin:/bin", **dict(env)}, check=False)
+        if clean.returncode != 0 or " 0 failures" not in clean.stdout or clean.stdout.startswith("0 tests"):
+            print(f"degenerate-c: CONTROL FAILED - the unbroken harness does not pass '{tests}'")
+            return 1
+    missed = [n for n in names if not run(n, command)]
+    print(f"degenerate-c: {len(names) - len(missed)}/{len(names)} broken builds detected")
+    return 1 if missed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -22,9 +22,11 @@
 typedef struct {
     PyObject_HEAD
     rbf_params params;
-    uint64_t *words;
+    uint64_t *words;    /* the payload: memory of our own, or inside file.base */
+    rbf_file file;      /* the file behind the filter, if file_backed */
+    int file_backed;
     int concurrent;     /* fixed when the object is created */
-    uint32_t closed;    /* set once, by close() */
+    uint32_t closed;    /* 0, then 1 by close(); RBF_FORK_FLAG in a forked child (file-backed only) */
     uint32_t in_flight; /* writers inside a write section that no lock covers */
 #ifdef Py_GIL_DISABLED
     PyMutex mutex; /* the writers of a non-concurrent filter, one at a time */
@@ -55,6 +57,7 @@ static ext_filter *ext_filter_alloc(PyTypeObject *type, const rbf_params *p, int
     if (self == NULL) return NULL;
     self->params = *p;
     self->concurrent = concurrent;
+    rbf_file_init(&self->file);
     self->words = rbf_alloc_aligned((size_t)p->payload_bytes);
     if (self->words == NULL) {
         Py_DECREF(self);
@@ -66,15 +69,31 @@ static ext_filter *ext_filter_alloc(PyTypeObject *type, const rbf_params *p, int
 
 static void ext_filter_dealloc(PyObject *op) {
     ext_filter *self = (ext_filter *)op;
-    rbf_free_aligned(self->words, (size_t)self->params.payload_bytes);
+    if (self->file_backed) {
+        rbf_file_release(&self->file); /* unlock, close, unmap; nothing at all in a forked child */
+    } else {
+        rbf_free_aligned(self->words, (size_t)self->params.payload_bytes);
+    }
     Py_TYPE(op)->tp_free(op);
 }
 
 static inline int ext_is_closed(ext_filter *self) { return __atomic_load_n(&self->closed, __ATOMIC_SEQ_CST) != 0; }
 
-static PyObject *ext_raise_closed(void) {
-    PyErr_SetString(PyExc_ValueError, "filter is closed");
+static PyObject *ext_raise_closed(ext_filter *self) {
+    int forked = __atomic_load_n(&self->closed, __ATOMIC_SEQ_CST) == RBF_FORK_FLAG;
+    PyErr_SetString(PyExc_ValueError, forked ? "a file-backed filter cannot be used in a forked child; open the file again"
+                                             : "filter is closed");
     return NULL;
+}
+
+static PyObject *ext_ReadOnlyError, *ext_LockedError; /* created in ext_file.c */
+static PyObject *ext_file_close(ext_filter *self);   /* ext_file.c */
+
+/* 1 (with ReadOnlyError set) if the filter may not be changed. */
+static inline int ext_refuse_readonly(ext_filter *self) {
+    if (!self->file.readonly) return 0;
+    PyErr_SetString(ext_ReadOnlyError, "filter is read-only");
+    return 1;
 }
 
 /* Enter a write section. Returns 1 when entered, 0 if the filter is closed (nothing to

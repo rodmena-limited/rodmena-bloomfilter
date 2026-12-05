@@ -316,6 +316,7 @@ RBF_INTERNAL rbf_status rbf_file_open(rbf_file *f, const char *path, int readonl
     return RBF_OK;
 fail:
     rbf_file_abandon(f);
+    if (status == RBF_E_VERSION) f->version_seen = rbf_header_version(header);
     return status;
 }
 

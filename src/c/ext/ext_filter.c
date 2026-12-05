@@ -14,7 +14,42 @@ static int ext_concurrent_arg(PyObject *obj, int *concurrent) {
     return obj == NULL ? 0 : ext_require(obj, PyBool_Check(obj), "concurrent", "a bool");
 }
 
-/* Every argument is checked before anything is allocated (C13). */
+/* A bool argument that may be absent (then false); anything but a bool is refused. */
+static int ext_bool_arg(PyObject *obj, const char *name, int *value) {
+    *value = obj == Py_True;
+    return obj == NULL ? 0 : ext_require(obj, PyBool_Check(obj), name, "a bool");
+}
+
+/* capacity, fpr and seed as the constructor and create() take them -> *p. Everything is
+ * checked here, before anything is allocated or created (C13). */
+static int ext_sizing_args(uint8_t kind, PyObject *capacity_obj, PyObject *fpr_obj, PyObject *seed_obj, rbf_params *p) {
+    if (ext_require(capacity_obj, PyLong_Check(capacity_obj), "capacity", "an int") < 0) return -1;
+    if (fpr_obj != NULL && ext_require(fpr_obj, PyFloat_Check(fpr_obj), "fpr", "a float") < 0) return -1;
+    if (seed_obj != NULL && ext_require(seed_obj, PyLong_Check(seed_obj), "seed", "an int") < 0) return -1;
+    int overflow = 0;
+    long long capacity = PyLong_AsLongLongAndOverflow(capacity_obj, &overflow); /* cannot fail for an int */
+    double fpr = fpr_obj != NULL ? PyFloat_AS_DOUBLE(fpr_obj) : 0.01;
+    switch (rbf_params_init(p, kind, overflow != 0 || capacity < 0 ? 0 : (uint64_t)capacity, fpr, 0)) {
+    case RBF_OK:
+        break;
+    case RBF_E_CAPACITY:
+        PyErr_SetString(PyExc_ValueError, "capacity must be between 1 and 2**40");
+        return -1;
+    default:
+        PyErr_SetString(PyExc_ValueError, ext_classes[kind].fpr_range);
+        return -1;
+    }
+    if (seed_obj != NULL) {
+        p->seed = PyLong_AsUnsignedLongLong(seed_obj);
+        if (p->seed == (uint64_t)-1 && PyErr_Occurred()) { /* negative, or 2**64 and above */
+            PyErr_Clear();
+            PyErr_SetString(PyExc_ValueError, "seed must be between 0 and 2**64 - 1");
+            return -1;
+        }
+    }
+    return 0;
+}
+
 static PyObject *ext_filter_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) {
     static char *names[] = {"capacity", "fpr", "seed", "concurrent", NULL};
     PyObject *capacity_obj, *fpr_obj = NULL, *seed_obj = NULL, *concurrent_obj = NULL;
@@ -25,32 +60,8 @@ static PyObject *ext_filter_new(PyTypeObject *type, PyObject *args, PyObject *kw
                                      &seed_obj, &concurrent_obj)) {
         return NULL;
     }
-    if (ext_require(capacity_obj, PyLong_Check(capacity_obj), "capacity", "an int") < 0) return NULL;
-    if (fpr_obj != NULL && ext_require(fpr_obj, PyFloat_Check(fpr_obj), "fpr", "a float") < 0) return NULL;
-    if (seed_obj != NULL && ext_require(seed_obj, PyLong_Check(seed_obj), "seed", "an int") < 0) return NULL;
+    if (ext_sizing_args(kind, capacity_obj, fpr_obj, seed_obj, &p) < 0) return NULL;
     if (ext_concurrent_arg(concurrent_obj, &concurrent) < 0) return NULL;
-
-    int overflow = 0;
-    long long capacity = PyLong_AsLongLongAndOverflow(capacity_obj, &overflow); /* cannot fail for an int */
-    double fpr = fpr_obj != NULL ? PyFloat_AS_DOUBLE(fpr_obj) : 0.01;
-    switch (rbf_params_init(&p, kind, overflow != 0 || capacity < 0 ? 0 : (uint64_t)capacity, fpr, 0)) {
-    case RBF_OK:
-        break;
-    case RBF_E_CAPACITY:
-        PyErr_SetString(PyExc_ValueError, "capacity must be between 1 and 2**40");
-        return NULL;
-    default:
-        PyErr_SetString(PyExc_ValueError, ext_classes[kind].fpr_range);
-        return NULL;
-    }
-    if (seed_obj != NULL) {
-        p.seed = PyLong_AsUnsignedLongLong(seed_obj);
-        if (p.seed == (uint64_t)-1 && PyErr_Occurred()) { /* negative, or 2**64 and above */
-            PyErr_Clear();
-            PyErr_SetString(PyExc_ValueError, "seed must be between 0 and 2**64 - 1");
-            return NULL;
-        }
-    }
     return (PyObject *)ext_filter_alloc(type, &p, concurrent);
 }
 
@@ -58,9 +69,10 @@ static PyObject *ext_filter_add(PyObject *op, PyObject *key) {
     ext_filter *self = (ext_filter *)op;
     rbf_pair h;
     size_t added = 0;
-    if (ext_is_closed(self)) return ext_raise_closed();
+    if (ext_is_closed(self)) return ext_raise_closed(self);
+    if (ext_refuse_readonly(self)) return NULL;
     if (ext_key_hash(key, self->params.seed, &h) < 0) return NULL;
-    if (!ext_apply(self, &h, 1, 0, &added)) return ext_raise_closed(); /* closed while the key was read */
+    if (!ext_apply(self, &h, 1, 0, &added)) return ext_raise_closed(self); /* closed while the key was read */
     return PyBool_FromLong(added != 0);
 }
 
@@ -68,7 +80,7 @@ static int ext_filter_contains(PyObject *op, PyObject *key) {
     ext_filter *self = (ext_filter *)op;
     rbf_pair h;
     if (ext_is_closed(self)) {
-        ext_raise_closed();
+        ext_raise_closed(self);
         return -1;
     }
     if (ext_key_hash(key, self->params.seed, &h) < 0) return -1;
@@ -113,7 +125,8 @@ static PyObject *ext_filter_update(PyObject *op, PyObject *keys) {
     PyThreadState *attached = NULL; /* update() never runs detached: it calls the iterator */
     size_t added = 0;
     int stop = 0, closed = 0;
-    if (ext_is_closed(self)) return ext_raise_closed();
+    if (ext_is_closed(self)) return ext_raise_closed(self);
+    if (ext_refuse_readonly(self)) return NULL;
     PyObject *it = ext_keys_iter(keys, "update");
     if (it == NULL) return NULL;
     for (unsigned chunks = 1; !stop; chunks++) {
@@ -127,7 +140,7 @@ static PyObject *ext_filter_update(PyObject *op, PyObject *keys) {
     }
     Py_DECREF(it);
     if (PyErr_Occurred()) return NULL;
-    if (closed) return ext_raise_closed();
+    if (closed) return ext_raise_closed(self);
     return PyLong_FromSize_t(added);
 }
 
@@ -136,7 +149,7 @@ static PyObject *ext_filter_contains_many(PyObject *op, PyObject *keys) {
     rbf_pair pairs[EXT_CHUNK];
     uint8_t flags[EXT_CHUNK];
     int stop = 0;
-    if (ext_is_closed(self)) return ext_raise_closed();
+    if (ext_is_closed(self)) return ext_raise_closed(self);
     PyObject *it = ext_keys_iter(keys, "contains_many");
     if (it == NULL) return NULL;
     PyObject *out = PyList_New(0);
@@ -155,12 +168,13 @@ static PyObject *ext_filter_contains_many(PyObject *op, PyObject *keys) {
 static PyObject *ext_filter_clear(PyObject *op, PyObject *noargs) {
     ext_filter *self = (ext_filter *)op;
     (void)noargs;
-    if (ext_is_closed(self)) return ext_raise_closed();
+    if (ext_is_closed(self)) return ext_raise_closed(self);
+    if (ext_refuse_readonly(self)) return NULL;
     if (self->concurrent) { /* other writers may be in the middle of a key */
         PyErr_SetString(PyExc_ValueError, "clear() is not available on a concurrent filter");
         return NULL;
     }
-    if (!ext_write_enter(self, 0)) return ext_raise_closed();
+    if (!ext_write_enter(self, 0)) return ext_raise_closed(self);
     memset(self->words, 0, (size_t)self->params.payload_bytes);
     ext_write_leave(self, 0);
     Py_RETURN_NONE;
@@ -171,14 +185,17 @@ static PyObject *ext_filter_clear(PyObject *op, PyObject *noargs) {
 static PyObject *ext_filter_close(PyObject *op, PyObject *noargs) {
     ext_filter *self = (ext_filter *)op;
     (void)noargs;
+    uint32_t open_ = 0;
     ext_copy_begin(self); /* free-threaded, non-concurrent: wait for the writer that holds the mutex */
-    __atomic_store_n(&self->closed, 1, __ATOMIC_SEQ_CST);
+    /* Only an open filter becomes closed: one that died in a fork stays what it is. */
+    __atomic_compare_exchange_n(&self->closed, &open_, 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
     ext_copy_end(self);
     if (__atomic_load_n(&self->in_flight, __ATOMIC_SEQ_CST) != 0) {
         Py_BEGIN_ALLOW_THREADS /* a writer in flight finishes at most one chunk of 256 keys */
         while (__atomic_load_n(&self->in_flight, __ATOMIC_SEQ_CST) != 0) sched_yield();
         Py_END_ALLOW_THREADS
     }
+    if (self->file_backed) return ext_file_close(self);
     Py_RETURN_NONE;
 }
 
@@ -230,8 +247,11 @@ static PyObject *ext_filter_repr(PyObject *op) {
 
 #include "ext/ext_fixed.c"
 #include "ext/ext_snapshot.c"
+#include "ext/ext_file.c"
 
 #define EXT_U64_FIELD(name) ((void *)offsetof(ext_filter, params.name))
+static PyObject *ext_filter_get_readonly(PyObject *op, void *closure); /* ext_file.c */
+
 static PyGetSetDef ext_filter_getset[] = {
     {"capacity", ext_filter_get_u64, NULL, "Number of keys the filter was sized for.", EXT_U64_FIELD(capacity)},
     {"fpr", ext_filter_get_fpr, NULL,
@@ -244,6 +264,7 @@ static PyGetSetDef ext_filter_getset[] = {
     {"concurrent", ext_filter_get_concurrent, NULL,
      "True if several threads may add keys at the same moment without losing any.", NULL},
     {"closed", ext_filter_get_closed, NULL, "True once close() has been called.", NULL},
+    {"readonly", ext_filter_get_readonly, NULL, "True for a file opened with readonly=True.", NULL},
     {NULL, NULL, NULL, NULL, NULL},
 };
 
@@ -274,6 +295,15 @@ static PyMethodDef ext_filter_methods[] = {
     {"count_fixed", (PyCFunction)(void (*)(void))ext_filter_count_fixed, METH_VARARGS | METH_KEYWORDS,
      "count_fixed($self, /, data, itemsize, *, domain='bytes')\n--\n\n"
      "How many of the fixed-size keys may be present."},
+    {"create", (PyCFunction)(void (*)(void))ext_filter_create, METH_VARARGS | METH_KEYWORDS | METH_CLASS,
+     "create($type, path, capacity, fpr=0.01, *, seed=0, concurrent=False)\n--\n\n"
+     "A new filter kept in a file at `path` (which must not exist). Other processes can open it."},
+    {"open", (PyCFunction)(void (*)(void))ext_filter_open, METH_VARARGS | METH_KEYWORDS | METH_CLASS,
+     "open($type, path, *, readonly=False, concurrent=False)\n--\n\n"
+     "The filter kept in the file at `path`. One process may write, or any number with\n"
+     "concurrent=True; LockedError otherwise. readonly=True reads without waiting for anyone."},
+    {"flush", ext_filter_flush, METH_NOARGS,
+     "flush($self, /)\n--\n\nWrite a file-backed filter through to its file. Does nothing for any other filter."},
     {"from_bytes", (PyCFunction)(void (*)(void))ext_filter_from_bytes, METH_VARARGS | METH_KEYWORDS | METH_CLASS,
      "from_bytes($type, /, data, *, concurrent=False)\n--\n\nRebuild a filter from to_bytes() output.\n\n"
      "Raises CorruptFilterError if the data is damaged, truncated or not a snapshot."},
@@ -331,5 +361,6 @@ static int ext_filter_register(PyObject *module) {
         if (ext_CorruptFilterError == NULL) return -1;
     }
     Py_INCREF(ext_CorruptFilterError);
-    return PyModule_AddObject(module, "CorruptFilterError", ext_CorruptFilterError);
+    if (PyModule_AddObject(module, "CorruptFilterError", ext_CorruptFilterError) < 0) return -1;
+    return ext_file_register(module);
 }
