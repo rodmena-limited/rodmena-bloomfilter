@@ -71,11 +71,59 @@ DEGENERATES = {
     "close-does-not-wait": ("ext/ext_filter.c", "while (__atomic_load_n(&self->in_flight, __ATOMIC_SEQ_CST) != 0) "
                             "sched_yield();", "(void)sched_yield;", 1,
                             ["test_threads.py::test_close_returns_only_after_writes_in_flight_have_finished"]),
-    "never-pauses": ("ext/ext_object.c", "#define EXT_PAUSE_CHUNKS 256 ", "#define EXT_PAUSE_CHUNKS 0x40000000 ", 1,
+    "never-pauses": ("ext/ext_object.c", "    if (ext_now() < p->due) return 0;\n",
+                     "    if (p->due != 0) return 0;\n", 1,
                      ["test_threads.py::test_a_signal_interrupts_a_long_update_and_the_keys_before_it_stay",
                       "test_threads.py::test_a_signal_interrupts_a_long_add_fixed[concurrent]",
                       "test_threads.py::test_a_signal_interrupts_a_long_add_fixed[plain]",
-                      "test_threads.py::test_other_threads_run_during_a_long_update_over_a_c_iterable"]),
+                      "test_threads.py::test_other_threads_run_during_a_long_update_over_a_c_iterable",
+                      "test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[update-BloomFilter]"]),
+    # The defect found by the heavy gate round: a pause every few milliseconds, whatever the switch interval.
+    "pace-ignores-the-switch-interval": ("ext/ext_object.c", "    double ns = 1.5e9 * seconds;\n",
+                                         "    double ns = 1.5e9 * (seconds > 0 ? 0.003 : 0.003);\n", 1,
+                                         ["test_pacing.py::test_a_long_update_pauses_no_sooner_than_one_and_a_half_"
+                                          "switch_intervals",
+                                          "test_pacing.py::test_the_pace_stays_within_half_a_millisecond_and_a_tenth_"
+                                          "of_a_second"]),
+    "pace-of-less-than-one-interval": ("ext/ext_object.c", "    double ns = 1.5e9 * seconds;\n",
+                                       "    double ns = 0.9e9 * seconds;\n", 1,
+                                       ["test_pacing.py::test_a_long_update_pauses_no_sooner_than_one_and_a_half_"
+                                        "switch_intervals"]),
+    "pace-counted-from-the-last-pause": ("ext/ext_object.c", "    p->due = ext_now() + p->period;\n    return rc;\n",
+                                         "    p->due += p->period;\n    return rc;\n", 1,
+                                         ["test_pacing.py::test_with_a_thread_waiting_every_pause_hands_the_gil_over"]),
+    "pace-without-upper-limit": ("ext/ext_object.c", "#define EXT_PACE_MAX_NS INT64_C(100000000) ",
+                                 "#define EXT_PACE_MAX_NS INT64_C(100000000000) ", 1,
+                                 ["test_pacing.py::test_the_pace_stays_within_half_a_millisecond_and_a_tenth_of_a_second"]),
+    "pace-without-lower-limit": ("ext/ext_object.c", "#define EXT_PACE_MIN_NS INT64_C(500000) ",
+                                 "#define EXT_PACE_MIN_NS INT64_C(1) ", 1,
+                                 ["test_pacing.py::test_the_pace_stays_within_half_a_millisecond_and_a_tenth_of_a_second"]),
+    "contains-many-never-pauses": ("ext/ext_filter.c",
+                                   "        if (!stop && ext_pace(&pacer, &attached) < 0) stop = 1;\n",
+                                   "        if (0 && ext_pace(&pacer, &attached) < 0) stop = 1;\n", 1,
+                                   ["test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[contains_many-"
+                                    "BloomFilter]"]),
+    "scalable-update-never-pauses": ("ext/ext_scalable.c",
+                                     "        if (!stop && rc == 0 && ext_pace(&pacer, &attached) < 0) break;\n",
+                                     "        if (0 && ext_pace(&pacer, &attached) < 0) break;\n", 1,
+                                     ["test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[update-"
+                                      "ScalableBloomFilter]"]),
+    "scalable-contains-many-never-pauses": ("ext/ext_scalable.c",
+                                            "        if (!stop && ext_pace(&pacer, &attached) < 0) stop = 1;\n",
+                                   "        if (0 && ext_pace(&pacer, &attached) < 0) stop = 1;\n", 1,
+                                            ["test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace["
+                                             "contains_many-ScalableBloomFilter]"]),
+    "scalable-fixed-never-pauses": ("ext/ext_scalable.c",
+                                    "        if (done < fx->n && ext_pace(&pacer, &attached) < 0) return -1;\n",
+                                    "        if (0 && ext_pace(&pacer, &attached) < 0) return -1;\n", 1,
+                                    ["test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[add_fixed-"
+                                     "ScalableBloomFilter]",
+                                     "test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[count_fixed-"
+                                     "ScalableBloomFilter]"]),
+    "fixed-never-pauses": ("ext/ext_fixed.c", "        if (done < fx->n && ext_pace(&pacer, &ts) < 0) {",
+                           "        if (0 && ext_pace(&pacer, &ts) < 0) {", 1,
+                           ["test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[add_fixed-BloomFilter]",
+                            "test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[count_fixed-BloomFilter]"]),
     "checksum-of-moving-bits": ("core/rbf_format.c", "rbf_checksum64(body, (size_t)p->payload_bytes)",
                                 "rbf_checksum64(payload, (size_t)p->payload_bytes)", 1,
                                 ["test_threads.py::test_a_snapshot_taken_while_keys_are_added_loads_and_holds_what_"

@@ -14,9 +14,9 @@
  *
  * Readers never lock. */
 #include <sched.h>
+#include <time.h>
 
 #define EXT_CHUNK 256
-#define EXT_PAUSE_CHUNKS 256 /* a long call pauses every 65,536 keys: a few milliseconds */
 #define EXT_DETACH_MIN 4096  /* items from which a call is worth running without the GIL */
 
 typedef struct {
@@ -149,12 +149,59 @@ static inline int ext_apply(ext_filter *self, const rbf_pair *pairs, size_t n, i
     return 1;
 }
 
-/* A long call stops here every EXT_PAUSE_CHUNKS chunks, outside any write section: pending
- * signal handlers run, and on a build with a GIL the other threads get a turn (T6).
+/* ---- the pauses of a long call (SPEC T6, T6a) ------------------------------------------------
+ *
+ * A call that works through many keys lets go of the GIL from time to time, outside any write
+ * section: pending signal handlers run and other threads get a turn. How often matters. The
+ * interpreter hands the GIL over for certain only to a thread that has waited one switch
+ * interval and asked for it; every release wakes the waiting threads and starts their wait
+ * again. A call that pauses more often than the interval therefore never lets them ask, and
+ * they get the GIL only by winning a race against the call taking it back. So a pause is due
+ * 1.5 switch intervals after the call last got the GIL: by then whoever waits has asked, and the
+ * release does not return before they have it. Nothing is lost when nobody waits. */
+#define EXT_PACE_MIN_NS INT64_C(500000)    /* however small the interval: not a pause per chunk */
+#define EXT_PACE_MAX_NS INT64_C(100000000) /* however large: signals are looked at 10 times a second */
+
+typedef struct {
+    int64_t period; /* ns from getting the GIL to the next pause; 0 until the call has begun */
+    int64_t due;    /* when the next pause is due, on the monotonic clock */
+} ext_pacer;
+
+static unsigned long ext_pauses; /* how many there have been: read by a test hook */
+
+static int64_t ext_now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * INT64_C(1000000000) + (int64_t)t.tv_nsec;
+}
+
+/* Reads the switch interval and starts the clock. Needs the GIL and no exception pending. */
+static void ext_pacer_begin(ext_pacer *p) {
+    double seconds = 0.005;
+    PyObject *get = PySys_GetObject("getswitchinterval"); /* borrowed */
+    PyObject *value = get == NULL ? NULL : PyObject_CallNoArgs(get);
+    if (value != NULL) seconds = PyFloat_AsDouble(value);
+    Py_XDECREF(value);
+    PyErr_Clear(); /* a sys without the function, or with another in its place: the default interval */
+    double ns = 1.5e9 * seconds;
+    p->period = !(ns >= (double)EXT_PACE_MIN_NS)  ? EXT_PACE_MIN_NS
+                : ns > (double)EXT_PACE_MAX_NS ? EXT_PACE_MAX_NS
+                                               : (int64_t)ns;
+    p->due = ext_now() + p->period;
+}
+
+/* Called between chunks by a call that has more to do. The first time it only begins (a call
+ * that runs detached has begun before letting go of the GIL); later it pauses if a pause is due.
  * *ts is the saved thread state if the caller runs detached, NULL if it holds the GIL; the
- * caller continues as it came. Returns -1 with an exception set if a handler raised. */
-static int ext_pause(PyThreadState **ts) {
+ * caller continues as it came. Returns -1 with an exception set if a signal handler raised. */
+static int ext_pace(ext_pacer *p, PyThreadState **ts) {
+    if (p->period == 0) {
+        ext_pacer_begin(p);
+        return 0;
+    }
+    if (ext_now() < p->due) return 0;
     int detached = *ts != NULL;
+    __atomic_fetch_add(&ext_pauses, 1, __ATOMIC_RELAXED);
     if (detached) PyEval_RestoreThread(*ts);
     int rc = PyErr_CheckSignals();
     PyThreadState *saved = PyEval_SaveThread();
@@ -163,6 +210,7 @@ static int ext_pause(PyThreadState **ts) {
     } else {
         PyEval_RestoreThread(saved);
     }
+    p->due = ext_now() + p->period;
     return rc;
 }
 

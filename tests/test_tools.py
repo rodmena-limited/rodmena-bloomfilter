@@ -1,6 +1,9 @@
 """Self-tests for the gate tools. Each plants a defect the tool must report (Q3, Q5, method)."""
+import os
 import pathlib
 import shutil
+import signal
+import subprocess
 import sys
 
 import pytest
@@ -197,7 +200,59 @@ def test_coverage_reset_removes_only_gcda_files(tmp_path):
     assert sorted(p.name for p in tmp_path.rglob("*") if p.is_file()) == ["keep.c", "x.gcno"]
 
 
+import harness_run  # noqa: E402
 import mutate  # noqa: E402
+
+# A harness that keeps a file in the directory it is given: "hang" then never ends, "grow" makes
+# the file 2 MiB, anything else leaves it at one byte and exits 0.
+FILE_HOLDER = r'''#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+    char path[4096];
+    snprintf(path, sizeof path, "%s/held", getenv("RBF_TEST_TMP"));
+    int fd = open(path, O_CREAT | O_WRONLY, 0600);
+    if (fd < 0 || write(fd, "x", 1) != 1) return 3;
+    puts("holding");
+    fflush(stdout);
+    if (argc > 1 && argv[1][0] == 'h') for (;;) pause();
+    if (argc > 1 && argv[1][0] == 'g') return ftruncate(fd, 2 << 20) != 0 ? 4 : 0;
+    return 0;
+}
+'''
+
+
+def file_holder(tmp_path):
+    if shutil.which("cc") is None:
+        pytest.skip("NOT RUN: no C compiler is installed")
+    make_tree(tmp_path, {"holder.c": FILE_HOLDER})
+    subprocess.run(["cc", "-o", str(tmp_path / "holder"), str(tmp_path / "holder.c")], check=True)
+    return tmp_path / "holder"
+
+
+def test_a_harness_killed_while_it_holds_a_file_leaves_nothing(tmp_path):
+    holder, scratch = file_holder(tmp_path), tmp_path / "scratch"
+    done = harness_run.run([holder], scratch, env=os.environ)
+    assert (done.returncode, done.stdout) == (0, "holding\n")  # it did make its file there: exit 3 if it could not
+    assert not scratch.exists()
+    with pytest.raises(subprocess.TimeoutExpired) as stopped:
+        harness_run.run([holder, "hang"], scratch, env=os.environ, timeout=1)
+    assert stopped.value.stdout in ("holding\n", b"holding\n")  # killed with the file open
+    assert not scratch.exists()
+    (scratch / "left by an earlier run").mkdir(parents=True)
+    assert harness_run.run([holder], scratch, env=os.environ).returncode == 0
+    assert not scratch.exists()
+
+
+def test_a_harness_cannot_grow_a_file_past_the_limit(tmp_path):
+    holder, scratch = file_holder(tmp_path), tmp_path / "scratch"
+    assert harness_run.run([holder, "grow"], scratch, env=os.environ, limit=4 << 20).returncode == 0
+    stopped = harness_run.run([holder, "grow"], scratch, env=os.environ, limit=1 << 20)
+    assert stopped.returncode == -signal.SIGXFSZ
+    assert not scratch.exists()
+    assert harness_run.FILE_LIMIT == 1 << 30
+
 
 C_SNIPPET = '''#include <a + b>
 static int f(int a, int b) {   /* a == b in a comment */
@@ -221,7 +276,7 @@ def test_mutation_apply_changes_exactly_one_token():
     site = mutate.sites(C_SNIPPET)[0]
     mutated = mutate.apply(C_SNIPPET, site)
     assert mutated.splitlines()[3] == "    if (a != b && a <= 10) return a + b;"
-    assert [a for a, b in zip(C_SNIPPET.splitlines(), mutated.splitlines()) if a != b] == [
+    assert [a for a, b in zip(C_SNIPPET.splitlines(), mutated.splitlines(), strict=False) if a != b] == [
         "    if (a == b && a <= 10) return a + b;"]
 
 
@@ -261,7 +316,8 @@ def test_mutation_runner_kills_the_tested_line_and_reports_the_untested_survivor
         (7, "0", "1"), (7, "<", "<="), (7, "4", "5"), (7, "++", "--"), (7, "+=", "-="),
     ]
     results = mutate.run(cfg, all_sites, jobs=2)
-    verdicts = dict(zip(described, (results[mutate.mutant_id(m)] for m in all_sites)))
+    verdicts = dict(zip(described, (results[mutate.mutant_id(m)] for m in all_sites), strict=False))
+    assert sorted(p.name for p in cfg.work.glob("tmp*")) == []  # each run's own directory went with the run
     assert verdicts[(1, "+", "-")] == "killed"
     assert verdicts[(2, "==", "!=")] == "survived"
     assert verdicts[(4, "+", "-")] == "identical" and verdicts[(4, "2", "3")] == "identical"

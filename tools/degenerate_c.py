@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import sys
 
+import harness_run
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "out" / "degenerate-c"
 STORAGE = "core/rbf_storage.c"
@@ -94,8 +96,8 @@ def run(name, command):
     built = subprocess.run(build, shell=True, cwd=ROOT, capture_output=True, text=True, check=False)
     if built.returncode != 0:
         raise SystemExit(f"{name}: build failed\n{built.stderr[-1500:]}")
-    done = subprocess.run([str(base / "test_core"), tests], cwd=ROOT, capture_output=True, text=True, timeout=900,
-                          env={"PATH": "/usr/bin:/bin", **env}, check=False)
+    done = harness_run.run([base / "test_core", tests], base / "tmp", cwd=ROOT, timeout=900,
+                           env={"PATH": "/usr/bin:/bin", **env})
     last = (done.stdout.strip().splitlines() or ["(no output)"])[-1]
     detected = done.returncode == 1 and " 0 failures" not in last
     print(f"{'DETECTED' if detected else 'MISSED  '} {name}: exit {done.returncode}; {last}")
@@ -112,8 +114,8 @@ def main(argv):
     if sound.returncode != 0:
         raise SystemExit(f"the unbroken harness does not build\n{sound.stderr[-1500:]}")
     for tests, env in sorted({(DEFECTS[n][3], tuple(DEFECTS[n][4].items())) for n in names}):
-        clean = subprocess.run([str(ROOT / "out" / "test_core"), tests], cwd=ROOT, capture_output=True, text=True,
-                               timeout=900, env={"PATH": "/usr/bin:/bin", **dict(env)}, check=False)
+        clean = harness_run.run([ROOT / "out" / "test_core", tests], OUT / "tmp-control", cwd=ROOT, timeout=900,
+                                env={"PATH": "/usr/bin:/bin", **dict(env)})
         if clean.returncode != 0 or " 0 failures" not in clean.stdout or clean.stdout.startswith("0 tests"):
             print(f"degenerate-c: CONTROL FAILED - the unbroken harness does not pass '{tests}'")
             return 1

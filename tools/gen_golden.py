@@ -74,7 +74,7 @@ def render_scalable():
         m.add(key)
     stages = [(inserted, decoder.build(k=s.k, grid=GRID + 88 + 8 * i, seed=SEED, capacity=SCALABLE_INITIAL << i,
                                        payload=s.payload()))
-              for i, (s, inserted) in enumerate(zip(m.stages, m.inserted))]
+              for i, (s, inserted) in enumerate(zip(m.stages, m.inserted, strict=False))]
     return decoder.build_scalable(stage_kind=1, grid=GRID, seed=SEED, capacity=SCALABLE_INITIAL, stages=stages)
 
 

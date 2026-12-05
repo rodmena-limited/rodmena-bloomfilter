@@ -46,7 +46,7 @@ def stages(f):
 
 
 def popcount(data):
-    return bin(int.from_bytes(data, "little")).count("1")
+    return int.from_bytes(data, "little").bit_count()
 
 
 # --- G1, G9, G11: arguments and what the object reports -----------------------------------------------

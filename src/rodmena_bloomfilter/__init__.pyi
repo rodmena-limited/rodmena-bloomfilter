@@ -1,8 +1,8 @@
 import os
 from collections.abc import Iterable
-from typing import Literal, final
+from typing import Literal, TypeAlias, final
 
-from typing_extensions import Buffer, Self, TypeAlias
+from typing_extensions import Buffer, Self
 
 __all__ = [
     "BlockedBloomFilter",

@@ -37,7 +37,7 @@ def stage_maker(kind, seed):
 def snapshot_of(m, kind, grid, seed, initial):
     """What to_bytes() must return for the model's state, assembled by the independent decoder."""
     stages = []
-    for i, (stage, inserted) in enumerate(zip(m.stages, m.inserted)):
+    for i, (stage, inserted) in enumerate(zip(m.stages, m.inserted, strict=False)):
         common = {"grid": grid + 88 + 8 * i, "seed": seed, "capacity": initial << i, "payload": stage.payload()}
         if kind == "classic":
             stages.append((inserted, decoder.build(k=stage.k, **common)))

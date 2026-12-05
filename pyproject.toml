@@ -7,18 +7,25 @@ name = "rodmena-bloomfilter"
 dynamic = ["version"]
 description = "Fast Bloom filter family (classic, blocked, counting, scalable) with a C core and zero runtime dependencies"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Rodmena Limited" }]
 keywords = ["bloom filter", "probabilistic", "set membership", "mmap"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: C",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Free Threading :: 2 - Beta",
     "Programming Language :: Python :: Implementation :: CPython",
     "Typing :: Typed",
 ]
@@ -26,6 +33,7 @@ dependencies = []
 
 [project.urls]
 Homepage = "https://rodmena.com"
+Repository = "https://github.com/rodmena-limited/rodmena-bloomfilter"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
@@ -48,7 +56,7 @@ markers = [
 
 [tool.ruff]
 line-length = 120
-target-version = "py39"
+target-version = "py310"
 
 [tool.ruff.lint]
 # Explicit, so the result does not move with the linter's default rule set.
@@ -59,7 +67,7 @@ ignore = ["PLW2901"]   # reassigning a loop variable is used deliberately in the
 "tests/test_tools.py" = ["E501"]   # embedded junit XML fixtures
 
 [tool.cibuildwheel]
-build = "cp39-* cp310-* cp311-* cp312-* cp313-* cp314-* cp315-* cp314t-* cp315t-*"
+build = "cp310-* cp311-* cp312-* cp313-* cp314-* cp315-* cp314t-* cp315t-*"
 archs = ["x86_64"]
 container-engine = "podman"
 manylinux-x86_64-image = "manylinux_2_28"

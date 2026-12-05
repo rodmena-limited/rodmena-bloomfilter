@@ -34,6 +34,8 @@ import subprocess
 import sys
 import time
 
+import harness_run
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 KILL_RATE = 0.80
 EQUIVALENT_CAP = 0.10
@@ -157,8 +159,7 @@ def run_one(cfg, m, slot, timeout):
     subprocess.run([cfg.cc, *cfg.flags, str(obj), "-o", str(binary), "-lm", "-lpthread"],
                    check=True, capture_output=True)
     try:
-        rc = subprocess.run([str(binary)], capture_output=True, timeout=timeout, cwd=cfg.work,
-                            env=cfg.env, check=False).returncode
+        rc = harness_run.run([binary], cfg.work / f"tmp{slot}", env=cfg.env, timeout=timeout, cwd=cfg.work).returncode
     except subprocess.TimeoutExpired:
         return "timeout"
     return "survived" if rc == 0 else "killed"
@@ -171,7 +172,7 @@ def baseline_seconds(cfg):
     subprocess.run([cfg.cc, *cfg.flags, f"-I{cfg.include}", str(cfg.test_main), "-o", str(binary),
                     "-lm", "-lpthread"], check=True, capture_output=True)
     t0 = time.monotonic()
-    rc = subprocess.run([str(binary)], capture_output=True, cwd=cfg.work, env=cfg.env, check=False).returncode
+    rc = harness_run.run([binary], cfg.work / "tmp-base", env=cfg.env, cwd=cfg.work).returncode
     if rc != 0:
         raise SystemExit("mutation: the unmutated harness fails; fix the tests first")
     return time.monotonic() - t0

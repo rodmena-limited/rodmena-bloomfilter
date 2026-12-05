@@ -24,7 +24,7 @@ def ints(start, n):
 
 
 def popcount(data):
-    return bin(int.from_bytes(data, "little")).count("1")
+    return int.from_bytes(data, "little").bit_count()
 
 
 def worked(kind, k, units, payload):

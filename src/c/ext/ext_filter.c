@@ -146,20 +146,21 @@ static PyObject *ext_filter_update(PyObject *op, PyObject *keys) {
     ext_filter *self = (ext_filter *)op;
     rbf_pair pairs[EXT_CHUNK];
     PyThreadState *attached = NULL; /* update() never runs detached: it calls the iterator */
+    ext_pacer pacer = {0};
     size_t added = 0;
     int stop = 0, closed = 0;
     if (ext_is_closed(self)) return ext_raise_closed(self);
     if (ext_refuse_readonly(self)) return NULL;
     PyObject *it = ext_keys_iter(keys, "update");
     if (it == NULL) return NULL;
-    for (unsigned chunks = 1; !stop; chunks++) {
+    while (!stop) {
         /* Keys hashed before a failure are still added: update() stops at the bad key. */
         int n = ext_hash_chunk(it, self->params.seed, pairs, &stop);
         if (n > 0 && !ext_apply(self, pairs, (size_t)n, 0, &added)) {
             closed = 1; /* by the iterator or another thread; the chunks before this one are in */
             break;
         }
-        if (!stop && chunks % EXT_PAUSE_CHUNKS == 0 && ext_pause(&attached) < 0) break;
+        if (!stop && ext_pace(&pacer, &attached) < 0) break;
     }
     Py_DECREF(it);
     if (PyErr_Occurred()) return NULL;
@@ -171,6 +172,8 @@ static PyObject *ext_filter_contains_many(PyObject *op, PyObject *keys) {
     ext_filter *self = (ext_filter *)op;
     rbf_pair pairs[EXT_CHUNK];
     uint8_t flags[EXT_CHUNK];
+    PyThreadState *attached = NULL;
+    ext_pacer pacer = {0};
     int stop = 0;
     if (ext_is_closed(self)) return ext_raise_closed(self);
     PyObject *it = ext_keys_iter(keys, "contains_many");
@@ -182,6 +185,7 @@ static PyObject *ext_filter_contains_many(PyObject *op, PyObject *keys) {
         for (int i = 0; i < n && !PyErr_Occurred(); i++) {
             if (PyList_Append(out, flags[i] ? Py_True : Py_False) < 0) stop = 1;
         }
+        if (!stop && ext_pace(&pacer, &attached) < 0) stop = 1;
     }
     Py_DECREF(it);
     if (PyErr_Occurred()) Py_CLEAR(out);

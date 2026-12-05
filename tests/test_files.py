@@ -28,7 +28,7 @@ def ints(start, n):
 
 
 def header_of(data):
-    return dict(zip(decoder.FIELDS, decoder.HEADER.unpack_from(data.ljust(128, b"\0"), 0)))
+    return dict(zip(decoder.FIELDS, decoder.HEADER.unpack_from(data.ljust(128, b"\0"), 0), strict=False))
 
 
 def sealed(data, offset, fmt, value):

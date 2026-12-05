@@ -131,17 +131,18 @@ static PyObject *ext_scalable_update(PyObject *op, PyObject *keys) {
     ext_scalable *self = (ext_scalable *)op;
     rbf_pair pairs[EXT_CHUNK];
     PyThreadState *attached = NULL;
+    ext_pacer pacer = {0};
     rbf_status why = RBF_OK;
     size_t added = 0;
     int stop = 0, rc = 0;
     if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed();
     PyObject *it = ext_keys_iter(keys, "update");
     if (it == NULL) return NULL;
-    for (unsigned chunks = 1; !stop && rc == 0; chunks++) {
+    while (!stop && rc == 0) {
         /* Keys hashed before a failure are still added: update() stops at the key that failed. */
         int n = ext_hash_chunk(it, self->core.params.seed, pairs, &stop);
         if (n > 0) rc = ext_scalable_apply(self, pairs, (size_t)n, &added, &why);
-        if (!stop && rc == 0 && chunks % EXT_PAUSE_CHUNKS == 0 && ext_pause(&attached) < 0) break;
+        if (!stop && rc == 0 && ext_pace(&pacer, &attached) < 0) break;
     }
     Py_DECREF(it);
     if (PyErr_Occurred()) return NULL;
@@ -151,6 +152,8 @@ static PyObject *ext_scalable_update(PyObject *op, PyObject *keys) {
 static PyObject *ext_scalable_contains_many(PyObject *op, PyObject *keys) {
     ext_scalable *self = (ext_scalable *)op;
     rbf_pair pairs[EXT_CHUNK];
+    PyThreadState *attached = NULL;
+    ext_pacer pacer = {0};
     int stop = 0;
     if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed();
     PyObject *it = ext_keys_iter(keys, "contains_many");
@@ -161,6 +164,7 @@ static PyObject *ext_scalable_contains_many(PyObject *op, PyObject *keys) {
         for (int i = 0; i < n && !PyErr_Occurred(); i++) {
             if (PyList_Append(out, rbf_scalable_contains(&self->core, pairs[i]) ? Py_True : Py_False) < 0) stop = 1;
         }
+        if (!stop && ext_pace(&pacer, &attached) < 0) stop = 1;
     }
     Py_DECREF(it);
     if (PyErr_Occurred()) Py_CLEAR(out);
@@ -173,9 +177,10 @@ static Py_ssize_t ext_scalable_fixed_run(ext_scalable *self, const ext_fixed *fx
     rbf_pair pairs[EXT_CHUNK];
     const uint8_t *data = fx->view.buf;
     PyThreadState *attached = NULL;
+    ext_pacer pacer = {0};
     rbf_status why = RBF_OK;
     size_t total = 0, done = 0;
-    for (unsigned chunks = 1; done < fx->n; chunks++) {
+    while (done < fx->n) {
         size_t n = fx->n - done < EXT_CHUNK ? fx->n - done : EXT_CHUNK;
         rbf_hash_fixed(data + done * fx->itemsize, fx->itemsize, n, self->core.params.seed, fx->domain, pairs);
         if (writing) {
@@ -192,7 +197,7 @@ static Py_ssize_t ext_scalable_fixed_run(ext_scalable *self, const ext_fixed *fx
             }
         }
         done += n;
-        if (done < fx->n && chunks % EXT_PAUSE_CHUNKS == 0 && ext_pause(&attached) < 0) return -1;
+        if (done < fx->n && ext_pace(&pacer, &attached) < 0) return -1;
     }
     return (Py_ssize_t)total;
 }

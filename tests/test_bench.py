@@ -34,7 +34,7 @@ def test_int_keys_are_distinct_large_and_non_negative():
 @pytest.mark.parametrize("kind", scenarios.KEY_KINDS)
 def test_keys_are_fresh_objects_and_disjoint_ranges_do_not_overlap(kind):
     a, again, b = (scenarios.make_keys(kind, s, 1000) for s in (0, 0, 1000))
-    assert a == again and all(x is not y for x, y in zip(a, again))
+    assert a == again and all(x is not y for x, y in zip(a, again, strict=False))
     assert set(a).isdisjoint(b)
 
 

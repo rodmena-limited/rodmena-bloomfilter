@@ -46,7 +46,7 @@ def test_contains_fixed_and_count_fixed_equal_contains_many(n):
     f = BloomFilter(20_000, 2**-20)
     present, absent = items(n, 6), items(n, 6, start=1_000_000)
     f.update(present)
-    mixed = [key for pair in zip(present, absent) for key in pair]
+    mixed = [key for pair in zip(present, absent, strict=False) for key in pair]
     flags = f.contains_fixed(b"".join(mixed), 6)
     assert type(flags) is bytes
     assert flags == bytes(f.contains_many(mixed))

@@ -32,7 +32,7 @@ MAGIC = b"RDMNBLM\0"
 def decode(data):
     """Every field of a snapshot, without checking any of them."""
     data = bytes(data)
-    out = dict(zip(FIELDS, HEADER.unpack_from(data, 0)))
+    out = dict(zip(FIELDS, HEADER.unpack_from(data, 0), strict=False))
     end = 128 + out["payload_bytes"]
     out["payload"] = data[128:end]
     out["payload_sum"] = struct.unpack_from("<Q", data, end)[0] if len(data) >= end + 8 else None
@@ -41,7 +41,7 @@ def decode(data):
 
 
 def popcount(data):
-    return bin(int.from_bytes(data, "little")).count("1")
+    return int.from_bytes(data, "little").bit_count()
 
 
 def checksum(data):
@@ -76,7 +76,7 @@ def decode_scalable(data):
         8 bytes    XXH3-64 of everything after the header
     """
     data = bytes(data)
-    out = dict(zip(FIELDS, HEADER.unpack_from(data, 0)))
+    out = dict(zip(FIELDS, HEADER.unpack_from(data, 0), strict=False))
     at, stages = 128, []
     for _ in range(out["units"]):
         inserted = struct.unpack_from("<Q", data, at)[0]

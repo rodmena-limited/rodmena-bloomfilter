@@ -5,7 +5,8 @@ Status: living document. Any change is recorded as a comment on #1 and made here
 same commit.
 
 `rodmena-bloomfilter` (import `rodmena_bloomfilter`) is a C-core Bloom filter family for
-CPython 3.9-3.15 on Linux x86_64 with zero runtime dependencies.
+CPython 3.10-3.15 on Linux x86_64 with zero runtime dependencies. (Python 3.9, end of life,
+was supported until 2026-12-05 and dropped before the first release by the owner's decision.)
 
 ## 1. EARS requirements
 
@@ -96,6 +97,21 @@ Each requirement has an ID. Tests name the ID they verify.
 - **T6** (EVENT) When `update` runs over >= 10^6 keys from an iterable implemented in C, other
   Python threads shall make progress during it, and a pending signal shall interrupt it, with
   the keys before the interruption added. A signal shall likewise interrupt a long `add_fixed`.
+- **T6a** (STATE, added at M11, ticket #15) While a call works through keys for longer than
+  1.5 x the interpreter's switch interval (`sys.getswitchinterval()`, read after the call's
+  first chunk of 256 keys), it shall pause - look at pending signals and release the GIL -
+  no earlier than 1.5 x that interval after it last obtained the GIL and no later than that
+  plus one chunk; the period is kept within [0.5 ms, 100 ms]. This holds for `update`,
+  `contains_many`, `add_fixed`, `contains_fixed` and `count_fixed` of every class. (Before
+  M11 the pause came every 65,536 keys, about 4.8 ms: just under the default interval of
+  5 ms, so that the waiting thread's request for the GIL was never made; and `contains_many`
+  did not pause at all.)
+- **T6b** (UBIQ, measured, ticket #15) On a build with a GIL, another thread's longest wait
+  during `update(range(3 * 10^6))` shall be at most 2.5 x its longest wait during a
+  pure-Python loop of the same duration (medians over 40 paired runs).
+- **T6c** (EVENT, ticket #15) When `update` runs over 3 x 10^6 keys from a C iterable in 10
+  successive calls on a build with a GIL, another thread shall run in every eighth of every
+  call; and with a thread waiting, at least three pauses in four shall hand the GIL over.
 - **T7** (UNWNT) If `clear()` is called on a `concurrent=True` filter, then the library shall
   raise `ValueError`.
 - **T8** (UBIQ) On free-threaded builds, importing the library shall not enable the GIL.
@@ -253,6 +269,16 @@ TECHNICAL PROBLEMS: (1) estimators that match each variant's way of setting bits
 SOLUTION DOMAINS: Swamidass & Baldi 2007 (cardinality from fill: n = -(m/k) ln(1 - X/m)); the block model of SPEC 3.3 for Blocked; Python data model (number protocol for | &, __copy__/__deepcopy__/__reduce__); the snapshot format as the one serialisation.
 ALTERNATIVES: decided in SPEC 4 (rows Set operations, Pickle / copy, Stats). New at M9: pickle through a module function `_unpickle(cls, snapshot, concurrent)` that accepts only our classes [CHOSEN] vs `cls.from_bytes` as the reduce callable [REJECTED: cannot carry the mode] vs functools.partial [REJECTED: an import at pickling time for the same effect]. Scalable estimate_count = its exact inserted count [CHOSEN: it has one] vs the fill formula per stage [REJECTED: less accurate than a number already kept]. Statistics use libm (log1p, pow) [CHOSEN: they are estimates; libm is on the allowed list] vs fixed-point [REJECTED: no requirement for bit-identical estimates].
 
+### Release artifacts (added at M11, ticket #13)
+
+- R1 (UBIQ) One heavy gate round shall have run on the tree the artifacts are built from, with every step recorded: Q1 coverage, ASan+UBSan, TSan, valgrind, static analysis, Q2 mutation, the slow tests, every planted defect (Python, C, fuzz, free-threaded), fuzzing for 900 s per harness, the dev suites on 3.9, 3.14t and 3.15t, and the installed-wheel suite on nine interpreters.
+- R2 (UBIQ) The source distribution shall be built once, and every wheel from that source distribution, by cibuildwheel 4.3.5 under podman: CPython 3.10 to 3.15 and the free-threaded 3.14 and 3.15, x86_64, for manylinux_2_28 and musllinux_1_2 - 16 wheels. Each wheel's whole test suite shall pass inside its build container, against the installed wheel, from outside the source tree.
+- R3 (UBIQ) Every wheel shall contain no `.c` or `.h` file and no test hook, need no shared library outside the allowed list (U1), and carry the type stubs and `py.typed`.
+- R4 (UBIQ) The artifacts shall carry version 1.0.0, the name `rodmena-bloomfilter`, `Requires-Python >=3.10`, no dependency, the Apache-2.0 licence with LICENSE and NOTICE, and the README as their description; `twine check` shall pass on all 17 files.
+- R5 (UBIQ) F1-F3 shall be measured once more with the manylinux-built cp313 wheel, as the requirement words it.
+- R7 (UBIQ, added 2026-12-05) The library shall support CPython 3.10 and later only: `requires-python = ">=3.10"`, no cp39 wheel, no 3.9 interpreter in the dev or installed-wheel runs, and no code or test branch that exists only for 3.9. The heavy round of R1 ran before this decision and so includes 3.9 (dev suite and installed wheel); its 3.9 results are recorded but no longer gate the release. After the change the fast checks and the dev and installed-wheel suites on 3.10 shall be run again, 3.10 now being the oldest interpreter.
+- R6 (UBIQ) RELEASE.md shall list the artifacts with their SHA-256, the commit they were built from, the gate results, what was not verified, and the steps that remain for a person: reviewing, uploading. Nothing shall be uploaded.
+
 ### Performance
 
 Measured on CPython 3.13 (GIL build), the manylinux-built wheel, one pinned CPU, counters via
@@ -288,6 +314,12 @@ Scenario table (frozen at M0, before any filter code exists):
   valgrind shall report zero findings.
 - **Q5** (UBIQ) No hand-written source file shall exceed 500 lines (vendored, generated and
   fixture files exempt).
+- **Q6** (UBIQ, added at M11, ticket #14) The C test harness and the runners that start it
+  (mutation, planted defects) shall keep their files under the project's `out/` directory,
+  never the system's temporary directory. When a run under the mutation or planted-defect
+  runner ends in any way - pass, failed check, sanitizer report, timeout - its directory shall
+  be removed before the next run starts; and a harness that grows a file past 1 GiB shall be
+  stopped by the kernel (`RLIMIT_FSIZE`), which counts as killed.
 
 ## 2. Synthesis record
 
@@ -342,7 +374,7 @@ Scenario table (frozen at M0, before any filter code exists):
 | Process lock | `flock` + explicit unlock + fd registry closed in the fork child + `MADV_DONTFORK` | `flock` alone: a forked child pins the lock (measured). POSIX `fcntl` locks: dropped when any fd for the file is closed; no same-process exclusion. |
 | File creation | `posix_fallocate` + link into place | Sparse `ftruncate`: ENOSPC arrives as SIGBUS at write time. |
 | Build | One translation unit, `-march=x86-64` everywhere | LTO: slower builds, toolchain variance. Per-file flags: setuptools applies one flag set per extension. Local default `-march`: newer than the release image. |
-| Wheels | Per-version, x86_64, cibuildwheel 4.3.5 | abi3: drops 3.9/3.10 and the fastest call conventions. aarch64: cannot be verified here. |
+| Wheels | Per-version, x86_64, cibuildwheel 4.3.5 | abi3: drops 3.10 (3.9 too, while it was supported) and the fastest call conventions. aarch64: cannot be verified here. |
 | Perf evidence | Instruction counts + paired cycle ratios, three outcomes | Wall-clock medians: spread 33-85 % on this machine. |
 | Mutation | Seeded random operator mutation, seed committed first | Hand-picked mutant list: self-serving. |
 
@@ -945,3 +977,85 @@ Added at M10 (ticket #12) - closed on the fast checks only (heavy gates pending,
   the call, not for a bound on the wait: the test now requires the other thread to have run in
   at least three of the call's four quarters. Shown able to fail: planted defect
   `never-pauses` (the thread then runs in none).
+
+Added at M11 (tickets #13, #14, #15) - the heavy gate round, what it found, and the release:
+
+- The heavy round (R1) ran once, on commit `7d1fcb9`, on a machine that another project kept
+  busy (load average 3 to 6), in 3 h 25 min. Results:
+
+  | Step | Result |
+  |---|---|
+  | Coverage (Q1) | core 97.9 % lines, 94.3 % branches; binding 98.9 % lines, 85.0 % branches |
+  | ASan + UBSan, Python suite | 1186 passed, 26 skipped, nothing reported |
+  | TSan, C harness | 121 tests, 2938 checks, nothing reported |
+  | valgrind, C harness | 121 tests, 2938 checks, nothing reported |
+  | clang --analyze, clang-tidy | nothing reported (core and binding) |
+  | Assertion density (Q3) | 5.22 over 471 tests |
+  | Suite with the slow tests | 1233 passed, 16 skipped |
+  | Planted defects, Python-visible | 61 of 61 detected |
+  | Planted defects, C harness | 19 of 19 detected |
+  | Planted decoder bugs under fuzzing | **10 of 11** - see below |
+  | Fuzzing, 900 s per harness | nothing reported |
+  | Mutation (Q2) | killed 258, timeout 9, survived 28, equivalent 2: rate 0.911 |
+  | Dev suites | 3.9: 1214 passed; 3.14t: 1219; 3.15t: 1219 |
+  | Planted defects on 3.14t without the GIL | 8 of 8 detected |
+  | Installed wheel, nine interpreters | 3.10 to 3.15, 3.14t, 3.15t passed (1052 or 1054 each); **3.9: 1 failed** - see below |
+
+- Finding 1 (ticket #15, a defect of the library): a long call starved other threads on
+  builds with a GIL. It paused every 65,536 keys - about 4.8 ms for ints - and the
+  interpreter's switch interval is 5 ms. CPython hands the GIL over for certain only to a
+  thread whose timed wait has run out and which has then asked for it; every release wakes
+  the waiting threads and their wait starts again, so with pauses faster than the interval the
+  request was never made and the other thread got the GIL only when it won the race against
+  the call taking it back. Measured before the fix (3.10.22, 120 paired runs): the other
+  thread's longest wait during `update(range(3 * 10^6))` had a median of 57 ms (worst 159);
+  during a pure-Python loop of the same length 13 ms (worst 66); it missed a whole quarter of
+  the call in 22 of 120 updates and in none of the Python loops. `contains_many` did not pause
+  at all: no other thread ran and no signal was seen until it returned. Fixed by T6a: pauses
+  are paced by the clock, 1.5 switch intervals after the call last got the GIL. After the fix
+  (3.13.7, 40 paired runs): median 11 ms (worst 45) against 5 ms (worst 27) for Python.
+  The round saw it as one failure of
+  `test_other_threads_run_during_a_long_update_over_a_c_iterable` on the installed 3.9 wheel.
+- Test amendment 16 was a mistake, and is undone (amendment 17, in the same commit as the
+  fix). The first failure of that test, at M10, was put down to the busy machine and the test
+  was loosened from "never waits a third of the call" to "runs in three quarters of four".
+  It was this defect. The bound is back next to the loosened one; both hold with the fix. The
+  lesson is recorded on the ticket: a timing test that fails once on a loaded machine is
+  measured against a control (here, Python code doing the same) before it is touched.
+- Finding 2 (ticket #14, test tooling): the mutation runner started the C harness from a
+  directory without `out/`, so the harness fell back to the system's temporary directory; a
+  mutant that got a size wrong made a file of 6.6 to 9.0 GiB (holes are filled since H6), was
+  stopped by the runner's timeout, and nothing removed the file. Three mutation runs left
+  22.6 GiB in `/tmp` and filled the owner's disk. Q6 is the answer; the harness no longer has
+  a fallback to `/tmp`.
+- Finding 3 (test tooling): the planted off-by-one at the lower bound of the rate
+  (`grid-lower-bound-off-by-one`) was missed by the fuzzer in one 60 s run and found in
+  another, within the same round. The recipe harness was seeded with the 136-byte images of
+  the other harnesses and allowed inputs of 4096 bytes: most mutations fell on bytes it reads
+  as payload. It now has seeds that are recipes (16 bytes) and inputs of at most 64 bytes.
+  Time to find that defect, 12 runs after the change: 2 to 20 s, median 5; its budget
+  stays 60 s. With short seeds alone, and 4096-byte inputs, it was 9 of 10 within 60 s.
+- Python 3.9 was dropped by the owner's decision during the round (R7): the 3.9 rows above are
+  history. The oldest interpreter is 3.10.
+- After the round the binding changed (the pacing of T6a), and tests and tools; nothing under
+  `src/c/core` did. Run again on the changed tree: the C harness, the analyzers, lint, density,
+  the suite with its slow tests, ASan + UBSan, coverage, both planted-defect tables (12 new
+  entries for the pacing code), the planted decoder bugs (11 of 11), fuzzing for 120 s per
+  harness, the dev suites on 3.10, 3.14t and 3.15t, and the whole suite inside every wheel's
+  build container (R2). The results of these, the artifacts and their hashes are in
+  `RELEASE.md` at the top of the repository, written after the wheels were built - this file is
+  inside the source distribution and cannot describe it.
+- Not run again after the fix: the full mutation run (a sample of 24 mutants went through the
+  changed runner: 20 killed, 1 timeout, 2 survived, 1 identical, nothing left behind), valgrind
+  and TSan (they see the core and the C harness only, which did not change but for where the
+  harness puts its files), and fuzzing for 900 s.
+- T6a rests on how CPython's GIL is handed over (a waiting thread asks after one interval; a
+  release then waits for it). That was read in the 3.10 source and confirmed by measurement on
+  3.10, 3.12 and 3.13; on 3.11, 3.14 and 3.15 with a GIL only the tests of T6c speak for it.
+- The switch interval is read once per call: a call does not notice it being changed meanwhile.
+- A signal interrupting a long call is tested for `update` and `add_fixed`. `contains_many`,
+  `contains_fixed` and `count_fixed` are tested to pause at the same pace, not to be interrupted.
+- On free-threaded builds T6b and T6c do not apply (no GIL) and are not run; the pauses are
+  counted there as everywhere.
+- The classifier is "Development Status :: 4 - Beta": the format is frozen from 1.0.0, but
+  nothing has run this library in production.

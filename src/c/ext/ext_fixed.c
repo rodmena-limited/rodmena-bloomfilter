@@ -54,11 +54,13 @@ static Py_ssize_t ext_fixed_run(ext_filter *self, const ext_fixed *fx, int writi
     const uint8_t *data = fx->view.buf;
     size_t total = 0, done = 0;
     int closed = 0, interrupted = 0;
+    ext_pacer pacer = {0};
     /* Without the GIL where nothing needs it: tests, and adds to a concurrent filter. A short
      * call keeps it: getting the GIL back can take longer than the call. */
     int detached = fx->n >= EXT_DETACH_MIN && (!writing || self->concurrent);
+    if (detached) ext_pacer_begin(&pacer);
     PyThreadState *ts = detached ? PyEval_SaveThread() : NULL;
-    for (unsigned chunks = 1; done < fx->n; chunks++) {
+    while (done < fx->n) {
         size_t n = fx->n - done < EXT_CHUNK ? fx->n - done : EXT_CHUNK;
         rbf_hash_fixed(data + done * fx->itemsize, fx->itemsize, n, self->params.seed, fx->domain, pairs);
         if (!writing) {
@@ -69,7 +71,7 @@ static Py_ssize_t ext_fixed_run(ext_filter *self, const ext_fixed *fx, int writi
             break;
         }
         done += n;
-        if (done < fx->n && chunks % EXT_PAUSE_CHUNKS == 0 && ext_pause(&ts) < 0) {
+        if (done < fx->n && ext_pace(&pacer, &ts) < 0) {
             interrupted = 1;
             break;
         }

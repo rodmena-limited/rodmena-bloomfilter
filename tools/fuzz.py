@@ -92,20 +92,42 @@ def build_commands():
     return out
 
 
-def corpus(directory):
+def recipes():
+    """Seeds for the fields harness, which reads a recipe and not an image (see fz_build): one of
+    16 bytes for each kind, file type and way of sizing, with a single edit that changes nothing
+    (the version, set to 1). Short seeds keep the search on the recipe: with the 136-byte images
+    of the other harnesses as seeds, most mutations fell on what the harness reads as payload, and
+    a planted off-by-one behind a two-byte field was missed in one 60 s run of two."""
+    edit = bytes([0, 0]) + (1).to_bytes(8, "little")
+    for flags in range(32):  # bit 0: Blocked stages (Scalable), 1: live file, 2: sizes as declared, 3-4: kind
+        yield bytes([flags, 0x40, 0x01, 0x10, 0x00, 1]) + edit
+
+
+def corpus(directory, harness):
     """A fresh corpus: the generated seeds and the committed regression inputs."""
     fresh(directory)
-    seeded = sh([str(OUT / "seeds"), str(directory)])
-    if seeded.returncode != 0 or not any(directory.iterdir()):
-        raise SystemExit(f"the seed corpus could not be written\n{seeded.stderr[-800:]}")
+    if harness == "fields":
+        for n, recipe in enumerate(recipes()):
+            (directory / f"recipe-{n:02d}").write_bytes(recipe)
+    else:
+        seeded = sh([str(OUT / "seeds"), str(directory)])
+        if seeded.returncode != 0 or not any(directory.iterdir()):
+            raise SystemExit(f"the seed corpus could not be written\n{seeded.stderr[-800:]}")
     if REGRESSIONS.is_dir():
         for item in sorted(REGRESSIONS.iterdir()):
             shutil.copy(item, directory / f"regression-{item.name}")
     return directory
 
 
+# The longest input each harness is given. A recipe is 6 bytes and up to three edits of 10: what
+# follows only fills the payload, which is the other two harnesses' business, and every byte of it
+# is a byte the search spends away from the fields.
+MAX_LEN = {"raw": 4096, "sealed": 4096, "fields": 64}
+
+
 def start(binary, directory, seconds, artifacts, log):
-    command = [str(binary), str(directory), f"-max_total_time={seconds}", "-timeout=5", "-max_len=4096",
+    harness = binary.name.split("_", 1)[1]
+    command = [str(binary), str(directory), f"-max_total_time={seconds}", "-timeout=5", f"-max_len={MAX_LEN[harness]}",
                "-print_final_stats=1", f"-artifact_prefix={artifacts}/"]
     return subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=open(log, "w"))
 
@@ -142,7 +164,7 @@ def run(seconds, min_inputs):
     for name in HARNESSES:
         artifacts = fresh(OUT / f"artifacts-{name}")
         log = OUT / f"{name}.log"
-        process = start(OUT / f"fuzz_{name}", corpus(OUT / f"corpus-{name}"), seconds, artifacts, log)
+        process = start(OUT / f"fuzz_{name}", corpus(OUT / f"corpus-{name}", name), seconds, artifacts, log)
         jobs[name] = (process, artifacts, log)
     failed = False
     for name, (process, artifacts, log) in jobs.items():
@@ -173,7 +195,7 @@ def control(name, commands):
     if built.returncode != 0:
         raise SystemExit(f"{name}: build failed\n{built.stderr[-1500:]}")
     artifacts, log, began = fresh(base / "artifacts"), base / "fuzz.log", time.monotonic()
-    code = start(binary, corpus(base / "corpus"), seconds, artifacts, log).wait()
+    code = start(binary, corpus(base / "corpus", harness), seconds, artifacts, log).wait()
     took, text = time.monotonic() - began, log.read_text(errors="replace")
     report = re.search(expected, text)
     detected = code != 0 and report is not None and any(artifacts.iterdir())

@@ -14,7 +14,7 @@ CHUNK = 500_000
 
 
 def popcount(data):
-    return bin(int.from_bytes(data, "little")).count("1")
+    return int.from_bytes(data, "little").bit_count()
 
 
 def computed_fpr(f):

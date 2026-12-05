@@ -38,7 +38,7 @@ def computed_fpr(f):
     s = f.num_hashes // 8
     words = array.array("Q")
     words.frombytes(f.to_bytes()[128:-8])
-    counts = [bin(word).count("1") for word in words]
+    counts = [(word).bit_count() for word in words]
     total = 0.0
     for first in range(0, len(counts), 8):
         product = 1

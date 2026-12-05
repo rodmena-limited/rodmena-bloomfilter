@@ -8,12 +8,17 @@
 
 static char st_dir[256];
 
-/* A fresh directory for one test: under RBF_TEST_TMP, or out/ of the project, or /tmp. */
+/* A fresh directory for one test: under RBF_TEST_TMP, or out/ of the directory the harness is run
+ * from. Never the system's temporary directory: a harness that is killed removes nothing, and what
+ * it leaves has to be where its runner looks (tools/harness_run.py). */
 static void st_begin(void) {
     const char *root = getenv("RBF_TEST_TMP");
-    if (root == NULL) root = access("out", W_OK) == 0 ? "out" : "/tmp";
+    if (root == NULL) root = "out";
     snprintf(st_dir, sizeof st_dir, "%s/rbf-ctest-XXXXXX", root);
-    if (mkdtemp(st_dir) == NULL) abort();
+    if (mkdtemp(st_dir) == NULL) {
+        fprintf(stderr, "no directory for test files under %s: run from the project, or set RBF_TEST_TMP\n", root);
+        abort();
+    }
 }
 
 static const char *st_path(const char *name) {

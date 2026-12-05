@@ -35,7 +35,7 @@ def test_union_is_the_filter_of_both_key_sets_and_intersection_is_the_and_of_the
     union, common = a | b, a & b
     assert type(union) is cls and type(common) is cls and union is not a and common is not a
     assert bits(union) == bits(both) and union.to_bytes() == both.to_bytes()
-    assert bits(common) == bytes(x & y for x, y in zip(a_bits, b_bits)) and bits(common) != bits(a)
+    assert bits(common) == bytes(x & y for x, y in zip(a_bits, b_bits, strict=False)) and bits(common) != bits(a)
     assert common.contains_many(range(600, 900)) == [True] * 300       # every key that is in both
     assert sum(common.contains_many(range(0, 600))) < 60               # and few of the others
     assert (bits(a), bits(b)) == (a_bits, b_bits)                      # the operands are as they were
@@ -53,9 +53,9 @@ def test_in_place_operations_change_the_target_and_return_it(cls):
     assert a is same and bits(a) == b_bits                 # (a | b) & b is b
     c = filled(cls, range(0, 900))
     c &= b
-    assert bits(c) == bytes(x & y for x, y in zip(a_bits, b_bits))
+    assert bits(c) == bytes(x & y for x, y in zip(a_bits, b_bits, strict=False))
     c |= c
-    assert bits(c) == bytes(x & y for x, y in zip(a_bits, b_bits))
+    assert bits(c) == bytes(x & y for x, y in zip(a_bits, b_bits, strict=False))
 
 
 @BOTH

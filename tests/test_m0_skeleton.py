@@ -3,8 +3,6 @@ import pathlib
 import subprocess
 import sys
 
-import pytest
-
 import rodmena_bloomfilter
 from rodmena_bloomfilter import _ext
 
@@ -20,7 +18,7 @@ def cpuinfo_has_avx2():
 
 
 def test_version_is_the_declared_one():
-    assert rodmena_bloomfilter.__version__ == "1.0.0.dev0"
+    assert rodmena_bloomfilter.__version__ == "1.0.0"
 
 
 def test_build_info_reports_scheme_one():
@@ -39,11 +37,6 @@ def test_build_info_has_exactly_the_documented_keys():
     assert sorted(_ext.build_info()) == ["scheme", "simd", "testing"]
 
 
-needs_stdlib_names = pytest.mark.skipif(
-    sys.version_info < (3, 10), reason="NOT RUN: sys.stdlib_module_names needs 3.10"
-)
-
-
 def third_party_modules_added_by(statement):
     """Top-level non-stdlib modules that `statement` adds to sys.modules in a clean interpreter."""
     code = (
@@ -58,13 +51,11 @@ def third_party_modules_added_by(statement):
     ).stdout.strip()
 
 
-@needs_stdlib_names
 def test_import_pulls_in_only_the_standard_library():
     # C1: nothing outside the standard library is imported by the package.
     assert third_party_modules_added_by("import rodmena_bloomfilter") == "rodmena_bloomfilter"
 
 
-@needs_stdlib_names
 def test_stdlib_only_check_detects_a_third_party_import():
     # Positive control: the check above must be able to fail.
     found = third_party_modules_added_by("import rodmena_bloomfilter, _pytest").split(",")

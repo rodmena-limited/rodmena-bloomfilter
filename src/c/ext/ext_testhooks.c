@@ -129,7 +129,15 @@ static PyObject *ext_t_scalable_exhaust(PyObject *self, PyObject *filter) {
     Py_RETURN_NONE;
 }
 
+/* _t_pauses() -> how many times long calls have paused since the module was loaded */
+static PyObject *ext_t_pauses(PyObject *self, PyObject *noargs) {
+    (void)self;
+    (void)noargs;
+    return PyLong_FromUnsignedLong(__atomic_load_n(&ext_pauses, __ATOMIC_RELAXED));
+}
+
 #define EXT_TEST_METHODS                                                 \
+    {"_t_pauses", ext_t_pauses, METH_NOARGS, "test hook"},             \
     {"_t_canonical", ext_t_canonical, METH_O, "test hook"},              \
     {"_t_hash_key", ext_t_hash_key, METH_VARARGS, "test hook"},          \
     {"_t_fault_arm", ext_t_fault_arm, METH_VARARGS, "test hook"},        \

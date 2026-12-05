@@ -1,6 +1,6 @@
 # rodmena-bloomfilter
 
-Bloom filters for Python with a C core and no runtime dependencies. Linux x86-64, CPython 3.9
+Bloom filters for Python with a C core and no runtime dependencies. Linux x86-64, CPython 3.10
 and later, including the free-threaded builds.
 
 A Bloom filter is a set that can be wrong in one direction only: it may say a key is present
@@ -111,6 +111,9 @@ assert "kept in the file" in BloomFilter.open(os.path.join(folder, "filter.rbf")
 - Any number of threads may read while one adds. With `concurrent=True` (`BloomFilter`,
   `BlockedBloomFilter`) any number may add at the same moment and no key is lost; without it,
   adds are done one at a time. This holds on free-threaded Python too.
+- A long batch call (`update`, `contains_many`, the `*_fixed` calls) pauses about every 1.5
+  switch intervals (7.5 ms by default) to let other threads run and to notice signals such as
+  Ctrl-C.
 - `close()` makes every later call raise `ValueError`. Use it to release a file's lock.
 - After `fork()`, a file-backed filter cannot be used in the child (`ValueError`): open the
   file again there. Filters in memory work in the child as any other object.
@@ -146,7 +149,7 @@ assert "kept in the file" in BloomFilter.open(os.path.join(folder, "filter.rbf")
 pip install rodmena-bloomfilter
 ```
 
-Wheels are built for CPython 3.9 to 3.15 and the free-threaded 3.14 and 3.15, for glibc 2.28+
+Wheels are built for CPython 3.10 to 3.15 and the free-threaded 3.14 and 3.15, for glibc 2.28+
 (manylinux) and musl 1.2+ (musllinux). Building from source needs a C compiler and nothing else.
 
 The specification, with every requirement, what was measured and what was not verified, is in
