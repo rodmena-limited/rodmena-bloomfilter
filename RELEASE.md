@@ -1,10 +1,25 @@
 # rodmena-bloomfilter 1.0.0 - release checklist
 
-**State on 2026-12-05: built and tested. Not uploaded, not tagged.** The steps that remain are
-for a person and are listed at the end.
+**State on 2026-12-05: released.** The 17 files are on PyPI
+(https://pypi.org/project/rodmena-bloomfilter/1.0.0/), uploaded on the owner's word, and the
+commit that records this is tagged `v1.0.0`. What was checked after the upload is in the next
+section.
 
-This file is written after the artifacts were built, so it is in the repository and not in the
+This file was written after the artifacts were built, so it is in the repository and not in the
 source distribution. The requirements it answers are R1-R7 in `SPECS/1-bloomfilter-v1.md`.
+
+## After the upload
+
+- PyPI serves 17 files for 1.0.0 and the SHA-256 of each is the one in the table below
+  (compared through PyPI's JSON API). `Requires-Python >=3.10`, no dependency, Apache-2.0.
+- Installed from the index into clean environments and all four classes exercised (add, lookup,
+  remove, growth, snapshot round trip, a file-backed filter reopened read-only):
+  the manylinux wheels on CPython 3.10.22, 3.13.18 and free-threaded 3.14.10; the source
+  distribution built by pip on 3.12.16 (`--no-binary`); the musllinux wheel on 3.13.18 inside
+  the musllinux_1_2 image.
+- Not done: TestPyPI (the owner chose to go straight to PyPI); an install on any machine but
+  the build machine; the other eleven wheels from the index (their files are byte-identical to
+  the ones tested before the upload).
 
 ## Artifacts
 
@@ -190,16 +205,12 @@ The specification keeps the whole list (section 7). What matters most for a rele
 
 ## Steps left for a person
 
-1. Read this file and section 7 of the specification. Decide whether "Beta" is the classifier
-   wanted for 1.0.0: changing it means a new source distribution and new wheels.
-2. Optional, recommended: upload to TestPyPI and install from there in a clean environment.
-   `uvx twine upload --repository testpypi dist/rodmena_bloomfilter-1.0.0.tar.gz wheelhouse/*.whl`
-3. Check the files against the table above (`sha256sum dist/*.tar.gz wheelhouse/*.whl`), then
-   upload: `uvx twine upload dist/rodmena_bloomfilter-1.0.0.tar.gz wheelhouse/*.whl`.
-   PyPI does not let a file name be used twice: a mistake after this point costs a version.
-4. Tag the commit: `git tag -a v1.0.0 -m "rodmena-bloomfilter 1.0.0" && git push origin v1.0.0`.
-5. The snapshot format and the hashing scheme are frozen from this release on: every 1.x reads
-   what 1.0.0 writes.
+1. The PyPI token in `~/.pypirc` is account-wide, by its own comment: replace it with one scoped
+   to this project and revoke the old one.
+2. "Development Status :: 4 - Beta" was kept for 1.0.0. Moving to "Production/Stable" is a
+   matter for a later release, once something has run this in production.
+3. The snapshot format and the hashing scheme are frozen from this release on: every 1.x reads
+   what 1.0.0 writes. A file name on PyPI cannot be used twice: any correction is 1.0.1.
 
 ## Left on the build machine
 
