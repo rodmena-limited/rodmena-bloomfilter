@@ -40,9 +40,9 @@ space https://kb.rodmena.co.uk/docs/platform/rodmena-bloomfilter (workspace `pla
 
 ## Pages
 
-`index` (home), `choosing-a-filter`, `keys-and-batch-calls`, `saving-and-sharing`,
+`index` (Introduction, the home page), `getting-started`, `choosing-a-filter`, `keys-and-batch-calls`, `saving-and-sharing`,
 `threads-and-processes`, `api-reference`, `performance`, `limits-and-safety`, `how-it-works`,
-`release-notes`. About 10,800 words; 22 `python` examples and 4 `pycon` sessions.
+`release-notes`. About 11,600 words; 29 `python` examples and 4 `pycon` sessions.
 
 ## Verification
 
@@ -60,14 +60,26 @@ space https://kb.rodmena.co.uk/docs/platform/rodmena-bloomfilter (workspace `pla
   `check`: 10 of 10 pages served from the public address, without the key, with their titles and
   their text. Looked at in a browser: headings, tables, code blocks and the links between pages
   render.
-- Two things are not as D1 and D5 ask:
-  - The home page of the space is not set. The key is refused that setting (403), and
-    `publish_docs.py plan` keeps reporting one change, `home index`. Until a person sets it under
-    Space settings, the address of the space shows the first page of the public list.
-  - The public list of pages is not in the order the pages were given. The workspace tree holds
-    positions 0 to 9 as sent; the public listing (`/api/v1/docs/platform/rodmena-bloomfilter`)
-    comes sorted by each page's internal path, which is its id. This is the knowledge base's
-    doing and has to be reported to its team.
+- The owner's reading of the first publication, the same evening: no introduction and no getting
+  started in sight, and no order. All three were true of what a reader saw. The overview was
+  titled with the package's name and stood seventh in the contents, the address of the space
+  opened on "Saving and sharing", and there was no tutorial. Changed: the home page is titled
+  "Introduction", a "Getting started" page follows it (install, first filter, the answer of `add`,
+  batches, cost, saving, which class), and the contents read in order.
+- The order needed a workaround. The public list of a space comes sorted by the documents' ids,
+  whatever positions they were given (the workspace tree held 0 to 9 as sent). The publisher now
+  deals the pages to the documents in the order of their ids: the first page lives in the document
+  with the smallest id, and addresses, titles and texts are moved to fit. The public listing after
+  that: Introduction, Getting started, Choosing a filter, Keys and batch calls, Saving and
+  sharing, Threads and processes, API reference, Performance, Limits and safety, How it works,
+  Release notes. `check`: 11 of 11 served. A page added later needs a new run of the tool, which
+  may move every page to another document; the addresses stay.
+- Still open:
+  - The home page of the space is not set: the key is refused that setting (403) and
+    `publish_docs.py plan` keeps reporting one change, `home index`. The address of the space
+    shows the list of pages in order, with Introduction first; it does not open on a page.
+  - The sorting of the public list by id is the knowledge base's own behaviour and has not been
+    reported to its team yet.
 
 ## Not verified
 

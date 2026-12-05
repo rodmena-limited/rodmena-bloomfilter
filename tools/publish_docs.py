@@ -7,6 +7,7 @@ usage: publish_docs.py plan      what a publish would do; changes nothing
 
 The key and the place come from the environment (KB_BASE_URL, KB_WORKSPACE, KB_SPACE,
 KB_API_KEY; `set -a; . ./.env; set +a`). The key is sent and never printed.
+Needs Python 3.10 or later (the project's own .venv has it).
 
 A page is one Markdown file. Its first line, `# Title`, is the page's title and the rest its
 body; the file name without `.md` is its address. Links to other pages are written as
@@ -23,8 +24,8 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 # The pages in the order a reader meets them. The first is the home page of the space.
-PAGES = ["index", "choosing-a-filter", "keys-and-batch-calls", "saving-and-sharing", "threads-and-processes",
-         "api-reference", "performance", "limits-and-safety", "how-it-works", "release-notes"]
+PAGES = ["index", "getting-started", "choosing-a-filter", "keys-and-batch-calls", "saving-and-sharing",
+         "threads-and-processes", "api-reference", "performance", "limits-and-safety", "how-it-works", "release-notes"]
 
 
 def public_base(env):
@@ -57,23 +58,27 @@ def local_pages(env, docs=DOCS, names=PAGES):
     return pages
 
 
-def plan(pages, remote, home_id):
-    """What has to be done, as a list of (action, slug). `remote` maps a slug to what the knowledge
-    base holds: id, title, body, status, position. Nothing to do gives an empty list."""
+def plan(pages, docs, home_id):
+    """What has to be done, as a list of (action, slug). `docs` is what the knowledge base holds in
+    the space: id, slug, title, body, status, position of each document. Nothing to do gives [].
+
+    The public list of a space comes sorted by the documents' ids, whatever positions they were
+    given. So the pages are dealt to the documents in the order of the ids: the first page lives
+    in the document with the smallest id, and a page may have to move to another document."""
+    if len(docs) < len(pages):
+        return [("create", f"{len(pages) - len(docs)} more document(s)")]
     actions = []
-    for position, page in enumerate(pages):
-        have = remote.get(page["slug"])
-        if have is None:
-            actions += [("create", page["slug"]), ("publish", page["slug"]), ("move", page["slug"])]
-            continue
-        if (have["title"], have["body"]) != (page["title"], page["body"]):
+    for position, (page, doc) in enumerate(zip(pages, sorted(docs, key=lambda d: d["id"]), strict=False)):
+        saved = (doc["title"], doc["body"]) != (page["title"], page["body"])
+        if doc["slug"] != page["slug"]:
+            actions.append(("address", page["slug"]))
+        if saved:
             actions.append(("save", page["slug"]))
-        if have["status"] != "public" or ("save", page["slug"]) in actions:
+        if saved or doc["status"] != "public":
             actions.append(("publish", page["slug"]))
-        if have["position"] != position:
+        if doc["position"] != position:
             actions.append(("move", page["slug"]))
-    first = remote.get(pages[0]["slug"]) if pages else None
-    if pages and (first is None or first["id"] != home_id):
+    if pages and min(doc["id"] for doc in docs) != home_id:
         actions.append(("home", pages[0]["slug"]))
     return actions
 
@@ -104,19 +109,22 @@ class Kb:
         return self.call("GET", f"/documents/{doc_id}")
 
     def remote(self):
-        """(slug -> what is held, the id of the space's home page)."""
+        """(the documents of the space, the id of the space's home page)."""
         space = self.env["KB_SPACE"]
         listed = self.call("GET", f"/spaces/{space}/documents?limit=100")["documents"]
         tree = self.call("GET", f"/spaces/{space}/tree")["children"]
         order = {node["id"]: i for i, node in enumerate(tree)}
-        held = {}
+        docs = []
         for item in listed:
             doc = self.document(item["id"])
             version = doc.get("version") or {}
-            held[doc["slug"]] = {"id": doc["id"], "title": doc["title"], "body": version.get("body_md", ""),
-                                 "status": doc["status"], "revision": doc["revision"],
-                                 "position": order.get(doc["id"], -1)}
-        return held, self.call("GET", f"/spaces/{space}")["home_document_id"]
+            docs.append({"id": doc["id"], "slug": doc["slug"], "title": doc["title"],
+                         "body": version.get("body_md", ""), "status": doc["status"],
+                         "position": order.get(doc["id"], -1)})
+        return docs, self.call("GET", f"/spaces/{space}")["home_document_id"]
+
+    def revision(self, doc_id):
+        return self.document(doc_id)["revision"]
 
 
 def environment():
@@ -127,30 +135,33 @@ def environment():
 
 
 def publish(kb, pages):
-    held, home_id = kb.remote()
-    actions = plan(pages, held, home_id)
+    docs, home_id = kb.remote()
+    for n in range(len(pages) - len(docs)):      # documents first: their ids decide who holds what
+        kb.call("POST", "/documents", {"space_key": kb.env["KB_SPACE"], "title": "(being published)",
+                                       "body_md": "", "slug": f"new-page-{len(docs) + n}"})
+        print("create   a document")
+    docs, home_id = kb.remote()
+    actions = plan(pages, docs, home_id)
+    target = dict(zip((page["slug"] for page in pages), sorted(docs, key=lambda d: d["id"]), strict=False))
     by_slug = {page["slug"]: page for page in pages}
+    moving = [slug for action, slug in actions if action == "address"]
+    for slug in moving:                           # out of the way first: two documents cannot share an address
+        kb.call("PUT", f"/documents/{target[slug]['id']}/address", {"slug": f"moving-{target[slug]['id'][:8]}"})
     for action, slug in actions:
-        page, position = by_slug[slug], [p["slug"] for p in pages].index(slug)
-        if action == "create":
-            doc = kb.call("POST", "/documents", {"space_key": kb.env["KB_SPACE"], "title": page["title"],
-                                                 "body_md": page["body"], "slug": slug})
-            held[slug] = {"id": doc["id"], "revision": doc["revision"]}
+        page, doc = by_slug[slug], target[slug]
+        if action == "address":
+            kb.call("PUT", f"/documents/{doc['id']}/address", {"slug": slug})
         elif action == "save":
-            doc = kb.call("PUT", f"/documents/{held[slug]['id']}", {"title": page["title"], "body_md": page["body"],
-                                                                 "change_summary": "from docs/ of the repository"},
-                          revision=held[slug]["revision"])
-            held[slug]["revision"] = doc["revision"]
+            kb.call("PUT", f"/documents/{doc['id']}", {"title": page["title"], "body_md": page["body"],
+                                                      "change_summary": "from docs/ of the repository"},
+                    revision=kb.revision(doc["id"]))
         elif action == "publish":
-            doc = kb.call("POST", f"/documents/{held[slug]['id']}/publish", {"status": "public"},
-                          revision=held[slug]["revision"])
-            held[slug]["revision"] = (doc or {}).get("revision", held[slug]["revision"])
+            kb.call("POST", f"/documents/{doc['id']}/publish", {"status": "public"}, revision=kb.revision(doc["id"]))
         elif action == "move":
-            kb.call("POST", f"/documents/{held[slug]['id']}/move", {"parent_id": None, "position": position})
-            held[slug]["revision"] = kb.document(held[slug]["id"])["revision"]
+            kb.call("POST", f"/documents/{doc['id']}/move", {"parent_id": None, "position": list(by_slug).index(slug)})
         elif action == "home":
             try:
-                kb.call("PUT", f"/spaces/{kb.env['KB_SPACE']}/home", {"document_id": held[slug]["id"]})
+                kb.call("PUT", f"/spaces/{kb.env['KB_SPACE']}/home", {"document_id": doc["id"]})
             except SystemExit as refused:  # a setting of the space: an editor's key may not change it
                 print(f"home     {slug}: NOT SET ({refused}). A person sets it under Space settings.")
                 continue

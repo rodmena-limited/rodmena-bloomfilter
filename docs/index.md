@@ -1,7 +1,8 @@
-# rodmena-bloomfilter
+# Introduction
 
-Bloom filters for Python with a C core. Version 1.0.0 runs on Linux x86-64 under CPython 3.10 to
-3.15, including the free-threaded builds, and it installs without any other package.
+`rodmena-bloomfilter` provides Bloom filters for Python with a C core. Version 1.0.0 runs on Linux
+x86-64 under CPython 3.10 to 3.15, including the free-threaded builds, and it installs without any
+other package.
 
 ```sh
 pip install rodmena-bloomfilter
@@ -39,6 +40,8 @@ set.
 
 ## The guide
 
+- [Getting started](getting-started.md): install the package and build your first filter in five
+  minutes.
 - [Choosing a filter](choosing-a-filter.md): the four classes, capacity, the false-positive rate
   and memory.
 - [Keys and batch calls](keys-and-batch-calls.md): what can be a key, adding and testing many keys

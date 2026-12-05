@@ -34,7 +34,8 @@ def ids(blocks):
 
 def test_the_pages_and_their_examples_are_all_there():
     import publish_docs
-    assert sorted(PAGES) == sorted(publish_docs.PAGES) and len(PAGES) == 10
+    assert sorted(PAGES) == sorted(publish_docs.PAGES) and len(PAGES) == 11
+    assert publish_docs.PAGES[:2] == ["index", "getting-started"]   # a reader meets these two first
     assert {kind for _, kind, _, _ in BLOCKS} == {"python", "pycon", "sh", "text"}   # no language without a test
     assert len(SCRIPTS) >= 20 and len(SESSIONS) >= 4
     assert all("assert " in code for _, _, _, code in SCRIPTS)      # a script that checks nothing shows nothing
@@ -192,21 +193,28 @@ def test_the_publisher_splits_a_page_and_rewrites_its_links():
         publish_docs.rewrite_links("[x](missing.md)", base, names)
 
 
-def test_the_publishers_plan_is_everything_at_first_and_nothing_once_it_is_done():
+def test_the_publishers_plan_deals_the_pages_to_the_documents_in_the_order_of_their_ids():
     import publish_docs
     pages = [{"slug": "index", "title": "Home", "body": "a"}, {"slug": "two", "title": "Two", "body": "b"}]
-    assert publish_docs.plan(pages, {}, None) == [
-        ("create", "index"), ("publish", "index"), ("move", "index"),
-        ("create", "two"), ("publish", "two"), ("move", "two"), ("home", "index")]
-    done = {"index": {"id": "1", "title": "Home", "body": "a", "status": "public", "position": 0},
-            "two": {"id": "2", "title": "Two", "body": "b", "status": "public", "position": 1}}
+    assert publish_docs.plan(pages, [], None) == [("create", "2 more document(s)")]
+
+    def doc(doc_id, slug, title, body, status="public", position=0):
+        return {"id": doc_id, "slug": slug, "title": title, "body": body, "status": status, "position": position}
+
+    done = [doc("2", "two", "Two", "b", position=1), doc("1", "index", "Home", "a")]      # listed in any order
     assert publish_docs.plan(pages, done, "1") == []                 # a second run changes nothing
-    edited = {**done, "two": {**done["two"], "body": "old text"}}
+    # The public list is sorted by id: with the pages the other way round, each has to change house.
+    crossed = [doc("1", "two", "Two", "b", position=1), doc("2", "index", "Home", "a")]
+    assert publish_docs.plan(pages, crossed, "2") == [
+        ("address", "index"), ("save", "index"), ("publish", "index"), ("move", "index"),
+        ("address", "two"), ("save", "two"), ("publish", "two"), ("move", "two"), ("home", "index")]
+    edited = [doc("1", "index", "Home", "a"), doc("2", "two", "Two", "old text", position=1)]
     assert publish_docs.plan(pages, edited, "1") == [("save", "two"), ("publish", "two")]
-    draft = {**done, "index": {**done["index"], "status": "draft"}}
+    draft = [doc("1", "index", "Home", "a", status="draft"), doc("2", "two", "Two", "b", position=1)]
     assert publish_docs.plan(pages, draft, "1") == [("publish", "index")]
-    swapped = {"index": {**done["index"], "position": 1}, "two": {**done["two"], "position": 0}}
-    assert publish_docs.plan(pages, swapped, "2") == [("move", "index"), ("move", "two"), ("home", "index")]
+    fresh = [doc("1", "new-page-0", "(being published)", "", status="draft"), doc("2", "two", "Two", "b", position=1)]
+    assert publish_docs.plan(pages, fresh, None) == [
+        ("address", "index"), ("save", "index"), ("publish", "index"), ("home", "index")]
 
 
 def test_the_publisher_never_puts_the_key_in_what_it_prints(capsys, monkeypatch):
@@ -217,7 +225,7 @@ def test_the_publisher_never_puts_the_key_in_what_it_prints(capsys, monkeypatch)
         monkeypatch.setenv(name, value)
     env = publish_docs.environment()
     pages = publish_docs.local_pages(env)
-    assert len(pages) == 10 and pages[0]["slug"] == "index" and pages[0]["title"] == "rodmena-bloomfilter"
+    assert len(pages) == 11 and pages[0]["slug"] == "index" and pages[0]["title"] == "Introduction"
     assert all(".md)" not in page["body"] or "https://" in page["body"] for page in pages)
     assert "https://kb.example/docs/w/s/choosing-a-filter" in pages[0]["body"]
     print(publish_docs.public_base(env), publish_docs.phrase_of(pages[0]["body"]))
