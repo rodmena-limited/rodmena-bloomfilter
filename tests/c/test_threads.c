@@ -220,6 +220,7 @@ static struct {
     uint64_t added;  /* keys 0 .. added-1 are in the filter */
     uint64_t misses; /* how often a reader did not find one of them */
     uint64_t reads;
+    uint64_t seen;   /* reads so far, as the readers go: the writer keeps step with it */
     int first_key_present;
 } rw;
 
@@ -232,6 +233,10 @@ static void *rw_writer(void *arg) {
             rbf_classic_add(rw.words, RW_BITS, 7, test_pair(i));
         }
         __atomic_store_n(&rw.added, i + 1, __ATOMIC_SEQ_CST);
+        /* The writer does not run ahead of the readers: on a busy machine it could add every key
+         * before any reader got a turn, and the test would have compared nothing. One read at
+         * least for every hundred keys, so 2,000 reads happen beside the writing whatever the speeds. */
+        while (i % 100 == 99 && __atomic_load_n(&rw.seen, __ATOMIC_SEQ_CST) < (i + 1) / 100) sched_yield();
     }
     return NULL;
 }
@@ -244,6 +249,7 @@ static void *rw_reader(void *arg) {
             state = mix64(state);
             misses += !rbf_classic_contains(rw.words, RW_BITS, 7, test_pair(state % added));
             reads++;
+            __atomic_fetch_add(&rw.seen, 1, __ATOMIC_SEQ_CST);
         }
         if (added == RW_KEYS) break;
     }
@@ -258,7 +264,7 @@ static void readers_against_one_writer(int atomic) {
     rw.words = calloc(RW_BITS / 64, sizeof(uint64_t));
     if (rw.words == NULL) abort();
     rw.atomic = atomic;
-    rw.added = rw.misses = rw.reads = 0;
+    rw.added = rw.misses = rw.reads = rw.seen = 0;
     for (unsigned t = 0; t < 3; t++) started += pthread_create(&readers[t], NULL, rw_reader, (void *)(uintptr_t)(t + 1)) == 0;
     started += pthread_create(&writer, NULL, rw_writer, NULL) == 0;
     if (started != 4) abort();
