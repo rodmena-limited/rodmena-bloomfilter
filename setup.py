@@ -92,6 +92,7 @@ setup(
             define_macros=macros,
             extra_compile_args=cflags,
             extra_link_args=ldflags,
+            libraries=["m"],  # log1p and pow, for the estimates of rbf_stats.c
         )
     ]
 )

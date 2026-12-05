@@ -245,7 +245,7 @@ ALTERNATIVES: decided in SPEC 2.3 (row Scalable: growth 2, tightening 2^(-1/4), 
 - A7 (EVENT) When a filter in memory is pickled and unpickled (protocols 2 to 5), the result shall be of the same class with the same arguments, mode (concurrent) and bits. If a file-backed filter is pickled, then TypeError; a closed one, ValueError. If the pickled snapshot is damaged, then CorruptFilterError on unpickling; the function a pickle names shall accept this library's four classes and nothing else (TypeError).
 - A8 (UBIQ) The type stubs shall describe every public name, argument and return type as the built module has it (stubtest, zero findings).
 - A9 (UBIQ) README.md shall state, with the numbers of this specification: what each class is for and costs; the guarantees (no false negatives and their conditions, the rate at capacity, what the grid does to a requested rate); thread, process and fork rules; the file format's compatibility promise; durability as designed and as tested; what the checksums are not (a signature) and the cautions for untrusted files; the limits. Every code example in it shall run (extracted and executed by a test).
-Controls (planted defects that must fail named tests): fill counted over the wrong unit for Blocked; estimate without the clamp; | implemented as &; in-place operation that does not return its target; operands' seeds not compared; copy that shares the original's memory is not plantable (it would crash); pickle that drops the mode.
+Controls (planted defects that must fail named tests): fill counted over the wrong unit for Blocked, and over bits for Counting; estimate without the clamp; | implemented as &; an in-place operation that returns another object; operands' seeds not compared; in-place allowed on a concurrent filter; pickle and copy that drop the mode; a Scalable rate taken from the last stage alone.
 
 Synthesis for M9:
 
@@ -868,3 +868,37 @@ the release (decision on ticket #1):
   stage header, and the fuzzers cover kind 4 (two of the three through valid seeds, the
   third through a recipe that overwrites payload bytes).
 - No pickle, copy, set operations or statistics yet (M9). No performance number.
+
+Added at M9 (ticket #11) - closed on the fast checks only (heavy gates pending, ticket #1):
+
+- The estimates are checked against the same formulas worked in Python from the snapshot (to
+  1e-9) and against the true number of keys at three loads of one size (within 3 %). How good
+  the estimators are for other sizes, rates and beyond capacity was not studied.
+- `estimate_count()` of a Scalable filter is its count of inserted keys, not an estimate from
+  its bits: it is short of the distinct keys added by the false positives among them (under
+  1 % at the rates tested).
+- "Intersection estimates use inclusion-exclusion" (SPEC 3.5) has no API in v1 and nothing
+  implements it; `(a & b).estimate_count()` is the plain formula applied to the ANDed bits,
+  which overestimates the keys two filters share.
+- Set operations and copy read their operands word by word without stopping writers. With a
+  writer adding at the same moment the result holds each racing key entirely or in part; only
+  the quiet case is tested.
+- Statistics use `log1p` and `pow` from the C library: the last bits of an estimate may differ
+  between glibc and musl. Compared with a relative tolerance, not for equality across builds.
+- Pickle: protocols 2 to 5 on one interpreter. A pickle made by one Python version and read by
+  another was not tried (the content is a snapshot and three names).
+- Planted defects that crash instead of failing a test are not in the table: "unpickle accepts
+  any class" (the refusal is asserted by one test), a copy that shares memory.
+- The README's numbers are held against the library by `tests/test_readme.py`, and its four
+  examples are run. Its sentences about power loss, NFS and other programs are statements of
+  what was not tested, taken from this section.
+- The C tests of the statistics were red first (37 failed checks against a stub), as were the
+  Python statistics and set-operation tests (41 by assertion). Copy and pickle had no stub
+  stage: their evidence is two planted defects.
+- Test amendment 15 (found by the M9 fast checks): the C tests `readers_never_miss_a_key_...`
+  (M3) failed their own "the readers really read" check once on a busy machine (reads <= 1000):
+  the writer had added all 200,000 keys before the readers got a turn. The writer now waits
+  for one read per hundred keys. Shown able to fail: a planted writer that shows a cleared
+  word for about a microsecond gives some 5,500 misses, 3 runs of 3. A window of two
+  instructions (the same defect without the delay) gave 0 misses: the test sees a writer that
+  exposes a wrong word for hundreds of nanoseconds, not any transient whatever.

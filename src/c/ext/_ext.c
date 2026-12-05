@@ -25,6 +25,8 @@ static PyObject *ext_build_info(PyObject *self, PyObject *noargs) {
 static PyMethodDef ext_methods[] = {
     {"build_info", ext_build_info, METH_NOARGS,
      "build_info() -> dict\n\nScheme id, active SIMD path and whether test hooks are compiled in."},
+    {"_unpickle", ext_unpickle, METH_VARARGS,
+     "_unpickle(cls, snapshot, concurrent, /)\n--\n\nWhat a pickled filter names to be rebuilt with. Not for direct use."},
     EXT_TEST_METHODS
     {NULL, NULL, 0, NULL},
 };

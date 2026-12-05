@@ -271,6 +271,7 @@ static PyObject *ext_filter_repr(PyObject *op) {
 #include "ext/ext_fixed.c"
 #include "ext/ext_snapshot.c"
 #include "ext/ext_file.c"
+#include "ext/ext_stats.c"
 
 #define EXT_U64_FIELD(name) ((void *)offsetof(ext_filter, params.name))
 static PyObject *ext_filter_get_readonly(PyObject *op, void *closure); /* ext_file.c */
@@ -288,6 +289,7 @@ static PyGetSetDef ext_filter_getset[] = {
      "True if several threads may add keys at the same moment without losing any.", NULL},
     {"closed", ext_filter_get_closed, NULL, "True once close() has been called.", NULL},
     {"readonly", ext_filter_get_readonly, NULL, "True for a file opened with readonly=True.", NULL},
+    {"fill_ratio", ext_filter_get_fill_ratio, NULL, "Share of the positions that are set: 0.0 empty, 1.0 full.", NULL},
     {NULL, NULL, NULL, NULL, NULL},
 };
 
@@ -337,6 +339,16 @@ static PyMethodDef ext_filter_methods[] = {
     {"from_bytes", (PyCFunction)(void (*)(void))ext_filter_from_bytes, METH_VARARGS | METH_KEYWORDS | METH_CLASS,
      "from_bytes($type, /, data, *, concurrent=False)\n--\n\nRebuild a filter from to_bytes() output.\n\n"
      "Raises CorruptFilterError if the data is damaged, truncated or not a snapshot."},
+    {"estimate_count", ext_filter_estimate_count, METH_NOARGS,
+     "estimate_count($self, /)\n--\n\nAbout how many distinct keys were added, worked out from how full the filter is."},
+    {"estimated_fpr", ext_filter_estimated_fpr, METH_NOARGS,
+     "estimated_fpr($self, /)\n--\n\nThe false-positive rate the filter has now, worked out from its bits."},
+    {"copy", ext_filter_copy, METH_NOARGS,
+     "copy($self, /)\n--\n\nA new filter in memory with the same bits and mode, whatever this one lives in."},
+    {"__copy__", ext_filter_copy, METH_NOARGS, "__copy__($self, /)\n--\n\nSame as copy()."},
+    {"__deepcopy__", ext_filter_copy, METH_O, "__deepcopy__($self, memo, /)\n--\n\nSame as copy()."},
+    {"__reduce__", ext_filter_reduce, METH_NOARGS,
+     "__reduce__($self, /)\n--\n\nFor pickle: a filter in memory travels as its snapshot. A file-backed one raises TypeError."},
     {NULL, NULL, 0, NULL},
 };
 
@@ -360,6 +372,7 @@ static PySequenceMethods ext_filter_as_sequence = {.sq_contains = ext_filter_con
         .tp_methods = ext_filter_methods,                                                            \
         .tp_getset = ext_filter_getset,                                                              \
         .tp_as_sequence = &ext_filter_as_sequence,                                                   \
+        .tp_as_number = &ext_filter_as_number,                                                       \
     }
 
 EXT_FILTER_TYPE(ext_filter_type, "rodmena_bloomfilter.BloomFilter",
@@ -383,6 +396,29 @@ static int ext_add_type(PyObject *module, const char *name, PyTypeObject *type) 
 
 #include "ext/ext_counting.c"
 #include "ext/ext_scalable.c"
+
+/* _unpickle(cls, snapshot, concurrent): what a pickled filter names as the way to rebuild it.
+ * A pickle chooses the function it calls and its arguments, so this one does one thing: it makes
+ * a filter of one of this library's classes from a snapshot, which is validated as any other. */
+static PyObject *ext_unpickle(PyObject *module, PyObject *args) {
+    PyObject *cls, *snapshot, *concurrent, *out = NULL;
+    (void)module;
+    if (!PyArg_ParseTuple(args, "OOO:_unpickle", &cls, &snapshot, &concurrent)) return NULL;
+    if (cls != (PyObject *)&ext_filter_type && cls != (PyObject *)&ext_blocked_type &&
+        cls != (PyObject *)&ext_counting_type && cls != (PyObject *)&ext_scalable_type) {
+        PyErr_SetString(PyExc_TypeError, "_unpickle() rebuilds the filter classes of this library only");
+        return NULL;
+    }
+    if (ext_require(concurrent, PyBool_Check(concurrent), "concurrent", "a bool") < 0) return NULL;
+    if (cls == (PyObject *)&ext_scalable_type) return ext_scalable_from_bytes(cls, snapshot);
+    int with_mode = concurrent == Py_True && cls != (PyObject *)&ext_counting_type; /* Counting has no such mode */
+    PyObject *positional = PyTuple_Pack(1, snapshot);
+    PyObject *keywords = with_mode ? Py_BuildValue("{s:O}", "concurrent", Py_True) : NULL;
+    if (positional != NULL && (keywords != NULL || !with_mode)) out = ext_filter_from_bytes(cls, positional, keywords);
+    Py_XDECREF(keywords);
+    Py_XDECREF(positional);
+    return out;
+}
 
 static int ext_filter_register(PyObject *module) {
     if (ext_add_type(module, "BloomFilter", &ext_filter_type) < 0) return -1;

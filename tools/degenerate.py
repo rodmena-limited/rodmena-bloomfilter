@@ -248,6 +248,52 @@ DEGENERATES = {
                                              "and_changes_nothing",
                                              "test_scalable.py::test_a_filter_that_cannot_grow_any_further_raises_"
                                              "overflowerror_and_keeps_answering"]),
+    # --- M9: statistics, set operations, copy and pickle ---
+    "blocked-fill-counted-over-blocks": ("core/rbf_stats.c",
+                                         "return p->kind == RBF_KIND_BLOCKED ? p->units * 512 : p->units;",
+                                         "return p->units;", 1,
+                                         ["test_stats.py::test_the_three_numbers_are_the_formulas_of_the_spec_worked_from_the_bits[0.5-blocked]"]),
+    "counting-fill-counts-bits": ("core/rbf_stats.c",
+                                  "return p->kind == RBF_KIND_COUNTING ? rbf_nonzero_nibbles(words, n) : "
+                                  "rbf_popcount_words(words, n);",
+                                  "return rbf_popcount_words(words, n) + 0 * rbf_nonzero_nibbles(words, n);", 1,
+                                  ["test_stats.py::test_the_three_numbers_are_the_formulas_of_the_spec_worked_from_the_bits[0.5-counting]"]),
+    "estimate-of-a-full-filter-unclamped": ("core/rbf_stats.c",
+                                            "double x = occupied >= rbf_filter_positions(p) ? m - 1 : "
+                                            "(double)occupied;",
+                                            "double x = (double)occupied;", 1,
+                                            ["test_stats.py::test_a_filter_with_every_position_taken_says_at_least"
+                                             "[classic]"]),
+    "union-is-an-intersection": ("ext/ext_stats.c", "static PyObject *ext_filter_or(PyObject *left, PyObject *right) "
+                                 "{ return ext_setop(left, right, 0); }",
+                                 "static PyObject *ext_filter_or(PyObject *left, PyObject *right) "
+                                 "{ return ext_setop(left, right, 1); }", 1,
+                                 ["test_setops.py::test_union_is_the_filter_of_both_key_sets_and_intersection_is_the_"
+                                  "and_of_the_bits[classic]"]),
+    "in-place-returns-a-copy": ("ext/ext_stats.c", "    Py_INCREF(left);\n    return left;\n",
+                                "    return ext_setop(left, right, intersect);\n", 1,
+                                ["test_setops.py::test_in_place_operations_change_the_target_and_return_it[blocked]"]),
+    "set-operation-ignores-the-seed": ("ext/ext_stats.c", " || a->params.seed != b->params.seed) {", ") {", 1,
+                                       ["test_setops.py::test_filters_that_cannot_be_combined_are_refused_and_nothing_"
+                                        "changes[classic]"]),
+    "in-place-on-a-concurrent-filter": ("ext/ext_stats.c", "    if (self->concurrent) { /* other writers may be in the "
+                                        "middle of a key */\n        PyErr_Format(",
+                                        "    if (0) {\n        PyErr_Format(", 1,
+                                        ["test_setops.py::test_filters_that_cannot_be_combined_are_refused_and_nothing_"
+                                         "changes[blocked]"]),
+    "pickle-drops-the-mode": ("ext/ext_stats.c",
+                              "    PyObject *out = ext_reduce_value(op, snapshot, self->concurrent);",
+                              "    PyObject *out = ext_reduce_value(op, snapshot, 0);", 1,
+                              ["test_copy_pickle.py::test_copy_and_pickle_keep_the_concurrent_mode[classic]"]),
+    "copy-drops-the-mode": ("ext/ext_stats.c",
+                            "ext_filter_alloc(Py_TYPE(op), &self->params, self->concurrent);",
+                            "ext_filter_alloc(Py_TYPE(op), &self->params, 0);", 1,
+                            ["test_copy_pickle.py::test_copy_and_pickle_keep_the_concurrent_mode[blocked]"]),
+    "scalable-rate-is-the-last-stage's": ("core/rbf_stats.c",
+                                          "none *= 1.0 - rbf_filter_estimated_fpr(",
+                                          "none = 1.0 - rbf_filter_estimated_fpr(", 1,
+                                          ["test_stats.py::test_a_scalable_filter_counts_its_keys_and_combines_the_rates_"
+                                           "of_its_stages[classic]"]),
     "readonly-open-waits-for-a-fifo": ("core/rbf_storage.c", "(O_RDONLY | O_CLOEXEC | O_NONBLOCK)",
                                        "(O_RDONLY | O_CLOEXEC)", 1,
                                        ["test_files_procs.py::test_a_fifo_at_the_path_is_refused_and_nobody_waits_for_its_"

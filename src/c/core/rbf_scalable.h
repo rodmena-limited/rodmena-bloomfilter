@@ -65,4 +65,20 @@ RBF_INTERNAL rbf_status rbf_scalable_check(const rbf_params *outer, const uint8_
  * ENOMEM (nothing is held then). */
 RBF_INTERNAL rbf_status rbf_scalable_load(rbf_scalable *s, const rbf_params *outer, const uint8_t *payload);
 
+/* --- What a filter says about its contents (SPEC 3.5), and the word-wise set operations. --- */
+/* Positions (m): bits; counters for Counting. */
+RBF_INTERNAL uint64_t rbf_filter_positions(const rbf_params *p);
+/* Positions that are set / not zero (X). */
+RBF_INTERNAL uint64_t rbf_filter_occupied(const rbf_params *p, const uint64_t *words);
+/* About how many distinct keys set `occupied` positions; a full filter answers for one short of full. */
+RBF_INTERNAL double rbf_filter_estimate_count(const rbf_params *p, uint64_t occupied);
+/* The false-positive rate the bits give now. */
+RBF_INTERNAL double rbf_filter_estimated_fpr(const rbf_params *p, const uint64_t *words);
+/* dst = a | b, a & b over n words; dst may be a or b. */
+RBF_INTERNAL void rbf_words_or(uint64_t *dst, const uint64_t *a, const uint64_t *b, size_t n);
+RBF_INTERNAL void rbf_words_and(uint64_t *dst, const uint64_t *a, const uint64_t *b, size_t n);
+/* Sums over the stages in use, and 1 - prod(1 - rate of stage i). */
+RBF_INTERNAL void rbf_scalable_fill(const rbf_scalable *s, uint64_t *occupied, uint64_t *positions);
+RBF_INTERNAL double rbf_scalable_estimated_fpr(const rbf_scalable *s);
+
 #endif

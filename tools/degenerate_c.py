@@ -49,6 +49,15 @@ DEFECTS = {
                                        "terabytes", {}),
     "fork-child-keeps-descriptor": (STORAGE, "        close(f->fd);\n        f->fd = -1;\n        f->base",
                                     "        f->fd = -1;\n        f->base", "killed_writer", {}),
+    # A writer that shows readers a word without bits it already had (for about a microsecond).
+    "writer-shows-a-cleared-word": ("core/rbf_classic.c",
+                                    "        rbf_word_store(&words[pos >> 6], old | bit);\n    }\n"
+                                    "    return missing != 0;",
+                                    "        rbf_word_store(&words[pos >> 6], 0);\n"
+                                    "        for (volatile int spin = 0; spin < 300; spin++) {}\n"
+                                    "        rbf_word_store(&words[pos >> 6], old | bit);\n    }\n"
+                                    "    return missing != 0;",
+                                    "readers_never_miss_a_key_added_by_a_single", {}),
     "mapping-inherited-by-child": (STORAGE, "return rbf_sys_madvise(area, f->reserved_bytes, MADV_DONTFORK);",
                                    "return area == NULL ? rbf_sys_madvise(area, 0, 0) : 0;", "forked_child", {}),
 }

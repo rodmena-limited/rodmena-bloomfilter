@@ -16,3 +16,4 @@
 #include "core/rbf_storage.c"
 #include "core/rbf_snapfile.c"
 #include "core/rbf_scalable.c"
+#include "core/rbf_stats.c"

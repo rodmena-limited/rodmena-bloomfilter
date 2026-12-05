@@ -312,6 +312,7 @@ static PyGetSetDef ext_scalable_getset[] = {
     {"num_bits", ext_scalable_get_total, NULL, "Size of the bit arrays of the stages in use, together.", EXT_WHAT(1)},
     {"size_in_bytes", ext_scalable_get_total, NULL, "Memory used by the bit arrays of the stages in use.", EXT_WHAT(2)},
     {"num_stages", ext_scalable_get_total, NULL, "Stages in use: 1 for a new filter, at most 40.", EXT_WHAT(3)},
+    {"fill_ratio", ext_scalable_get_fill_ratio, NULL, "Share of the bits of the stages in use that are set.", NULL},
     {NULL, NULL, NULL, NULL, NULL},
 };
 
@@ -354,6 +355,15 @@ static PyMethodDef ext_scalable_methods[] = {
     {"load", (PyCFunction)(void (*)(void))ext_scalable_load, METH_O | METH_CLASS,
      "load($type, path, /)\n--\n\n"
      "A new filter from a snapshot file. CorruptFilterError unless the whole file verifies."},
+    {"estimate_count", ext_scalable_estimate_count, METH_NOARGS,
+     "estimate_count($self, /)\n--\n\nThe number of keys inserted (as a float): the adds that returned True."},
+    {"estimated_fpr", ext_scalable_estimated_fpr, METH_NOARGS,
+     "estimated_fpr($self, /)\n--\n\nThe false-positive rate the filter has now, worked out from the bits of its stages."},
+    {"copy", ext_scalable_copy, METH_NOARGS, "copy($self, /)\n--\n\nA new filter with the same stages, of its own."},
+    {"__copy__", ext_scalable_copy, METH_NOARGS, "__copy__($self, /)\n--\n\nSame as copy()."},
+    {"__deepcopy__", ext_scalable_copy, METH_O, "__deepcopy__($self, memo, /)\n--\n\nSame as copy()."},
+    {"__reduce__", ext_scalable_reduce, METH_NOARGS,
+     "__reduce__($self, /)\n--\n\nFor pickle: the filter travels as its snapshot."},
     {NULL, NULL, 0, NULL},
 };
 
