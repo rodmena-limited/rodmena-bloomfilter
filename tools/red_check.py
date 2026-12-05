@@ -15,6 +15,19 @@ import sys
 import xml.etree.ElementTree as ET
 
 ASSERTION_PREFIXES = ("assert ", "AssertionError", "Failed: DID NOT RAISE")
+# Hypothesis reports several different failing examples as one group; its members are listed in
+# the text of the failure, each on a line of its own: "    | AssertionError: ...".
+_GROUP = re.compile(r"^ExceptionGroup: Hypothesis found (\d+) distinct failures")
+_GROUP_MEMBER = re.compile(r"^\s*\| ([A-Za-z_][\w.]*(?:Error|Exception|Failure|Flaky\w*|Interrupt))\b", re.MULTILINE)
+
+
+def by_assertion(message, text):
+    """True if a junit failure is an assertion that failed - or a group of nothing but such."""
+    if message.startswith(ASSERTION_PREFIXES):
+        return True
+    group = _GROUP.match(message)
+    members = _GROUP_MEMBER.findall(text or "")
+    return bool(group) and len(members) == int(group.group(1)) and set(members) == {"AssertionError"}
 
 
 def classify_junit(xml_text):
@@ -26,7 +39,7 @@ def classify_junit(xml_text):
             bad.append((name, "error: " + (err.get("message") or "")[:120]))
         for fail in case.findall("failure"):
             msg = (fail.get("message") or "").strip()
-            (good if msg.startswith(ASSERTION_PREFIXES) else bad).append((name, msg[:120]))
+            (good if by_assertion(msg, fail.text) else bad).append((name, msg[:120]))
     return good, bad
 
 

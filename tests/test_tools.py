@@ -105,6 +105,27 @@ def test_red_check_accepts_assertions_and_rejects_other_failures():
     assert sorted(n for n, _ in bad) == ["t::by_import", "t::by_keyerror"]
 
 
+def test_red_check_takes_a_group_of_assertion_failures_as_one_and_no_other_group():
+    # Hypothesis reports two different failing examples as one ExceptionGroup.
+    case = ('<testsuite><testcase classname="tests.test_x" name="test_p"><failure message="{message}">'
+            "{text}</failure></testcase></testsuite>")
+    message = "ExceptionGroup: Hypothesis found 2 distinct failures. (2 sub-exceptions)"
+    two = ("  + Exception Group Traceback (most recent call last):\n  | ExceptionGroup: Hypothesis found 2 distinct "
+           "failures. (2 sub-exceptions)\n  +-+---------------- 1 ----------------\n    | Traceback (most recent call "
+           "last):\n    |   File &quot;t.py&quot;, line 3, in test_p\n    | AssertionError: assert True is False\n"
+           "    +---------------- 2 ----------------\n    | {second}: boom\n")
+    good, bad = red_check.classify_junit(case.format(message=message, text=two.format(second="AssertionError")))
+    assert (len(good), bad) == (1, []) and good[0][0] == "tests.test_x::test_p"
+    for other in ("ZeroDivisionError", "rodmena_bloomfilter.LockedError", "KeyboardInterrupt"):
+        good, bad = red_check.classify_junit(case.format(message=message, text=two.format(second=other)))
+        assert (good, len(bad)) == ([], 1)
+    # a group that names fewer members than it announces is not taken on trust
+    good, bad = red_check.classify_junit(case.format(message=message, text="    | AssertionError: assert 1 == 2\n"))
+    assert (good, len(bad)) == ([], 1)
+    good, bad = red_check.classify_junit(case.format(message="hypothesis.errors.FlakyFailure: Inconsistent", text=""))
+    assert (good, len(bad)) == ([], 1)
+
+
 def test_red_check_exit_status(tmp_path):
     only_assert = tmp_path / "a.xml"
     only_assert.write_text(JUNIT.replace(

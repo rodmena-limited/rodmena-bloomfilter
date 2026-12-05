@@ -23,12 +23,12 @@ static inline uint64_t rbf_counter_load(const uint64_t *words, uint64_t pos) {
 
 RBF_INTERNAL int rbf_counting_add(uint64_t *words, uint64_t units, unsigned k, rbf_pair h) {
     uint64_t x = h.h1, step = h.h2 | 1;
-    int missing = 0;
+    bool missing = false;
     for (unsigned i = 0; i < k; i++, x += step) {
         uint64_t pos = rbf_classic_mix(x, units);
         uint64_t word = rbf_word_load(&words[pos >> 4]);
         uint64_t count = (word >> rbf_counter_shift(pos)) & 15;
-        missing |= count == 0;
+        missing = missing || count == 0;
         /* below 15 the nibble cannot carry into its neighbour */
         if (count < 15) rbf_word_store(&words[pos >> 4], word + (UINT64_C(1) << rbf_counter_shift(pos)));
     }
