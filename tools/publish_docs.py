@@ -52,9 +52,12 @@ def rewrite_links(body, base, names):
 
 def local_pages(env, docs=DOCS, names=PAGES):
     pages = []
-    for name in names:
+    for number, name in enumerate(names, start=1):
         title, body = split_page((docs / f"{name}.md").read_text())
-        pages.append({"slug": name, "title": title, "body": rewrite_links(body, public_base(env), set(names))})
+        # Published titles carry their place in the sequence, "01 - Introduction": the reader sees the order
+        # in the contents list wherever a page is shown.
+        pages.append({"slug": name, "title": f"{number:02d} - {title}",
+                      "body": rewrite_links(body, public_base(env), set(names))})
     return pages
 
 
