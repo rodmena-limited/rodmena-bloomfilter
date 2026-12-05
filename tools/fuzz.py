@@ -51,6 +51,10 @@ PLANTED = {
     "classic-probe-past-the-end": (                  # a valid filter whose probes leave it by up to 64 bits
         "core/rbf_classic.c", "    return rbf_mulhi(x, units);", "    return rbf_mulhi(x, units + 64);", "fields",
         r"AddressSanitizer: heap-buffer-overflow", 60),
+    "counting-reads-the-wrong-word": (               # a valid Counting filter read at twice the word index
+        "core/rbf_counting.c", "return (rbf_word_load(&words[pos >> 4]) >> rbf_counter_shift(pos)) & 15;",
+        "return (rbf_word_load(&words[pos >> 3]) >> rbf_counter_shift(pos)) & 15;", "fields",
+        r"AddressSanitizer: heap-buffer-overflow", 60),
     "descriptor-kept-on-refusal": (
         SNAPFILE, "    saved = errno;\n    close(s->fd);\n    s->fd = -1;", "    saved = errno;\n    s->fd = -1;",
         "raw", r"ORACLE", 60),

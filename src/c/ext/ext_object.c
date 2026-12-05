@@ -35,6 +35,7 @@ typedef struct {
 
 static PyObject *ext_CorruptFilterError;
 static PyTypeObject ext_filter_type, ext_blocked_type; /* defined in ext_filter.c */
+static PyTypeObject ext_counting_type;                 /* defined in ext_counting.c */
 
 /* What differs between the filter classes; everything else is shared. Indexed by kind. */
 typedef struct {
@@ -46,10 +47,11 @@ typedef struct {
 static const ext_class ext_classes[] = {
     [RBF_KIND_CLASSIC] = {"BloomFilter", "O|O$OO:BloomFilter", "fpr must be between 2**-30 and 0.5"},
     [RBF_KIND_BLOCKED] = {"BlockedBloomFilter", "O|O$OO:BlockedBloomFilter", "fpr must be between 2**-30 and 2**-4"},
+    [RBF_KIND_COUNTING] = {"CountingBloomFilter", "O|O$OO:CountingBloomFilter", "fpr must be between 2**-30 and 0.5"},
 };
 
 static uint8_t ext_kind_of(const PyTypeObject *type) {
-    return type == &ext_blocked_type ? RBF_KIND_BLOCKED : RBF_KIND_CLASSIC;
+    return type == &ext_blocked_type ? RBF_KIND_BLOCKED : type == &ext_counting_type ? RBF_KIND_COUNTING : RBF_KIND_CLASSIC;
 }
 
 static ext_filter *ext_filter_alloc(PyTypeObject *type, const rbf_params *p, int concurrent) {

@@ -34,6 +34,11 @@ RBF_INTERNAL int rbf_params_derive(rbf_params *p) {
         p->units = rbf_classic_units(p->capacity, p->grid);
         p->payload_bytes = p->units / 8;
         return 1;
+    case RBF_KIND_COUNTING:
+        p->k_or_s = rbf_classic_k_table[p->grid - RBF_GRID_MIN];
+        p->units = rbf_counting_units(p->capacity, p->grid);
+        p->payload_bytes = p->units / 2; /* four bits a counter */
+        return 1;
     case RBF_KIND_BLOCKED:
         if (p->grid < RBF_BLOCKED_GRID_MIN) return 0; /* looser than 2^-4: Blocked would waste 15 % and more */
         p->k_or_s = rbf_blocked_s_table[p->grid - RBF_BLOCKED_GRID_MIN];

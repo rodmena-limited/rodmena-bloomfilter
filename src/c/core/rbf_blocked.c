@@ -99,11 +99,13 @@ RBF_INTERNAL size_t rbf_blocked_contains_pairs(const uint64_t *words, uint64_t n
 RBF_INTERNAL size_t rbf_filter_add_pairs(const rbf_params *p, uint64_t *words, const rbf_pair *pairs, size_t n,
                                          int atomic) {
     if (p->kind == RBF_KIND_BLOCKED) return rbf_blocked_add_pairs(words, p->units, p->k_or_s, pairs, n, atomic);
+    if (p->kind == RBF_KIND_COUNTING) return rbf_counting_add_pairs(words, p->units, p->k_or_s, pairs, n);
     return rbf_classic_add_pairs(words, p->units, p->k_or_s, pairs, n, atomic);
 }
 
 RBF_INTERNAL size_t rbf_filter_contains_pairs(const rbf_params *p, const uint64_t *words, const rbf_pair *pairs,
                                               size_t n, uint8_t *out) {
     if (p->kind == RBF_KIND_BLOCKED) return rbf_blocked_contains_pairs(words, p->units, p->k_or_s, pairs, n, out);
+    if (p->kind == RBF_KIND_COUNTING) return rbf_counting_contains_pairs(words, p->units, p->k_or_s, pairs, n, out);
     return rbf_classic_contains_pairs(words, p->units, p->k_or_s, pairs, n, out);
 }

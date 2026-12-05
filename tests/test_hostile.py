@@ -11,7 +11,7 @@ import sys
 
 import pytest
 
-from rodmena_bloomfilter import BlockedBloomFilter, BloomFilter, CorruptFilterError, _ext
+from rodmena_bloomfilter import BlockedBloomFilter, BloomFilter, CorruptFilterError, CountingBloomFilter, _ext
 
 hypothesis = pytest.importorskip("hypothesis", reason="NOT RUN: hypothesis is not installed")
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -23,9 +23,8 @@ from reference import decoder  # noqa: E402
 HOOKS = _ext.build_info()["testing"]
 needs_hooks = pytest.mark.skipif(not HOOKS,
                                  reason="NOT RUN: needs a dev build with test hooks (a release wheel has none)")
-BOTH = pytest.mark.parametrize("cls", [BloomFilter, BlockedBloomFilter], ids=["classic", "blocked"])
-KIND = {BloomFilter: 1, BlockedBloomFilter: 2}
-OTHER = {BloomFilter: BlockedBloomFilter, BlockedBloomFilter: BloomFilter}
+CLASSES = (BloomFilter, BlockedBloomFilter, CountingBloomFilter)
+BOTH = pytest.mark.parametrize("cls", CLASSES, ids=["classic", "blocked", "counting"])   # every class, since M7
 FIELDS_WRONG = "header fields are inconsistent"
 # What each reader says when: the magic is wrong / there is no whole header / the length is wrong.
 SNAPSHOT_WORDS = ("not a rodmena_bloomfilter snapshot (bad magic)", "snapshot is shorter than a header",
@@ -44,7 +43,7 @@ def filled(cls):
     return f
 
 
-SNAPSHOT = {cls: filled(cls).to_bytes() for cls in (BloomFilter, BlockedBloomFilter)}
+SNAPSHOT = {cls: filled(cls).to_bytes() for cls in CLASSES}
 
 
 @pytest.fixture(scope="module")
@@ -57,7 +56,7 @@ def box(tmp_path_factory):
 def live(box):
     """The bytes of a live file of each class, holding the keys of filled()."""
     out = {}
-    for cls in (BloomFilter, BlockedBloomFilter):
+    for cls in CLASSES:
         f = cls.create(box / f"live-{cls.__name__}", 60, 2.0**-5, seed=5)
         f.update(range(40))
         f.close()
@@ -338,10 +337,11 @@ def test_a_writable_open_gives_a_sparse_file_its_blocks(cls, tmp_path):
     heap = cls(2_000_000, 0.01, seed=3)
     heap.add(5)
     assert filekit.read(path)[128:] == heap.to_bytes()[128:-8]
-    sparse_copy(whole, path)                             # a concurrent writer reserves as well
-    assert os.stat(path).st_blocks == holes
-    cls.open(path, concurrent=True).close()
-    assert os.stat(path).st_blocks * 512 >= size
+    if cls is not CountingBloomFilter:                   # a concurrent writer reserves as well
+        sparse_copy(whole, path)
+        assert os.stat(path).st_blocks == holes
+        cls.open(path, concurrent=True).close()
+        assert os.stat(path).st_blocks * 512 >= size
 
 
 @needs_hooks

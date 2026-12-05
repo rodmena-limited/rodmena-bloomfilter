@@ -43,7 +43,9 @@ static PyObject *ext_filter_from_bytes(PyObject *cls, PyObject *args, PyObject *
     PyObject *data, *concurrent_obj = NULL;
     Py_buffer view;
     int concurrent;
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|$O:from_bytes", names, &data, &concurrent_obj)) return NULL;
+    if (!ext_parse(ext_kind_of((PyTypeObject *)cls), args, kwargs, "O|$O:from_bytes", names, &data, &concurrent_obj)) {
+        return NULL;
+    }
     if (ext_concurrent_arg(concurrent_obj, &concurrent) < 0) return NULL;
     rbf_params p;
     ext_filter *self = NULL;

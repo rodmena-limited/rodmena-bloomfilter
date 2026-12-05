@@ -83,7 +83,8 @@ static PyObject *ext_t_fault_disarm(PyObject *self, PyObject *noargs) {
 /* The bits of a filter, readable even after close(): how tests see what a closed filter holds. */
 static PyObject *ext_t_payload(PyObject *self, PyObject *filter) {
     (void)self;
-    if (!Py_IS_TYPE(filter, &ext_filter_type) && !Py_IS_TYPE(filter, &ext_blocked_type)) {
+    if (!Py_IS_TYPE(filter, &ext_filter_type) && !Py_IS_TYPE(filter, &ext_blocked_type) &&
+        !Py_IS_TYPE(filter, &ext_counting_type)) {
         PyErr_SetString(PyExc_TypeError, "_t_payload() needs a filter");
         return NULL;
     }

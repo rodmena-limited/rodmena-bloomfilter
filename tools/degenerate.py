@@ -186,6 +186,32 @@ DEGENERATES = {
                           ["test_hostile.py::test_a_writable_open_gives_a_sparse_file_its_blocks[classic]",
                            "test_hostile.py::test_a_writable_open_gives_a_sparse_file_its_blocks[blocked]",
                            "test_hostile.py::test_a_reservation_that_fails_is_an_oserror_at_open_and_leaves_nothing"]),
+    # --- M7: Counting ---
+    "counting-remove-unchecked": ("core/rbf_counting.c",
+                                  "    if (!rbf_counting_contains(words, units, k, h)) return 0;\n", "", 1,
+                                  ["test_counting.py::test_remove_of_a_key_that_is_not_there_changes_nothing",
+                                   "test_counting.py::test_counters_go_up_with_add_and_down_with_remove",
+                                   "test_counting_model.py::test_counting_filter_equals_the_reference_model"]),
+    "counting-wraps-at-fifteen": ("core/rbf_counting.c", "if (count < 15) rbf_word_store(", "rbf_word_store(", 1,
+                                  ["test_counting.py::test_a_counter_at_fifteen_stays_at_fifteen",
+                                   "test_counting.py::test_no_key_with_an_outstanding_add_is_lost_over_many_adds_and_"
+                                   "legal_removes",
+                                   "test_counting_model.py::test_counting_filter_equals_the_reference_model"]),
+    "counting-lowers-a-saturated-counter": ("core/rbf_counting.c", "if (count >= 1 && count <= 14)",
+                                            "if (count >= 1)", 1,
+                                            ["test_counting.py::test_a_counter_at_fifteen_stays_at_fifteen",
+                                             "test_counting.py::test_no_key_with_an_outstanding_add_is_lost_over_"
+                                             "many_adds_and_legal_removes"]),
+    "counting-nibbles-in-the-other-order": ("core/rbf_counting.c", "return (unsigned)(pos & 15) * 4;",
+                                            "return (unsigned)(15 - (pos & 15)) * 4;", 1,
+                                            ["test_counting.py::test_snapshot_is_byte_identical_to_the_committed_"
+                                             "golden_and_the_decoder_reads_it",
+                                             "test_counting_model.py::test_counting_filter_equals_the_reference_model"]),
+    "counting-size-rounded-like-classic": ("core/rbf_counting.c", "return (counters + 15) & ~UINT64_C(15);",
+                                           "return (counters + 63) & ~UINT64_C(63);", 1,
+                                           ["test_counting.py::test_sizes_worked_by_hand_and_the_arguments_of_the_class",
+                                            "test_counting.py::test_every_build_reports_the_size_the_generator_works_"
+                                            "out[1000@213]"]),
     "readonly-open-waits-for-a-fifo": ("core/rbf_storage.c", "(O_RDONLY | O_CLOEXEC | O_NONBLOCK)",
                                        "(O_RDONLY | O_CLOEXEC)", 1,
                                        ["test_files_procs.py::test_a_fifo_at_the_path_is_refused_and_nobody_waits_for_its_"
@@ -217,6 +243,12 @@ FREE_THREADED_ONLY = {
                  "#define PyMutex_Lock(m) ((void)(m))\n#define PyMutex_Unlock(m) ((void)(m))\n", 1,
                  ["test_threads.py::test_four_threads_adding_disjoint_keys_equal_one_thread[update-plain]",
                   "test_threads.py::test_four_threads_adding_disjoint_keys_equal_one_thread[add_fixed-plain]"]),
+    "no-mutex-counting": ("ext/ext_object.c", "#include <sched.h>\n",
+                          "#include <sched.h>\n#undef PyMutex_Lock\n#undef PyMutex_Unlock\n"
+                          "#define PyMutex_Lock(m) ((void)(m))\n#define PyMutex_Unlock(m) ((void)(m))\n", 1,
+                          ["test_counting.py::test_four_threads_adding_disjoint_keys_leave_what_one_thread_leaves",
+                           "test_counting.py::test_four_threads_adding_and_removing_their_own_keys_leave_an_empty_"
+                           "filter"]),
 }
 if sysconfig.get_config_var("Py_GIL_DISABLED"):
     DEGENERATES.update(FREE_THREADED_ONLY)

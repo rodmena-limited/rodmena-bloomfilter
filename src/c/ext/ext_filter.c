@@ -8,6 +8,28 @@ static int ext_require(PyObject *obj, int ok, const char *name, const char *want
     return ok ? 0 : -1;
 }
 
+/* PyArg_ParseTupleAndKeywords for a call whose last keyword is `concurrent`. A class that has no
+ * such mode (Counting) does not take the keyword at all: its name and its "O" are left out. */
+static int ext_parse(uint8_t kind, PyObject *args, PyObject *kwargs, const char *format, char **names, ...) {
+    char shorter[64];
+    char *fewer[8];
+    va_list va;
+    if (kind == RBF_KIND_COUNTING) {
+        const char *colon = strchr(format, ':');
+        size_t head = (size_t)(colon - format) - 1, n = 0; /* up to, not with, the last "O" */
+        while (head > 0 && (format[head - 1] == '$' || format[head - 1] == '|')) head--; /* nothing follows them now */
+        snprintf(shorter, sizeof shorter, "%.*s%s", (int)head, format, colon);
+        for (; names[n + 1] != NULL; n++) fewer[n] = names[n];
+        fewer[n] = NULL;
+        format = shorter;
+        names = fewer;
+    }
+    va_start(va, names);
+    int ok = PyArg_VaParseTupleAndKeywords(args, kwargs, format, names, va);
+    va_end(va);
+    return ok;
+}
+
 /* The `concurrent` argument: absent means False; anything but a bool is refused. */
 static int ext_concurrent_arg(PyObject *obj, int *concurrent) {
     *concurrent = obj == Py_True;
@@ -56,8 +78,8 @@ static PyObject *ext_filter_new(PyTypeObject *type, PyObject *args, PyObject *kw
     const uint8_t kind = ext_kind_of(type);
     rbf_params p;
     int concurrent;
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, ext_classes[kind].new_format, names, &capacity_obj, &fpr_obj,
-                                     &seed_obj, &concurrent_obj)) {
+    if (!ext_parse(kind, args, kwargs, ext_classes[kind].new_format, names, &capacity_obj, &fpr_obj, &seed_obj,
+                   &concurrent_obj)) {
         return NULL;
     }
     if (ext_sizing_args(kind, capacity_obj, fpr_obj, seed_obj, &p) < 0) return NULL;
@@ -358,9 +380,13 @@ static int ext_add_type(PyObject *module, const char *name, PyTypeObject *type) 
     return PyModule_AddObject(module, name, (PyObject *)type);
 }
 
+#include "ext/ext_counting.c"
+
 static int ext_filter_register(PyObject *module) {
     if (ext_add_type(module, "BloomFilter", &ext_filter_type) < 0) return -1;
     if (ext_add_type(module, "BlockedBloomFilter", &ext_blocked_type) < 0) return -1;
+    ext_counting_fill_methods();
+    if (ext_add_type(module, "CountingBloomFilter", &ext_counting_type) < 0) return -1;
     if (ext_CorruptFilterError == NULL) {
         ext_CorruptFilterError = PyErr_NewExceptionWithDoc(
             "rodmena_bloomfilter.CorruptFilterError",

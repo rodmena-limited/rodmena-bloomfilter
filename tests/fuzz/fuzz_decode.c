@@ -49,7 +49,7 @@ static void fz_pairs(rbf_pair *out) {
 
 #ifndef RBF_FUZZ_SEEDS
 
-static const uint8_t fz_kinds[2] = {RBF_KIND_CLASSIC, RBF_KIND_BLOCKED};
+static const uint8_t fz_kinds[3] = {RBF_KIND_CLASSIC, RBF_KIND_BLOCKED, RBF_KIND_COUNTING};
 static unsigned long fz_inputs, fz_snapshots, fz_lives;
 static int fz_file = -1;
 static char fz_path[64];
@@ -123,9 +123,10 @@ static uint8_t *fz_build(const uint8_t *data, size_t size, size_t *image_size) {
     memcpy(recipe, data, size < FZ_RECIPE ? size : FZ_RECIPE);
     const uint8_t *rest = size > FZ_RECIPE ? data + FZ_RECIPE : NULL;
     size_t left = size > FZ_RECIPE ? size - FZ_RECIPE : 0;
-    int blocked = recipe[0] & 1, live = (recipe[0] >> 1) & 1, keep_sizes = (recipe[0] >> 2) & 1;
+    uint8_t kind = fz_kinds[(recipe[0] >> 3) % sizeof fz_kinds];
+    int blocked = kind == RBF_KIND_BLOCKED, live = (recipe[0] >> 1) & 1, keep_sizes = (recipe[0] >> 2) & 1;
     unsigned low = blocked ? RBF_BLOCKED_GRID_MIN : RBF_GRID_MIN;
-    rbf_params p = {.kind = blocked ? RBF_KIND_BLOCKED : RBF_KIND_CLASSIC,
+    rbf_params p = {.kind = kind,
                     .grid = (uint16_t)(low + rbf_get16(recipe + 1) % (RBF_GRID_USER_MAX - low + 1)),
                     .seed = recipe[0],
                     .capacity = 1 + rbf_get16(recipe + 3) % 3000};
@@ -159,13 +160,16 @@ static uint8_t *fz_build(const uint8_t *data, size_t size, size_t *image_size) {
 
 /* What a valid header may say, from SPEC 4 and 3.4 - not from the decoder's own tables. */
 static void fz_params_are_sane(const rbf_params *p) {
-    FZ_REQUIRE(p->kind == RBF_KIND_CLASSIC || p->kind == RBF_KIND_BLOCKED);
+    FZ_REQUIRE(p->kind == RBF_KIND_CLASSIC || p->kind == RBF_KIND_BLOCKED || p->kind == RBF_KIND_COUNTING);
     FZ_REQUIRE(p->capacity >= 1 && p->capacity <= (UINT64_C(1) << 40));
     FZ_REQUIRE(p->grid >= 32 && p->grid <= 960);
     FZ_REQUIRE(p->payload_bytes >= 8 && p->payload_bytes % 8 == 0);
     if (p->kind == RBF_KIND_CLASSIC) {
         FZ_REQUIRE(p->units == p->payload_bytes * 8 && p->k_or_s >= 1 && p->k_or_s <= 30);
         FZ_REQUIRE(p->units >= p->capacity); /* never less than a bit per key */
+    } else if (p->kind == RBF_KIND_COUNTING) {
+        FZ_REQUIRE(p->units == p->payload_bytes * 2 && p->k_or_s >= 1 && p->k_or_s <= 30); /* four bits a counter */
+        FZ_REQUIRE(p->units >= p->capacity);
     } else {
         FZ_REQUIRE(p->units * 64 == p->payload_bytes && p->k_or_s >= 1 && p->k_or_s <= 3 && p->grid >= 128);
     }
@@ -180,6 +184,9 @@ static void fz_use(const rbf_params *p, uint64_t *words) {
     size_t fresh = rbf_filter_add_pairs(p, words, pairs, FZ_KEYS, 0);
     FZ_REQUIRE(before <= FZ_KEYS && fresh <= FZ_KEYS - before);
     FZ_REQUIRE(rbf_filter_contains_pairs(p, words, pairs, FZ_KEYS, NULL) == FZ_KEYS);
+    if (p->kind == RBF_KIND_COUNTING) { /* a key that was just added can always be taken out */
+        for (int i = 0; i < FZ_KEYS; i++) FZ_REQUIRE(rbf_counting_remove(words, p->units, p->k_or_s, pairs[i]) == 1);
+    }
 }
 
 /* The in-memory check. Returns its verdict; *p is filled only on RBF_OK. */
@@ -295,7 +302,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     rbf_params p;
     rbf_sys_reset_stats();
     rbf_status memory = fz_check_memory(image, size, &p);
-    for (int k = 0; k < 2; k++) {
+    for (size_t k = 0; k < sizeof fz_kinds; k++) {
         fz_store(image, size);
         fz_check_snapshot_file(image, size, memory, fz_kinds[k]);
         fz_check_live_file(image, size, fz_kinds[k], 1);
@@ -330,7 +337,7 @@ int main(int argc, char **argv) {
         double fpr;
     } shapes[] = {{RBF_KIND_CLASSIC, 1, 0.5},      {RBF_KIND_CLASSIC, 60, 0.03}, {RBF_KIND_CLASSIC, 200, 0.01},
                   {RBF_KIND_CLASSIC, 40, 1e-6},    {RBF_KIND_BLOCKED, 1, 0.0625}, {RBF_KIND_BLOCKED, 60, 0.03},
-                  {RBF_KIND_BLOCKED, 150, 0.001}};
+                  {RBF_KIND_BLOCKED, 150, 0.001},  {RBF_KIND_COUNTING, 1, 0.5},   {RBF_KIND_COUNTING, 40, 0.01}};
     if (argc != 2) return 2;
     rbf_pair pairs[FZ_KEYS];
     char name[64];

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Generate tests/fixtures/classic_golden.bin and blocked_golden.bin: the snapshots every build
-must produce (C9).
+"""Generate tests/fixtures/classic_golden.bin, blocked_golden.bin and counting_golden.bin: the
+snapshots every build must produce (C9).
 
 Nothing here comes from the library. The bits come from the pure-Python
 reference model, the layout from the independent decoder, the checksums from
@@ -21,6 +21,9 @@ CAPACITY, GRID, K, UNITS, SEED = 1000, 213, 7, 9664, 0x1122334455667788
 BLOCKED_OUT = ROOT / "tests" / "fixtures" / "blocked_golden.bin"
 # BlockedBloomFilter(1000, 2**-15, seed=SEED): grid 480, 2 bits per sector, 52 blocks (same fixture).
 BLOCKED_CAPACITY, BLOCKED_GRID, BLOCKED_S, BLOCKED_BLOCKS = 1000, 480, 2, 52
+COUNTING_OUT = ROOT / "tests" / "fixtures" / "counting_golden.bin"
+# CountingBloomFilter(1000, 0.01, seed=SEED): grid 213, 7 probes, 9632 counters (9618 rounded up to 16).
+COUNTING_UNITS = 9632
 
 
 def keys():
@@ -46,8 +49,19 @@ def render_blocked():
                          payload=m.payload(), units=BLOCKED_BLOCKS)
 
 
+def render_counting():
+    """Every key once, the first 60 a second time, then 30 of those taken out once."""
+    m = model.CountingModel(COUNTING_UNITS, K, SEED)
+    for key in keys() + keys()[:60]:
+        m.add(key)
+    for key in keys()[20:50]:
+        assert m.remove(key) is True
+    return decoder.build(kind=3, k=K, grid=GRID, seed=SEED, capacity=CAPACITY, payload=m.payload(),
+                         units=COUNTING_UNITS)
+
+
 def main(argv):
-    outputs = ((OUT, render()), (BLOCKED_OUT, render_blocked()))
+    outputs = ((OUT, render()), (BLOCKED_OUT, render_blocked()), (COUNTING_OUT, render_counting()))
     if "--check" in argv:
         stale = [path.name for path, data in outputs if not path.exists() or path.read_bytes() != data]
         print("golden snapshots:", f"MISMATCH in {stale}" if stale else "committed files match the generator")

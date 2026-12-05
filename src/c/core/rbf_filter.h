@@ -93,6 +93,22 @@ RBF_INTERNAL size_t rbf_blocked_add_pairs(uint64_t *words, uint64_t nblocks, uns
 RBF_INTERNAL size_t rbf_blocked_contains_pairs(const uint64_t *words, uint64_t nblocks, unsigned s,
                                                const rbf_pair *pairs, size_t n, uint8_t *out);
 
+/* --- Counting (SPEC 3.2): the probes of Classic over 4-bit counters; counter `pos` is nibble
+ * `pos & 15` of word `pos >> 4`. One writer at a time, always. --- */
+/* Number of counters: the Classic formula, rounded up to a multiple of 16 (whole words). */
+RBF_INTERNAL uint64_t rbf_counting_units(uint64_t capacity, unsigned grid);
+/* Raise each of the key's counters once per probe; one that reaches 15 stays there for good.
+ * Returns 1 if one of them was 0 before (the key was definitely new). */
+RBF_INTERNAL int rbf_counting_add(uint64_t *words, uint64_t units, unsigned k, rbf_pair h);
+/* Take a key out: returns 0 and changes nothing if one of its counters is 0; otherwise lowers
+ * each counter that stands at 1..14 once per probe and returns 1. */
+RBF_INTERNAL int rbf_counting_remove(uint64_t *words, uint64_t units, unsigned k, rbf_pair h);
+/* 1 if none of the key's counters is 0. Safe while the one writer writes. */
+RBF_INTERNAL int rbf_counting_contains(const uint64_t *words, uint64_t units, unsigned k, rbf_pair h);
+RBF_INTERNAL size_t rbf_counting_add_pairs(uint64_t *words, uint64_t units, unsigned k, const rbf_pair *pairs, size_t n);
+RBF_INTERNAL size_t rbf_counting_contains_pairs(const uint64_t *words, uint64_t units, unsigned k,
+                                                const rbf_pair *pairs, size_t n, uint8_t *out);
+
 /* --- Any kind: what the binding calls. --- */
 RBF_INTERNAL size_t rbf_filter_add_pairs(const rbf_params *p, uint64_t *words, const rbf_pair *pairs, size_t n,
                                          int atomic);

@@ -185,6 +185,29 @@ TECHNICAL PROBLEMS: (1) a decoder whose every accepted input is one the encoder 
 SOLUTION DOMAINS: coverage-guided fuzzing (libFuzzer, LLVM docs: fuzz target rules, -max_total_time, seed corpus); sanitizers as the crash oracle; differential and round-trip oracles (McKeeman 1998; property-based testing - Hypothesis already in the dev set); fallocate(2).
 ALTERNATIVES: Fuzz target = the C core with files on memfd through /proc/self/fd [CHOSEN: 2,000-6,000 inputs per second per harness as measured, exact-size heap copies so ASan sees one byte too many] vs the Python extension under Atheris [REJECTED: a dependency built from source per interpreter, and two orders slower; the binding's own part of the path is covered by the Hypothesis tests]. Checksum handling = a second harness that reseals [CHOSEN, plan] plus a third whose input is a recipe for a header [ADDED during M6: the sealed harness found a planted off-by-one at a range limit in 2 of 11 one-minute runs, the recipe harness in 7 of 7 within 9 s] vs a libFuzzer custom mutator [REJECTED: the same idea with a second entry point to keep right] vs compiling the checksums out with a fuzzing macro [REJECTED: the fuzzed code would not be the shipped code]. Sparse files = fallocate(2) mode 0 on writable open [CHOSEN] vs refusing sparse files (st_blocks check) [REJECTED: st_blocks is not exact on every file system, and a copied file is a legitimate file] vs documenting SIGBUS [REJECTED: create already promises an error instead]. posix_fallocate on open [REJECTED: where the file system lacks fallocate glibc emulates it by reading and rewriting a byte per block, which can undo a bit another writer sets in between].
 
+### Counting (added at M7, ticket #9)
+
+Refines C2-C5 and C11. `CountingBloomFilter(capacity, fpr=0.01, *, seed=0)`: the probes of
+Classic over 4-bit counters, so a key can be taken out again.
+
+- K1 (UBIQ) num_bits (the number of counters) shall be ceil(capacity x bpk_q16 / 65536) + k rounded up to a multiple of 16, with the k and bpk_q16 of Classic at the same rate; size_in_bytes shall be num_bits / 2. It shall equal the committed golden sizes, never exceed the Classic size for the same arguments and fall short of it by less than 64.
+- K2 (UBIQ) After any sequence of add and remove, the payload shall be byte-identical to the reference model's (4-bit counters, counter `pos` = nibble `pos & 15` of little-endian word `pos >> 4`), and every add, remove and membership answer shall equal the model's.
+- K3 (EVENT, = C11) When any sequence of adds and legal removes has run (a remove is legal for a key with more adds than removes so far), every key with an outstanding add shall be reported present. Checked against a multiset kept by the test, not against the reference model.
+- K4 (EVENT, = C11) When a key is added n <= 7 times and then removed n times, and no counter of the filter stood at 15 meanwhile, the payload shall be byte-identical to what it was before.
+- K5 (UNWNT) If remove is called for a key one of whose counters is 0, then it shall return False and change no byte; otherwise it shall return True, having lowered each of the key's counters that stood at 1..14 once per probe.
+- K6 (STATE) While a counter stands at 15 it shall stay at 15 under every add and every remove (it no longer knows how many keys share it): a key added 20 times and removed 20 times is still reported present. add shall return True exactly if one of the key's counters was 0 before.
+- K7 (UBIQ, = C3-C5 for Counting) With X = the share of non-zero counters, the rate X^k computed from a filter of capacity 10^6 filled to capacity shall be <= 1.02 x fpr at fpr = 2^-1 .. 2^-30 (tested at 10 of these rates: 1, 2, 4, 7, 10, 13, 16, 20, 25, 30; the sizing is the table of Classic, verified there at all 30); sampled false positives over 2512/fpr absent keys shall be <= 2754 at 2^-7, 2^-10, 2^-13; the small-filter bound of C4 shall hold. After every key has been removed again from a filter that never saturated, the filter shall be empty (all bytes zero) and report no key.
+- K8 (UNWNT) CountingBloomFilter shall take no `concurrent` argument anywhere (constructor, create, open, from_bytes, load: TypeError), report concurrent False, and on a free-threaded build do adds and removes one at a time: 4 threads adding disjoint keys shall leave the payload of one thread adding them all, and 4 threads each adding and removing their own keys shall leave an empty filter.
+- K9 (UBIQ) Everything P1-P7, S1-S19 and H1-H6 require of a filter class shall hold for kind 3: snapshot golden, from_bytes/load/save, create/open (one writer, or readers), the refusals with their messages (another class's snapshot or file names that class), remove on a read-only handle -> ReadOnlyError, on a closed one -> ValueError, add_fixed / contains_fixed / count_fixed, clear.
+- K10 (UBIQ) The three fuzz harnesses shall cover kind 3 (H7), and a planted defect of the Counting probes shall be found by one of them.
+Controls (planted defects that must fail named tests): remove without the zero check; a counter that goes on past 15 (and carries into its neighbour); a saturated counter that is lowered; nibbles in the other order; size rounded as Classic rounds it; mutex not taken on a free-threaded build; through the fuzzers, a counter read from the wrong word.
+
+Synthesis for M7:
+
+TECHNICAL PROBLEMS: (1) deletion without false negatives when counters are shared and finite; (2) a remove that either happens for all of a key's counters or for none; (3) the same sizing and probe sequence as Classic so that C3-C5 carry over.
+SOLUTION DOMAINS: Fan, Cao, Almeida, Broder 2000 (counting Bloom filter, 4-bit counters: overflow probability per counter about 1.37e-15 x m at the optimal k); sticky saturation (a counter that reaches the maximum is never decremented) as in the summary-cache implementation; existing code: Classic probes (rbf_classic_mix), sizing table, filter object and its write sections.
+ALTERNATIVES: decided in SPEC 2.3 (row Counting). New at M7: `concurrent` = not a parameter of the class at all [CHOSEN: the signature says what the class can do] vs accepted and refused with ValueError when True [REJECTED: a parameter with one legal value]. remove = two passes, check then decrement [CHOSEN] vs decrement and undo on a zero [REJECTED: a reader would see the key vanish and come back]. Counter width 4 bits fixed [CHOSEN, plan] vs configurable [REJECTED: another format field for a case nobody asked for]. num_bits reports counters, not bits of memory [CHOSEN: it is the m of every formula; size_in_bytes gives the memory].
+
 ### Performance
 
 Measured on CPython 3.13 (GIL build), the manylinux-built wheel, one pinned CPU, counters via
@@ -504,7 +527,8 @@ Added at M1 (ticket #3):
 
 Added at M2 (ticket #4):
 
-- C3, C5 and C8 are verified for Classic and (since M4) Blocked; Counting follows in M7.
+- C3, C5 and C8 are verified for Classic and (since M4) Blocked; C3-C5 for Counting since M7
+  (K7; C5 at 10 of the 30 rates).
 - C9 (byte-identical snapshot) is verified for Classic on gcc builds of glibc and musl wheels,
   and since M4 for Classic and Blocked on the scalar and AVX2 paths of dev builds. There is no
   clang-built wheel.
@@ -732,3 +756,35 @@ Added at M6 (ticket #8):
 - Fuzzer finding about the method: the sealed harness (random bytes, checksums repaired) found
   a planted off-by-one at a range limit in 2 of 11 one-minute runs. The fields harness was
   added for that reason and found it in 7 of 7 runs within 9 s.
+
+Added at M7 (ticket #9):
+
+- Counting has no rival and no performance requirement yet: no number was measured for it.
+  Its loops are the plain ones (no batching, no prefetch); tuning is M10.
+- The computed rate (K7) is checked at 10 of the 30 rates of C5, the sampled rate at three,
+  both at capacity 10^6 only.
+- Saturation is reached in the tests by adding few keys many times to small filters. A filter
+  of realistic size never saturated in any test (the chance per counter at capacity is about
+  1e-15), so "a saturated counter in a large filter" is the same code, not a separate test.
+- `remove` of a key that was never added but is reported present (a false positive) takes
+  counts from other keys, which can then be reported absent. That is the nature of the
+  structure and is said in the method's text; nothing detects it. Tested only in the sense
+  that the tests never do it.
+- Threads: one writer at a time is checked on the free-threaded 3.14 build by two tests that a
+  planted "no mutex" fails. A reader racing a `remove` may see the key absent, present, and -
+  between the two halves of the removal - present although half removed; no test pins down
+  what a racing reader sees, only that nothing is lost afterwards.
+- A file-backed Counting filter: created, written, read by a second handle, reopened; the lock
+  refusals of M5 are exercised once for kind 3, not the whole process matrix of
+  `tests/test_files_procs.py` (kill, fork, crash), which runs for Classic and Blocked only.
+  The code is the same and does not look at the kind.
+- A crash in the middle of `remove` or `add` on a file-backed Counting filter leaves some of
+  the key's counters changed and some not (documented in the plan as "not power-loss
+  consistent"; the same holds for a killed process). Not tested.
+- The planted defect "remove allowed on a read-only handle" crashes (a write to a read-only
+  mapping) instead of failing an assertion, so it is not in the table of controls; the
+  refusal is asserted by one test.
+- A defect of a new test, found by a planted defect before first commit: the model property
+  never took a counter to 15 (no example added one key sixteen times), so a counter that
+  wraps passed it. Steps are now repeated 1 to 20 times. Another: a thread test compared two
+  empty payloads against the stub and passed; it now requires counts to be there.

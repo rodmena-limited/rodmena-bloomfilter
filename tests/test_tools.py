@@ -332,6 +332,6 @@ def test_a_fuzz_run_counts_only_if_it_ran_enough_and_reached_the_accepting_side(
 def test_every_planted_fuzz_defect_still_names_one_place_in_the_source():
     import fuzz
     found = {name: (ROOT / "src" / "c" / rel).read_text().count(old) for name, (rel, old, *_) in fuzz.PLANTED.items()}
-    assert found == dict.fromkeys(fuzz.PLANTED, 1) and len(found) >= 8
+    assert found == dict.fromkeys(fuzz.PLANTED, 1) and len(found) >= 9
     assert {harness for _, _, _, harness, _, _ in fuzz.PLANTED.values()} == set(fuzz.HARNESSES)
     assert all(0 < seconds <= 60 for *_, seconds in fuzz.PLANTED.values())

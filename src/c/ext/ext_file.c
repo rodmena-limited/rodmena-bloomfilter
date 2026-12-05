@@ -88,8 +88,8 @@ static PyObject *ext_filter_create(PyObject *cls, PyObject *args, PyObject *kwar
     PyObject *path = NULL, *capacity_obj, *fpr_obj = NULL, *seed_obj = NULL, *concurrent_obj = NULL, *out = NULL;
     rbf_params p;
     int concurrent;
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O&O|O$OO:create", names, PyUnicode_FSConverter, &path,
-                                     &capacity_obj, &fpr_obj, &seed_obj, &concurrent_obj)) {
+    if (!ext_parse(ext_kind_of((PyTypeObject *)cls), args, kwargs, "O&O|O$OO:create", names, PyUnicode_FSConverter,
+                   &path, &capacity_obj, &fpr_obj, &seed_obj, &concurrent_obj)) {
         return NULL;
     }
     if (ext_sizing_args(ext_kind_of((PyTypeObject *)cls), capacity_obj, fpr_obj, seed_obj, &p) == 0 &&
@@ -104,8 +104,8 @@ static PyObject *ext_filter_open(PyObject *cls, PyObject *args, PyObject *kwargs
     static char *names[] = {"path", "readonly", "concurrent", NULL};
     PyObject *path = NULL, *readonly_obj = NULL, *concurrent_obj = NULL, *out = NULL;
     int readonly, concurrent;
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O&|$OO:open", names, PyUnicode_FSConverter, &path, &readonly_obj,
-                                     &concurrent_obj)) {
+    if (!ext_parse(ext_kind_of((PyTypeObject *)cls), args, kwargs, "O&|$OO:open", names, PyUnicode_FSConverter, &path,
+                   &readonly_obj, &concurrent_obj)) {
         return NULL;
     }
     if (ext_bool_arg(readonly_obj, "readonly", &readonly) == 0 &&
@@ -205,8 +205,8 @@ static PyObject *ext_filter_load(PyObject *cls, PyObject *args, PyObject *kwargs
     rbf_snapshot_file snap;
     rbf_status status;
     int concurrent, code;
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O&|$O:load", names, PyUnicode_FSConverter, &path,
-                                     &concurrent_obj)) {
+    if (!ext_parse(ext_kind_of((PyTypeObject *)cls), args, kwargs, "O&|$O:load", names, PyUnicode_FSConverter, &path,
+                   &concurrent_obj)) {
         return NULL;
     }
     if (ext_bool_arg(concurrent_obj, "concurrent", &concurrent) < 0) {
