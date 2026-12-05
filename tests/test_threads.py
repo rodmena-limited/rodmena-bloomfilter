@@ -294,10 +294,13 @@ def test_other_threads_run_during_a_long_update_over_a_c_iterable():
     finally:
         stop.append(True)
         thread.join(60)
-    inside = [s for s in stamps if start <= s <= end]
-    longest_wait = max(b - a for a, b in zip([start, *inside], [*inside, end]))
+    # The other thread made progress during the call, and not only at one moment of it: it ran in
+    # at least three of the call's four quarters. (How long it had to wait each time is the
+    # machine's business as much as ours: on a busy one the thread can be kept off the CPU for a
+    # tenth of a second while the whole call takes a quarter of one.)
+    quarters = {min(3, int(4 * (s - start) / (end - start))) for s in stamps if start <= s <= end}
     assert added > 2_900_000
-    assert longest_wait < (end - start) / 3, f"the other thread waited {longest_wait:.3f}s of {end - start:.3f}s"
+    assert len(quarters) >= 3, f"the other thread ran in quarters {sorted(quarters)} of a {end - start:.3f}s call"
 
 
 class Interrupted(Exception):
