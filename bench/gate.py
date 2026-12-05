@@ -28,6 +28,7 @@ import importlib.metadata
 import json
 import pathlib
 import platform
+import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -35,8 +36,16 @@ import perfcount
 import rivals
 import scenarios
 
-LARGE_CHUNK = 20_000                           # keys per measured contains_fixed call on the large filters
+LARGE_CHUNK = 4_000                            # keys per measured call on the large filters: about a millisecond
 LARGE_KEYS = 2_000_000                         # keys tested per pass
+
+
+def built_with(module_file):
+    """The compiler the extension says it was built with (the .comment section of its shared object)."""
+    objects = sorted(pathlib.Path(module_file).parent.glob("_ext*.so"))
+    done = subprocess.run(["readelf", "-p", ".comment", str(objects[0])], capture_output=True, text=True, check=False)
+    found = sorted({line.split("]", 1)[1].strip() for line in done.stdout.splitlines() if "]" in line})
+    return "; ".join(found) or "unknown"
 
 
 def environment(cpu):
@@ -47,7 +56,8 @@ def environment(cpu):
             "python_compiler": platform.python_compiler(), "cpu_model": model, "pinned_cpu": cpu,
             "load_average": pathlib.Path("/proc/loadavg").read_text().split()[:3],
             "rodmena_bloomfilter": importlib.metadata.version("rodmena-bloomfilter"),
-            "module_file": rodmena_bloomfilter.__file__, "simd": rodmena_bloomfilter._ext.build_info()["simd"]}
+            "module_file": rodmena_bloomfilter.__file__, "simd": rodmena_bloomfilter._ext.build_info()["simd"],
+            "built_with": built_with(rodmena_bloomfilter.__file__)}
 
 
 def one_pass(counters, adapter, kind, op, filled):
@@ -215,7 +225,7 @@ def run_instructions(a, counters, report):
 
 def check_instructions(baseline_path, current_path):
     baseline, current = (json.loads(pathlib.Path(p).read_text()) for p in (baseline_path, current_path))
-    pinned = ("python", "python_compiler")
+    pinned = ("python", "built_with")
     if any(baseline["environment"][k] != current["environment"][k] for k in pinned):
         print("F3: NOT COMPARABLE - the baseline is for", {k: baseline["environment"][k] for k in pinned})
         return 2

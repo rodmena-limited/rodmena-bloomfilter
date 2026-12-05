@@ -1,4 +1,5 @@
-"""The benchmark scenario table and the rival adapters (SPEC 7)."""
+"""The benchmark scenario table, the rival adapters and the gate tool (SPEC 6, F1-F3)."""
+import json
 import pathlib
 import sys
 
@@ -86,3 +87,48 @@ def test_our_adapter_adds_finds_and_rarely_reports_absent_keys():
         assert 4950 <= counted <= 5000                        # a few keys already look present when added
         assert bulk.to_bytes() == f.to_bytes()
     assert adapter.kinds == ("bytes", "str", "int")
+
+
+def instruction_file(tmp_path, name, rows, built_with="GCC: (GNU) 11.5.0", python="3.13.7"):
+    path = tmp_path / name
+    path.write_text(json.dumps({"environment": {"python": python, "built_with": built_with},
+                                "rows": [{"row": row, "instructions_per_key": value} for row, value in rows.items()]}))
+    return path
+
+
+def test_instruction_check_passes_within_two_percent_and_names_the_rows_that_moved(tmp_path, capsys):
+    import gate
+    base = instruction_file(tmp_path, "base.json", {"a/add": 500.0, "b/add": 100.0, "c/add": 240.0})
+    near = instruction_file(tmp_path, "near.json", {"a/add": 509.9, "b/add": 98.1, "c/add": 240.0})
+    assert gate.check_instructions(base, near) == 0
+    assert "3 of 3 rows within 2 % of the baseline" in capsys.readouterr().out
+    moved = instruction_file(tmp_path, "moved.json", {"a/add": 510.1, "b/add": 100.0, "c/add": 235.0, "new/add": 7.0})
+    assert gate.check_instructions(base, moved) == 1
+    out = capsys.readouterr().out
+    assert "F3: a/add: 500.0 -> 510.1" in out and "F3: c/add: 240.0 -> 235.0" in out
+    assert "F3: new/add: None -> 7.0" in out
+    assert "b/add" not in out and "1 of 4 rows within 2 %" in out
+    unmeasured = instruction_file(tmp_path, "unmeasured.json", {"a/add": None, "b/add": 100.0, "c/add": 240.0})
+    assert gate.check_instructions(base, unmeasured) == 1     # a row that was not measured has not stayed within 2 %
+
+
+def test_instruction_baselines_of_another_compiler_or_python_are_not_compared(tmp_path, capsys):
+    import gate
+    base = instruction_file(tmp_path, "base.json", {"a/add": 500.0})
+    for other in (instruction_file(tmp_path, "gcc.json", {"a/add": 500.0}, built_with="GCC: (GNU) 14.2.0"),
+                  instruction_file(tmp_path, "py.json", {"a/add": 500.0}, python="3.13.8")):
+        assert gate.check_instructions(base, other) == 2
+        assert "NOT COMPARABLE" in capsys.readouterr().out
+
+
+def test_the_committed_gate_results_say_what_the_specification_reports():
+    root = pathlib.Path(__file__).resolve().parent.parent / "bench" / "baselines"
+    rivals_run = json.loads((root / "m10-gate-rivals-cp313.json").read_text())
+    assert rivals_run["summary"] == {"WIN": 48, "INCONCLUSIVE": 0, "LOSS": 0} and len(rivals_run["not_run"]) == 12
+    assert all(row["pairs"] >= 8 and row["ratio_low"] > 1.0 for row in rivals_run["rows"])
+    assert min(row["ratio_low"] for row in rivals_run["rows"]) > 1.2
+    large = json.loads((root / "m10-gate-large-cp313.json").read_text())["rows"][0]
+    assert large["verdict"] == "WIN" and large["ratio_high"] <= 0.75 and min(large["mib"].values()) >= 256
+    baseline = json.loads((root / "m10-instructions-cp313.json").read_text())
+    assert len(baseline["rows"]) == 16 and all(row["instructions_per_key"] > 50 for row in baseline["rows"])
+    assert baseline["environment"]["built_with"].startswith("GCC")

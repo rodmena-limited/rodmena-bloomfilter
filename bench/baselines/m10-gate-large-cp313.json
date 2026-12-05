@@ -1,0 +1,36 @@
+{
+ "mode": "large",
+ "environment": {
+  "date": "2026-12-05",
+  "python": "3.13.7",
+  "python_compiler": "GCC 11.5.0 20240719 (Red Hat 11.5.0-11)",
+  "cpu_model": "Intel(R) Core(TM) i7-6600U CPU @ 2.60GHz",
+  "pinned_cpu": 3,
+  "load_average": [
+   "2.38",
+   "3.87",
+   "4.73"
+  ],
+  "rodmena_bloomfilter": "1.0.0.dev0",
+  "module_file": "/home/wesponser/develop/rodmena-bloomfilter/.venvs/rivals/lib/python3.13/site-packages/rodmena_bloomfilter/__init__.py",
+  "simd": "avx2"
+ },
+ "rows": [
+  {
+   "reps": 15,
+   "pairs": 15,
+   "limit": 0.75,
+   "mib": {
+    "classic": 256.3,
+    "blocked": 269.8
+   },
+   "ratio": 0.353,
+   "ratio_low": 0.319,
+   "ratio_high": 0.392,
+   "classic_cycles_per_key": 350.75,
+   "blocked_cycles_per_key": 86.25,
+   "verdict": "WIN"
+  }
+ ],
+ "not_run": []
+}

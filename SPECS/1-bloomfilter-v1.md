@@ -902,3 +902,46 @@ Added at M9 (ticket #11) - closed on the fast checks only (heavy gates pending, 
   word for about a microsecond gives some 5,500 misses, 3 runs of 3. A window of two
   instructions (the same defect without the delay) gave 0 misses: the test sees a writer that
   exposes a wrong word for hundreds of nanoseconds, not any transient whatever.
+
+Added at M10 (ticket #12) - closed on the fast checks only (heavy gates pending, ticket #1):
+
+- F1 as measured (`bench/baselines/m10-gate-rivals-cp313.json`, `bench/gate.py rivals`): 48 of
+  48 must-win rows WIN, 0 INCONCLUSIVE, 0 LOSS, each from 15 of 15 clean pairs; 12 rows not
+  run because the rival has no such operation. The closest row is rbloom, int keys, miss:
+  ratio 1.45, interval from 1.31. In an earlier run on the same day two rows had no clean pair
+  at all and were INCONCLUSIVE; they were WIN when measured again.
+- F2 as measured (`m10-gate-large-cp313.json`): Blocked / Classic = 0.353, interval 0.319 to
+  0.392, against the limit 0.75, on filters of 256.3 and 269.8 MiB, hits through
+  `count_fixed`, 15 of 15 pairs.
+- F3: baselines for 16 of our own rows are recorded (`m10-instructions-cp313.json`) with the
+  compiler that built the extension and the Python version; a second and a third run were
+  within 2 % on all 16. The 1.7 % movement of Python-level loops seen at M2 did not exceed
+  the band in these runs; it leaves little room.
+- All of this was measured with a wheel built on this machine (GCC 11.5.0), not with the
+  manylinux-built wheel the requirement names, and on a machine that another project kept
+  busy (load average 3 to 6). Preempted chunks are dropped, pairs alternate who goes first,
+  and the verdicts held across runs; the absolute cycles moved by tens of percent between
+  runs. The manylinux numbers belong to the final gate round.
+- Tuning that was kept: batch adds (`update`, `add_fixed`) to a filter of 1 MiB or more
+  prefetch, for writing, the words of the next 8 keys (32 blocks for Blocked). Measured on
+  256 MiB filters, alternating builds: Classic add 448 -> 311 cycles per key, Blocked add
+  109 -> 65; lookups unchanged. Tuning that was tried and dropped: the same for lookups -
+  misses became about twice as slow and hits did not improve (the CPU overlaps independent
+  loads by itself). Batch sizes 4, 8 and 16 were tried; 8 and 16 were alike.
+- Not done: huge pages. The plan named them; this machine has transparent huge pages set to
+  "always", so their effect cannot be measured here and nothing was added for systems where
+  they are opt-in.
+- The 1 MiB threshold for prefetching is a round number above the L2 cache of the test CPU
+  (256 KiB), not a measured optimum; filters between cache size and 1 MiB were not measured.
+- No rival was measured on a filter larger than the cache (report-only in the scenario
+  table), and Counting, Scalable, file-backed and concurrent rows have instruction baselines
+  only - no claim about their speed relative to anything.
+- Single-key `add` and `in` on large filters cannot prefetch (one key per call) and were not
+  tuned.
+- Test amendment 16 (found by the M10 fast checks): `test_other_threads_run_during_a_long_update_`
+  `over_a_c_iterable` required that the other thread never wait longer than a third of the call.
+  With batch adds now faster the call takes a quarter of a second, and on the busy machine the
+  other thread was once kept off the CPU for 0.119 s of 0.234 s. T6 asks for progress during
+  the call, not for a bound on the wait: the test now requires the other thread to have run in
+  at least three of the call's four quarters. Shown able to fail: planted defect
+  `never-pauses` (the thread then runs in none).

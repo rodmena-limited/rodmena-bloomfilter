@@ -68,8 +68,8 @@ RBF_INTERNAL int rbf_blocked_contains(const uint64_t *words, uint64_t nblocks, u
 
 #include "core/rbf_blocked_avx2.c"
 
-RBF_INTERNAL size_t rbf_blocked_add_pairs(uint64_t *words, uint64_t nblocks, unsigned s, const rbf_pair *pairs, size_t n,
-                                          int atomic) {
+static size_t rbf_blocked_add_run(uint64_t *words, uint64_t nblocks, unsigned s, const rbf_pair *pairs, size_t n,
+                                  int atomic) {
     size_t added = 0;
     if (atomic) {
         for (size_t i = 0; i < n; i++) added += (size_t)rbf_blocked_add_atomic(words, nblocks, s, pairs[i]);
@@ -82,8 +82,8 @@ RBF_INTERNAL size_t rbf_blocked_add_pairs(uint64_t *words, uint64_t nblocks, uns
     return added;
 }
 
-RBF_INTERNAL size_t rbf_blocked_contains_pairs(const uint64_t *words, uint64_t nblocks, unsigned s,
-                                               const rbf_pair *pairs, size_t n, uint8_t *out) {
+static size_t rbf_blocked_contains_run(const uint64_t *words, uint64_t nblocks, unsigned s, const rbf_pair *pairs,
+                                       size_t n, uint8_t *out) {
     size_t present = 0;
 #ifdef RBF_HAVE_AVX2_CODE
     if (rbf_cpu_impl() == RBF_IMPL_AVX2) return rbf_blocked_contains_pairs_avx2(words, nblocks, s, pairs, n, out);
@@ -94,6 +94,31 @@ RBF_INTERNAL size_t rbf_blocked_contains_pairs(const uint64_t *words, uint64_t n
         if (out != NULL) out[i] = (uint8_t)hit;
     }
     return present;
+}
+
+/* As for Classic (rbf_classic.c): adding to a filter larger than the cache asks for the blocks of
+ * the next keys before it works on them. One block is one cache line, so more keys go ahead. */
+#define RBF_BLOCKED_PREFETCH_KEYS ((size_t)4 * RBF_PREFETCH_KEYS)
+
+static void rbf_blocked_prefetch_for_write(const uint64_t *words, uint64_t nblocks, const rbf_pair *pairs, size_t n) {
+    for (size_t i = 0; i < n; i++) __builtin_prefetch(words + 8 * rbf_mulhi(pairs[i].h1, nblocks), 1);
+}
+
+RBF_INTERNAL size_t rbf_blocked_add_pairs(uint64_t *words, uint64_t nblocks, unsigned s, const rbf_pair *pairs, size_t n,
+                                          int atomic) {
+    if (nblocks * 64 < RBF_PREFETCH_MIN_BYTES) return rbf_blocked_add_run(words, nblocks, s, pairs, n, atomic);
+    size_t added = 0;
+    for (size_t done = 0; done < n; done += RBF_BLOCKED_PREFETCH_KEYS) {
+        size_t m = n - done < RBF_BLOCKED_PREFETCH_KEYS ? n - done : RBF_BLOCKED_PREFETCH_KEYS;
+        rbf_blocked_prefetch_for_write(words, nblocks, pairs + done, m);
+        added += rbf_blocked_add_run(words, nblocks, s, pairs + done, m, atomic);
+    }
+    return added;
+}
+
+RBF_INTERNAL size_t rbf_blocked_contains_pairs(const uint64_t *words, uint64_t nblocks, unsigned s,
+                                               const rbf_pair *pairs, size_t n, uint8_t *out) {
+    return rbf_blocked_contains_run(words, nblocks, s, pairs, n, out);
 }
 
 RBF_INTERNAL size_t rbf_filter_add_pairs(const rbf_params *p, uint64_t *words, const rbf_pair *pairs, size_t n,

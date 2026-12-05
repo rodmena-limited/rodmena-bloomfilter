@@ -95,6 +95,15 @@ RBF_INTERNAL size_t rbf_blocked_add_pairs(uint64_t *words, uint64_t nblocks, uns
 RBF_INTERNAL size_t rbf_blocked_contains_pairs(const uint64_t *words, uint64_t nblocks, unsigned s,
                                                const rbf_pair *pairs, size_t n, uint8_t *out);
 
+/* Batch adds to a filter of at least this many bytes prefetch the words of RBF_PREFETCH_KEYS keys
+ * at a time before working on them (rbf_classic.c). Smaller filters sit in the cache. */
+#ifndef RBF_PREFETCH_MIN_BYTES
+#define RBF_PREFETCH_MIN_BYTES ((uint64_t)1 << 20)
+#endif
+#ifndef RBF_PREFETCH_KEYS
+#define RBF_PREFETCH_KEYS 8
+#endif
+
 /* --- Counting (SPEC 3.2): the probes of Classic over 4-bit counters; counter `pos` is nibble
  * `pos & 15` of word `pos >> 4`. One writer at a time, always. --- */
 /* Number of counters: the Classic formula, rounded up to a multiple of 16 (whole words). */

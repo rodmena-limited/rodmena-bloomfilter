@@ -117,7 +117,40 @@ TEST(a_scalable_filter_sums_its_stages_and_combines_their_rates) {
     rbf_scalable_free(&s);
 }
 
+/* Filters of a megabyte and more take the batch path that prefetches for writing (M10): it must
+ * leave exactly the bits, and return exactly the count, of one call per key. */
+TEST(batch_adds_to_a_filter_larger_than_the_cache_equal_single_adds) {
+    enum { KEYS = 1003 }; /* not a whole number of prefetch batches */
+    static rbf_pair pairs[KEYS];
+    for (uint64_t i = 0; i < KEYS; i++) pairs[i] = cn_pair(i % 900); /* the last 103 repeat earlier keys */
+    for (int kind = RBF_KIND_CLASSIC; kind <= RBF_KIND_BLOCKED; kind++) {
+        rbf_params p = {0};
+        CHECK_EQ(rbf_params_init(&p, (uint8_t)kind, 1000000, 0.01, 0), RBF_OK);
+        CHECK(p.payload_bytes >= RBF_PREFETCH_MIN_BYTES);
+        size_t bytes = (size_t)p.payload_bytes;
+        uint64_t *batch = rbf_alloc_aligned(bytes), *single = rbf_alloc_aligned(bytes), *atomic = rbf_alloc_aligned(bytes);
+        if (batch == NULL || single == NULL || atomic == NULL) abort();
+        size_t fresh = 0;
+        for (int i = 0; i < KEYS; i++) {
+            fresh += (size_t)(kind == RBF_KIND_BLOCKED ? rbf_blocked_add(single, p.units, p.k_or_s, pairs[i])
+                                                        : rbf_classic_add(single, p.units, p.k_or_s, pairs[i]));
+        }
+        CHECK_EQ(fresh, 900);
+        CHECK_EQ(rbf_filter_add_pairs(&p, batch, pairs, KEYS, 0), 900);
+        CHECK(memcmp(batch, single, bytes) == 0);
+        CHECK_EQ(rbf_filter_add_pairs(&p, atomic, pairs, KEYS, 1), 900);
+        CHECK(memcmp(atomic, single, bytes) == 0);
+        CHECK_EQ(rbf_filter_add_pairs(&p, batch, pairs, 7, 0), 0); /* fewer keys than one batch, all there already */
+        CHECK_EQ(rbf_filter_contains_pairs(&p, batch, pairs, KEYS, NULL), KEYS);
+        CHECK(rbf_filter_occupied(&p, batch) >= 900 && rbf_filter_occupied(&p, batch) <= UINT64_C(21600)); /* 24 bits a key at most */
+        rbf_free_aligned(batch, bytes);
+        rbf_free_aligned(single, bytes);
+        rbf_free_aligned(atomic, bytes);
+    }
+}
+
 static void run_stats_tests(void) {
+    RUN(batch_adds_to_a_filter_larger_than_the_cache_equal_single_adds);
     RUN(occupied_positions_are_bits_or_counters_that_are_not_zero);
     RUN(estimates_are_the_formulas_of_the_specification);
     RUN(words_are_combined_also_into_one_of_the_operands);

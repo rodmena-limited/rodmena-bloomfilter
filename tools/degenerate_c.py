@@ -58,6 +58,16 @@ DEFECTS = {
                                     "        rbf_word_store(&words[pos >> 6], old | bit);\n    }\n"
                                     "    return missing != 0;",
                                     "readers_never_miss_a_key_added_by_a_single", {}),
+    # The batch path of large filters (prefetch for writing): a batch that leaves its last key out.
+    "large-batch-add-skips-a-key": ("core/rbf_classic.c", "size_t end = n - done < ahead ? n : done + ahead;\n"
+                                    "        if (ahead < n) rbf_classic_prefetch_for_write(",
+                                    "size_t end = n - done < ahead ? n : done + ahead - 1;\n"
+                                    "        if (ahead < n) rbf_classic_prefetch_for_write(",
+                                    "larger_than_the_cache", {}),
+    "large-blocked-batch-counts-twice": ("core/rbf_blocked.c",
+                                         "        added += rbf_blocked_add_run(words, nblocks, s, pairs + done,",
+                                         "        added += 2 * rbf_blocked_add_run(words, nblocks, s, pairs + done,",
+                                         "larger_than_the_cache", {}),
     "mapping-inherited-by-child": (STORAGE, "return rbf_sys_madvise(area, f->reserved_bytes, MADV_DONTFORK);",
                                    "return area == NULL ? rbf_sys_madvise(area, 0, 0) : 0;", "forked_child", {}),
 }

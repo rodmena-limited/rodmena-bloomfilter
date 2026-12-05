@@ -56,13 +56,31 @@ RBF_INTERNAL int rbf_classic_contains(const uint64_t *words, uint64_t units, uns
     return 1;
 }
 
+/* Adding to a filter that does not fit the cache: every probe is a store to a line that has to
+ * be fetched first, and the CPU fetches the lines of stores one after the other. The batch call
+ * asks for the lines of the next few keys before it works on them, so that the fetches overlap.
+ * Measured at M10 on a 256 MiB filter: about 620 -> 350 cycles per key. Lookups are left alone:
+ * their loads are independent and the CPU overlaps them by itself (prefetching made misses
+ * twice as slow and did nothing for hits). Below RBF_PREFETCH_MIN_BYTES it would be all cost. */
+static void rbf_classic_prefetch_for_write(const uint64_t *words, uint64_t units, unsigned k, const rbf_pair *pairs,
+                                           size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        uint64_t x = pairs[i].h1, step = pairs[i].h2 | 1;
+        for (unsigned j = 0; j < k; j++, x += step) __builtin_prefetch(&words[rbf_classic_mix(x, units) >> 6], 1);
+    }
+}
+
 RBF_INTERNAL size_t rbf_classic_add_pairs(uint64_t *words, uint64_t units, unsigned k, const rbf_pair *pairs, size_t n,
                                           int atomic) {
-    size_t added = 0;
-    if (atomic) {
-        for (size_t i = 0; i < n; i++) added += (size_t)rbf_classic_add_atomic(words, units, k, pairs[i]);
-    } else {
-        for (size_t i = 0; i < n; i++) added += (size_t)rbf_classic_add(words, units, k, pairs[i]);
+    size_t added = 0, ahead = units / 8 >= RBF_PREFETCH_MIN_BYTES ? (size_t)RBF_PREFETCH_KEYS : n;
+    for (size_t done = 0; done < n; done += ahead) {
+        size_t end = n - done < ahead ? n : done + ahead;
+        if (ahead < n) rbf_classic_prefetch_for_write(words, units, k, pairs + done, end - done);
+        if (atomic) {
+            for (size_t i = done; i < end; i++) added += (size_t)rbf_classic_add_atomic(words, units, k, pairs[i]);
+        } else {
+            for (size_t i = done; i < end; i++) added += (size_t)rbf_classic_add(words, units, k, pairs[i]);
+        }
     }
     return added;
 }

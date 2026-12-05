@@ -1,0 +1,903 @@
+{
+ "mode": "rivals",
+ "environment": {
+  "date": "2026-12-05",
+  "python": "3.13.7",
+  "python_compiler": "GCC 11.5.0 20240719 (Red Hat 11.5.0-11)",
+  "cpu_model": "Intel(R) Core(TM) i7-6600U CPU @ 2.60GHz",
+  "pinned_cpu": 3,
+  "load_average": [
+   "4.85",
+   "4.52",
+   "5.05"
+  ],
+  "rodmena_bloomfilter": "1.0.0.dev0",
+  "module_file": "/home/wesponser/develop/rodmena-bloomfilter/.venvs/rivals/lib/python3.13/site-packages/rodmena_bloomfilter/__init__.py",
+  "simd": "avx2"
+ },
+ "rows": [
+  {
+   "rival": "rbloom",
+   "kind": "bytes",
+   "op": "add",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "rbloom": 9.585
+   },
+   "ours_cycles_per_key": 177.86,
+   "rival_cycles_per_key": 534.08,
+   "ours_instructions_per_key": 571.92,
+   "ratio": 2.822,
+   "ratio_low": 2.55,
+   "ratio_high": 3.122
+  },
+  {
+   "rival": "rbloom",
+   "kind": "bytes",
+   "op": "hit",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "rbloom": 9.585
+   },
+   "ours_cycles_per_key": 219.83,
+   "rival_cycles_per_key": 456.82,
+   "ours_instructions_per_key": 657.62,
+   "ratio": 1.96,
+   "ratio_low": 1.785,
+   "ratio_high": 2.153
+  },
+  {
+   "rival": "rbloom",
+   "kind": "bytes",
+   "op": "miss",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "rbloom": 9.585
+   },
+   "ours_cycles_per_key": 176.02,
+   "rival_cycles_per_key": 319.3,
+   "ours_instructions_per_key": 349.63,
+   "ratio": 1.811,
+   "ratio_low": 1.641,
+   "ratio_high": 1.998
+  },
+  {
+   "rival": "rbloom",
+   "kind": "bytes",
+   "op": "update",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "rbloom": 9.585
+   },
+   "ours_cycles_per_key": 121.55,
+   "rival_cycles_per_key": 285.27,
+   "ours_instructions_per_key": 330.87,
+   "ratio": 2.109,
+   "ratio_low": 1.823,
+   "ratio_high": 2.439
+  },
+  {
+   "rival": "rbloom",
+   "kind": "str",
+   "op": "add",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "rbloom": 9.585
+   },
+   "ours_cycles_per_key": 176.86,
+   "rival_cycles_per_key": 532.31,
+   "ours_instructions_per_key": 578.92,
+   "ratio": 3.007,
+   "ratio_low": 2.626,
+   "ratio_high": 3.443
+  },
+  {
+   "rival": "rbloom",
+   "kind": "str",
+   "op": "hit",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "rbloom": 9.585
+   },
+   "ours_cycles_per_key": 220.83,
+   "rival_cycles_per_key": 454.65,
+   "ours_instructions_per_key": 664.61,
+   "ratio": 2.144,
+   "ratio_low": 1.912,
+   "ratio_high": 2.403
+  },
+  {
+   "rival": "rbloom",
+   "kind": "str",
+   "op": "miss",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "rbloom": 9.585
+   },
+   "ours_cycles_per_key": 178.89,
+   "rival_cycles_per_key": 317.55,
+   "ours_instructions_per_key": 356.63,
+   "ratio": 1.831,
+   "ratio_low": 1.758,
+   "ratio_high": 1.908
+  },
+  {
+   "rival": "rbloom",
+   "kind": "str",
+   "op": "update",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "rbloom": 9.585
+   },
+   "ours_cycles_per_key": 117.65,
+   "rival_cycles_per_key": 284.73,
+   "ours_instructions_per_key": 337.87,
+   "ratio": 2.359,
+   "ratio_low": 2.154,
+   "ratio_high": 2.584
+  },
+  {
+   "rival": "rbloom",
+   "kind": "int",
+   "op": "add",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "rbloom": 9.585
+   },
+   "ours_cycles_per_key": 194.74,
+   "rival_cycles_per_key": 508.49,
+   "ours_instructions_per_key": 637.54,
+   "ratio": 2.254,
+   "ratio_low": 1.982,
+   "ratio_high": 2.562
+  },
+  {
+   "rival": "rbloom",
+   "kind": "int",
+   "op": "hit",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "rbloom": 9.585
+   },
+   "ours_cycles_per_key": 234.76,
+   "rival_cycles_per_key": 415.9,
+   "ours_instructions_per_key": 723.23,
+   "ratio": 1.736,
+   "ratio_low": 1.573,
+   "ratio_high": 1.916
+  },
+  {
+   "rival": "rbloom",
+   "kind": "int",
+   "op": "miss",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "rbloom": 9.585
+   },
+   "ours_cycles_per_key": 196.32,
+   "rival_cycles_per_key": 279.59,
+   "ours_instructions_per_key": 415.3,
+   "ratio": 1.499,
+   "ratio_low": 1.305,
+   "ratio_high": 1.722
+  },
+  {
+   "rival": "rbloom",
+   "kind": "int",
+   "op": "update",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "rbloom": 9.585
+   },
+   "ours_cycles_per_key": 135.22,
+   "rival_cycles_per_key": 255.51,
+   "ours_instructions_per_key": 396.52,
+   "ratio": 1.852,
+   "ratio_low": 1.732,
+   "ratio_high": 1.982
+  },
+  {
+   "rival": "fastbloom-rs",
+   "kind": "bytes",
+   "op": "add",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "fastbloom-rs": 9.585
+   },
+   "ours_cycles_per_key": 163.76,
+   "rival_cycles_per_key": 590.0,
+   "ours_instructions_per_key": 514.92,
+   "ratio": 3.651,
+   "ratio_low": 3.058,
+   "ratio_high": 4.36
+  },
+  {
+   "rival": "fastbloom-rs",
+   "kind": "bytes",
+   "op": "hit",
+   "reps": 15,
+   "pairs": 14,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "fastbloom-rs": 9.585
+   },
+   "ours_cycles_per_key": 229.45,
+   "rival_cycles_per_key": 677.94,
+   "ours_instructions_per_key": 657.55,
+   "ratio": 3.071,
+   "ratio_low": 2.891,
+   "ratio_high": 3.262
+  },
+  {
+   "rival": "fastbloom-rs",
+   "kind": "bytes",
+   "op": "miss",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "fastbloom-rs": 9.585
+   },
+   "ours_cycles_per_key": 177.78,
+   "rival_cycles_per_key": 710.13,
+   "ours_instructions_per_key": 349.63,
+   "ratio": 4.116,
+   "ratio_low": 3.61,
+   "ratio_high": 4.693
+  },
+  {
+   "rival": "fastbloom-rs",
+   "kind": "bytes",
+   "op": "update",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "fastbloom-rs": 9.585
+   },
+   "ours_cycles_per_key": 120.05,
+   "rival_cycles_per_key": 260.49,
+   "ours_instructions_per_key": 330.85,
+   "ratio": 1.683,
+   "ratio_low": 1.462,
+   "ratio_high": 1.936
+  },
+  {
+   "rival": "fastbloom-rs",
+   "kind": "str",
+   "op": "add",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "fastbloom-rs": 9.585
+   },
+   "ours_cycles_per_key": 163.37,
+   "rival_cycles_per_key": 686.45,
+   "ours_instructions_per_key": 521.92,
+   "ratio": 4.174,
+   "ratio_low": 4.07,
+   "ratio_high": 4.281
+  },
+  {
+   "rival": "fastbloom-rs",
+   "kind": "str",
+   "op": "hit",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "fastbloom-rs": 9.585
+   },
+   "ours_cycles_per_key": 223.08,
+   "rival_cycles_per_key": 778.54,
+   "ours_instructions_per_key": 664.53,
+   "ratio": 3.545,
+   "ratio_low": 3.47,
+   "ratio_high": 3.622
+  },
+  {
+   "rival": "fastbloom-rs",
+   "kind": "str",
+   "op": "miss",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "fastbloom-rs": 9.585
+   },
+   "ours_cycles_per_key": 176.08,
+   "rival_cycles_per_key": 694.44,
+   "ours_instructions_per_key": 356.63,
+   "ratio": 4.241,
+   "ratio_low": 3.908,
+   "ratio_high": 4.602
+  },
+  {
+   "rival": "fastbloom-rs",
+   "kind": "str",
+   "op": "update",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "fastbloom-rs": 9.585
+   },
+   "ours_cycles_per_key": 119.08,
+   "rival_cycles_per_key": 317.17,
+   "ours_instructions_per_key": 337.85,
+   "ratio": 2.627,
+   "ratio_low": 2.325,
+   "ratio_high": 2.968
+  },
+  {
+   "rival": "fastbloom-rs",
+   "kind": "int",
+   "op": "add",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "fastbloom-rs": 9.585
+   },
+   "ours_cycles_per_key": 181.2,
+   "rival_cycles_per_key": 653.28,
+   "ours_instructions_per_key": 580.54,
+   "ratio": 3.514,
+   "ratio_low": 2.938,
+   "ratio_high": 4.203
+  },
+  {
+   "rival": "fastbloom-rs",
+   "kind": "int",
+   "op": "hit",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "fastbloom-rs": 9.585
+   },
+   "ours_cycles_per_key": 240.33,
+   "rival_cycles_per_key": 870.75,
+   "ours_instructions_per_key": 726.64,
+   "ratio": 3.149,
+   "ratio_low": 2.645,
+   "ratio_high": 3.747
+  },
+  {
+   "rival": "fastbloom-rs",
+   "kind": "int",
+   "op": "miss",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "fastbloom-rs": 9.585
+   },
+   "ours_cycles_per_key": 199.85,
+   "rival_cycles_per_key": 615.78,
+   "ours_instructions_per_key": 415.33,
+   "ratio": 3.502,
+   "ratio_low": 3.083,
+   "ratio_high": 3.979
+  },
+  {
+   "rival": "fastbloom-rs",
+   "kind": "int",
+   "op": "update",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "fastbloom-rs": 9.585
+   },
+   "ours_cycles_per_key": 133.79,
+   "rival_cycles_per_key": 215.78,
+   "ours_instructions_per_key": 396.49,
+   "ratio": 1.553,
+   "ratio_low": 1.409,
+   "ratio_high": 1.712
+  },
+  {
+   "rival": "simplebloom",
+   "kind": "str",
+   "op": "add",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "simplebloom": 9.588
+   },
+   "ours_cycles_per_key": 169.25,
+   "rival_cycles_per_key": 1687.58,
+   "ours_instructions_per_key": 521.91,
+   "ratio": 10.064,
+   "ratio_low": 8.988,
+   "ratio_high": 11.27
+  },
+  {
+   "rival": "simplebloom",
+   "kind": "str",
+   "op": "hit",
+   "reps": 15,
+   "pairs": 14,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "simplebloom": 9.588
+   },
+   "ours_cycles_per_key": 227.31,
+   "rival_cycles_per_key": 1740.61,
+   "ours_instructions_per_key": 668.02,
+   "ratio": 6.922,
+   "ratio_low": 6.046,
+   "ratio_high": 7.925
+  },
+  {
+   "rival": "simplebloom",
+   "kind": "str",
+   "op": "miss",
+   "reps": 15,
+   "pairs": 14,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "simplebloom": 9.588
+   },
+   "ours_cycles_per_key": 184.44,
+   "rival_cycles_per_key": 1689.74,
+   "ours_instructions_per_key": 356.62,
+   "ratio": 9.506,
+   "ratio_low": 8.419,
+   "ratio_high": 10.733
+  },
+  {
+   "rival": "pybloomfiltermmap3",
+   "kind": "bytes",
+   "op": "add",
+   "reps": 15,
+   "pairs": 14,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloomfiltermmap3": 9.585
+   },
+   "ours_cycles_per_key": 168.93,
+   "rival_cycles_per_key": 989.26,
+   "ours_instructions_per_key": 514.91,
+   "ratio": 6.082,
+   "ratio_low": 5.148,
+   "ratio_high": 7.185
+  },
+  {
+   "rival": "pybloomfiltermmap3",
+   "kind": "bytes",
+   "op": "hit",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloomfiltermmap3": 9.585
+   },
+   "ours_cycles_per_key": 230.27,
+   "rival_cycles_per_key": 846.4,
+   "ours_instructions_per_key": 661.0,
+   "ratio": 3.33,
+   "ratio_low": 2.92,
+   "ratio_high": 3.798
+  },
+  {
+   "rival": "pybloomfiltermmap3",
+   "kind": "bytes",
+   "op": "miss",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloomfiltermmap3": 9.585
+   },
+   "ours_cycles_per_key": 209.76,
+   "rival_cycles_per_key": 395.08,
+   "ours_instructions_per_key": 349.6,
+   "ratio": 2.263,
+   "ratio_low": 2.141,
+   "ratio_high": 2.391
+  },
+  {
+   "rival": "pybloomfiltermmap3",
+   "kind": "bytes",
+   "op": "update",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloomfiltermmap3": 9.585
+   },
+   "ours_cycles_per_key": 123.0,
+   "rival_cycles_per_key": 1089.11,
+   "ours_instructions_per_key": 330.83,
+   "ratio": 7.303,
+   "ratio_low": 6.357,
+   "ratio_high": 8.39
+  },
+  {
+   "rival": "pybloomfiltermmap3",
+   "kind": "str",
+   "op": "add",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloomfiltermmap3": 9.585
+   },
+   "ours_cycles_per_key": 181.62,
+   "rival_cycles_per_key": 1206.2,
+   "ours_instructions_per_key": 521.91,
+   "ratio": 5.82,
+   "ratio_low": 5.098,
+   "ratio_high": 6.643
+  },
+  {
+   "rival": "pybloomfiltermmap3",
+   "kind": "str",
+   "op": "hit",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloomfiltermmap3": 9.585
+   },
+   "ours_cycles_per_key": 227.73,
+   "rival_cycles_per_key": 1159.5,
+   "ours_instructions_per_key": 668.0,
+   "ratio": 4.306,
+   "ratio_low": 3.856,
+   "ratio_high": 4.808
+  },
+  {
+   "rival": "pybloomfiltermmap3",
+   "kind": "str",
+   "op": "miss",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloomfiltermmap3": 9.585
+   },
+   "ours_cycles_per_key": 177.35,
+   "rival_cycles_per_key": 589.86,
+   "ours_instructions_per_key": 356.62,
+   "ratio": 3.429,
+   "ratio_low": 3.164,
+   "ratio_high": 3.715
+  },
+  {
+   "rival": "pybloomfiltermmap3",
+   "kind": "str",
+   "op": "update",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloomfiltermmap3": 9.585
+   },
+   "ours_cycles_per_key": 120.27,
+   "rival_cycles_per_key": 1172.98,
+   "ours_instructions_per_key": 337.83,
+   "ratio": 8.778,
+   "ratio_low": 7.861,
+   "ratio_high": 9.803
+  },
+  {
+   "rival": "pybloomfiltermmap3",
+   "kind": "int",
+   "op": "add",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloomfiltermmap3": 9.585
+   },
+   "ours_cycles_per_key": 182.75,
+   "rival_cycles_per_key": 1014.35,
+   "ours_instructions_per_key": 580.53,
+   "ratio": 5.271,
+   "ratio_low": 4.644,
+   "ratio_high": 5.983
+  },
+  {
+   "rival": "pybloomfiltermmap3",
+   "kind": "int",
+   "op": "hit",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloomfiltermmap3": 9.585
+   },
+   "ours_cycles_per_key": 246.3,
+   "rival_cycles_per_key": 870.55,
+   "ours_instructions_per_key": 726.62,
+   "ratio": 3.308,
+   "ratio_low": 2.831,
+   "ratio_high": 3.864
+  },
+  {
+   "rival": "pybloomfiltermmap3",
+   "kind": "int",
+   "op": "miss",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloomfiltermmap3": 9.585
+   },
+   "ours_cycles_per_key": 201.65,
+   "rival_cycles_per_key": 402.45,
+   "ours_instructions_per_key": 415.32,
+   "ratio": 2.097,
+   "ratio_low": 1.883,
+   "ratio_high": 2.335
+  },
+  {
+   "rival": "pybloomfiltermmap3",
+   "kind": "int",
+   "op": "update",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloomfiltermmap3": 9.585
+   },
+   "ours_cycles_per_key": 138.65,
+   "rival_cycles_per_key": 967.6,
+   "ours_instructions_per_key": 396.48,
+   "ratio": 6.369,
+   "ratio_low": 5.651,
+   "ratio_high": 7.178
+  },
+  {
+   "rival": "pybloom-live",
+   "kind": "bytes",
+   "op": "add",
+   "reps": 15,
+   "pairs": 12,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloom-live": 9.585
+   },
+   "ours_cycles_per_key": 170.13,
+   "rival_cycles_per_key": 11157.37,
+   "ours_instructions_per_key": 514.91,
+   "ratio": 55.179,
+   "ratio_low": 43.743,
+   "ratio_high": 69.606
+  },
+  {
+   "rival": "pybloom-live",
+   "kind": "bytes",
+   "op": "hit",
+   "reps": 15,
+   "pairs": 13,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloom-live": 9.585
+   },
+   "ours_cycles_per_key": 225.14,
+   "rival_cycles_per_key": 10309.89,
+   "ours_instructions_per_key": 657.51,
+   "ratio": 40.496,
+   "ratio_low": 35.203,
+   "ratio_high": 46.584
+  },
+  {
+   "rival": "pybloom-live",
+   "kind": "bytes",
+   "op": "miss",
+   "reps": 15,
+   "pairs": 14,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloom-live": 9.585
+   },
+   "ours_cycles_per_key": 178.77,
+   "rival_cycles_per_key": 6821.99,
+   "ours_instructions_per_key": 349.6,
+   "ratio": 37.282,
+   "ratio_low": 32.681,
+   "ratio_high": 42.53
+  },
+  {
+   "rival": "pybloom-live",
+   "kind": "str",
+   "op": "add",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloom-live": 9.585
+   },
+   "ours_cycles_per_key": 160.23,
+   "rival_cycles_per_key": 9798.86,
+   "ours_instructions_per_key": 521.92,
+   "ratio": 58.035,
+   "ratio_low": 53.791,
+   "ratio_high": 62.614
+  },
+  {
+   "rival": "pybloom-live",
+   "kind": "str",
+   "op": "hit",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloom-live": 9.585
+   },
+   "ours_cycles_per_key": 219.48,
+   "rival_cycles_per_key": 8944.24,
+   "ours_instructions_per_key": 668.0,
+   "ratio": 40.871,
+   "ratio_low": 39.031,
+   "ratio_high": 42.798
+  },
+  {
+   "rival": "pybloom-live",
+   "kind": "str",
+   "op": "miss",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloom-live": 9.585
+   },
+   "ours_cycles_per_key": 176.45,
+   "rival_cycles_per_key": 5759.95,
+   "ours_instructions_per_key": 356.62,
+   "ratio": 32.741,
+   "ratio_low": 32.3,
+   "ratio_high": 33.188
+  },
+  {
+   "rival": "pybloom-live",
+   "kind": "int",
+   "op": "add",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloom-live": 9.585
+   },
+   "ours_cycles_per_key": 176.33,
+   "rival_cycles_per_key": 10327.1,
+   "ours_instructions_per_key": 580.54,
+   "ratio": 57.969,
+   "ratio_low": 53.851,
+   "ratio_high": 62.402
+  },
+  {
+   "rival": "pybloom-live",
+   "kind": "int",
+   "op": "hit",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloom-live": 9.585
+   },
+   "ours_cycles_per_key": 230.08,
+   "rival_cycles_per_key": 9350.0,
+   "ours_instructions_per_key": 723.14,
+   "ratio": 39.067,
+   "ratio_low": 36.752,
+   "ratio_high": 41.528
+  },
+  {
+   "rival": "pybloom-live",
+   "kind": "int",
+   "op": "miss",
+   "reps": 15,
+   "pairs": 15,
+   "verdict": "WIN",
+   "bits_per_key": {
+    "rodmena-bloomfilter": 9.611,
+    "pybloom-live": 9.585
+   },
+   "ours_cycles_per_key": 195.05,
+   "rival_cycles_per_key": 6263.12,
+   "ours_instructions_per_key": 415.33,
+   "ratio": 31.404,
+   "ratio_low": 30.016,
+   "ratio_high": 32.855
+  }
+ ],
+ "not_run": [
+  "simplebloom/bytes/add: not supported by the library",
+  "simplebloom/bytes/hit: not supported by the library",
+  "simplebloom/bytes/miss: not supported by the library",
+  "simplebloom/bytes/update: not supported by the library",
+  "simplebloom/str/update: not supported by the library",
+  "simplebloom/int/add: not supported by the library",
+  "simplebloom/int/hit: not supported by the library",
+  "simplebloom/int/miss: not supported by the library",
+  "simplebloom/int/update: not supported by the library",
+  "pybloom-live/bytes/update: not supported by the library",
+  "pybloom-live/str/update: not supported by the library",
+  "pybloom-live/int/update: not supported by the library"
+ ],
+ "summary": {
+  "WIN": 48,
+  "INCONCLUSIVE": 0,
+  "LOSS": 0
+ }
+}
