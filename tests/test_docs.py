@@ -2,10 +2,12 @@
 names every public member, its figures are the library's and the benchmark files', and the tool
 that publishes it does what it says.
 """
+import array
 import doctest
 import json
 import os
 import pathlib
+import pickle
 import re
 import subprocess
 import sys
@@ -34,10 +36,10 @@ def ids(blocks):
 
 def test_the_pages_and_their_examples_are_all_there():
     import publish_docs
-    assert sorted(PAGES) == sorted(publish_docs.PAGES) and len(PAGES) == 11
+    assert sorted(PAGES) == sorted(publish_docs.PAGES) and len(PAGES) == 18
     assert publish_docs.PAGES[:2] == ["index", "getting-started"]   # a reader meets these two first
     assert {kind for _, kind, _, _ in BLOCKS} == {"python", "pycon", "sh", "text"}   # no language without a test
-    assert len(SCRIPTS) >= 20 and len(SESSIONS) >= 4
+    assert len(SCRIPTS) >= 45 and len(SESSIONS) >= 4
     assert all("assert " in code for _, _, _, code in SCRIPTS)      # a script that checks nothing shows nothing
     assert all(">>> " in code for _, _, _, code in SESSIONS)
 
@@ -109,6 +111,48 @@ def test_the_reference_names_every_public_member():
         "CorruptFilterError", "ReadOnlyError", "LockedError"}
     assert all(f"## {name}" in page for name in ("BloomFilter", "BlockedBloomFilter", "CountingBloomFilter",
                                                  "ScalableBloomFilter"))
+
+
+def message_of(call):
+    """The text of the exception `call` raises, as `Type: message`."""
+    try:
+        call()
+    except Exception as error:
+        return f"{type(error).__name__}: {error}"
+    raise AssertionError("nothing was raised")
+
+
+def test_the_error_messages_on_the_troubleshooting_page_are_the_ones_the_library_gives(tmp_path):
+    page = PAGES["troubleshooting-and-faq"]
+    live, snap = str(tmp_path / "f.rbf"), str(tmp_path / "f.snap")
+    writer = BloomFilter.create(live, 100)
+    BloomFilter(100).save(snap)
+    reader = BloomFilter.open(live, readonly=True)
+    closed = BloomFilter(10)
+    closed.close()
+    data = BloomFilter(10).to_bytes()
+    raised = [
+        lambda: BloomFilter(0), lambda: BloomFilter(1.0), lambda: BloomFilter(10, 0.9),
+        lambda: BlockedBloomFilter(10, 0.1), lambda: BloomFilter(10, 1), lambda: BloomFilter(10, seed=-1),
+        lambda: BloomFilter(10, concurrent=1), lambda: ScalableBloomFilter(10, kind="x"),
+        lambda: BloomFilter(10).add(1.5), lambda: BloomFilter(10).add(array.array("q", [1])),
+        lambda: BloomFilter(10).update("abc"), lambda: BloomFilter(10).add_fixed(bytes(4000), 3),
+        lambda: BloomFilter(10).add_fixed(bytes(8), 4, domain="int"), lambda: closed.add(1),
+        lambda: reader.add(1), lambda: BloomFilter(10, concurrent=True).clear(),
+        lambda: BloomFilter.from_bytes(data[:-1]), lambda: BloomFilter.from_bytes(b"hello"),
+        lambda: BloomFilter.load(live), lambda: BloomFilter.open(snap), lambda: BlockedBloomFilter.load(snap),
+    ]
+    for call in raised:
+        text = message_of(call)
+        assert f"`{text}" in page, text                              # the row begins with exactly this text
+    differ = "ValueError: the filters differ in size, number of hashes or seed"     # the page gives its first half
+    assert message_of(lambda: BloomFilter(100) | BloomFilter(200)).startswith(differ) and f"`{differ}`" in page
+    assert message_of(lambda: BloomFilter.open(live)).startswith("LockedError: [Errno 11] another writer has the")
+    assert "`LockedError: another writer has the filter open`" in page
+    assert message_of(lambda: pickle.dumps(writer)).startswith("TypeError: a file-backed filter cannot be pickled")
+    assert "`TypeError: a file-backed filter cannot be pickled`" in page
+    assert "a file-backed filter cannot be used in a forked child; open the file again" in page   # tested in test_files
+    writer.close()
 
 
 def rows(page, first_cell):
@@ -225,9 +269,9 @@ def test_the_publisher_never_puts_the_key_in_what_it_prints(capsys, monkeypatch)
         monkeypatch.setenv(name, value)
     env = publish_docs.environment()
     pages = publish_docs.local_pages(env)
-    assert len(pages) == 11 and pages[0]["slug"] == "index" and pages[0]["title"] == "01 - Introduction"
-    assert [page["title"][:5] for page in pages] == [f"{n:02d} - " for n in range(1, 12)]   # numbered in sequence
-    assert pages[1]["title"] == "02 - Getting started" and pages[-1]["title"] == "11 - Release notes"
+    assert len(pages) == 18 and pages[0]["slug"] == "index" and pages[0]["title"] == "01 - Introduction"
+    assert [page["title"][:5] for page in pages] == [f"{n:02d} - " for n in range(1, 19)]   # numbered in sequence
+    assert pages[1]["title"] == "02 - Getting started" and pages[-1]["title"] == "18 - Glossary"
     assert all(".md)" not in page["body"] or "https://" in page["body"] for page in pages)
     assert "https://kb.example/docs/w/s/choosing-a-filter" in pages[0]["body"]
     print(publish_docs.public_base(env), publish_docs.phrase_of(pages[0]["body"]))

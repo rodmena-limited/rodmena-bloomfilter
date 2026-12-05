@@ -36,7 +36,7 @@ assert "https://example.com/" in visited            # added, so it is found
 assert "https://example.com/pricing" not in visited # never added
 ```
 
-`in` gives one of two answers. `False` is certain: the key was never added. `True` means the key
+`in` gives one of two answers. `False` is certain, and it means the key was never added. `True` means the key
 was added, or, at the rate you chose, that it only looks that way.
 
 Keys can be `str`, `bytes` or `int`.

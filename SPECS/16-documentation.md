@@ -40,9 +40,12 @@ space https://kb.rodmena.co.uk/docs/platform/rodmena-bloomfilter (workspace `pla
 
 ## Pages
 
-`index` (Introduction, the home page), `getting-started`, `choosing-a-filter`, `keys-and-batch-calls`, `saving-and-sharing`,
-`threads-and-processes`, `api-reference`, `performance`, `limits-and-safety`, `how-it-works`,
-`release-notes`. About 11,600 words; 29 `python` examples and 4 `pycon` sessions.
+Eighteen, published with their number in the title ("01 - Introduction"):
+`index` (Introduction, the home page), `getting-started`, `installation`, `concepts`,
+`choosing-a-filter`, `keys-and-batch-calls`, `saving-and-sharing`, `threads-and-processes`,
+`recipes`, `running-in-production`, `performance`, `limits-and-safety`,
+`troubleshooting-and-faq`, `api-reference`, `how-it-works`, `versioning-and-support`,
+`release-notes`, `glossary`. About 18,700 words; 52 `python` examples and 4 `pycon` sessions.
 
 ## Verification
 
@@ -74,12 +77,22 @@ space https://kb.rodmena.co.uk/docs/platform/rodmena-bloomfilter (workspace `pla
   sharing, Threads and processes, API reference, Performance, Limits and safety, How it works,
   Release notes. `check`: 11 of 11 served. A page added later needs a new run of the tool, which
   may move every page to another document; the addresses stay.
+- The owner's second reading: "proper enterprise level docs", titles numbered, and "you left me
+  with a messy page". Added: Installation, Concepts, Recipes (ten), Running in production,
+  Troubleshooting and FAQ, Versioning, support and licence, Glossary; an errors-by-call table in
+  the API reference; the Introduction now groups all pages under Start here, Guides, Operating it
+  and Reference. Published titles carry their number, added by the tool from the page order.
+  A new test raises each documented error and compares its text with the troubleshooting page.
+  `check`: 18 of 18 served. Looked at as a visitor: the landing address (the ordered, numbered
+  list of pages) and the troubleshooting page (tables and escaped `|` render).
+- What went wrong in the first publication, for the record: the pages were verified as served and
+  never looked at as a first-time reader meets them.
 - Still open:
-  - The home page of the space is not set: the key is refused that setting (403) and
-    `publish_docs.py plan` keeps reporting one change, `home index`. The address of the space
-    shows the list of pages in order, with Introduction first; it does not open on a page.
-  - The sorting of the public list by id is the knowledge base's own behaviour and has not been
-    reported to its team yet.
+  - The home page of the space is not set: the key is refused that setting (403), and the Space
+    settings page of the knowledge base has no control for it. The address of the space shows the
+    ordered list of pages; it does not open on the Introduction.
+  - The sorting of the public list by document id is the knowledge base's own behaviour and has
+    not been reported to its team yet.
 
 ## Not verified
 

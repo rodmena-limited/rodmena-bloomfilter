@@ -101,6 +101,28 @@ little-endian int64 and needs `itemsize=8`. See [Keys and batch calls](keys-and-
 | `flush()` | writes a file-backed filter through to its file; does nothing for a filter in memory |
 | `close()` | stops the filter: later calls raise `ValueError`; releases the lock of a file-backed filter |
 
+### Errors
+
+| Call | Raises |
+|---|---|
+| the constructor | `TypeError` for an argument of the wrong type, `ValueError` for one out of range, `MemoryError` |
+| `create` | as the constructor, and `FileExistsError`, or another `OSError` when the file cannot be made or the disk is full |
+| `open` | `FileNotFoundError`, `LockedError`, `CorruptFilterError`, `ValueError` for a snapshot or a file of another class |
+| `from_bytes`, `load` | `CorruptFilterError`, `ValueError` for a filter file or a snapshot of another class, `TypeError` for data that is not a buffer, `OSError` from `load` |
+| `add`, `key in f` | `TypeError` for an unsupported key, `UnicodeEncodeError` for text without a UTF-8 encoding |
+| `update`, `contains_many` | as `add`, `TypeError` for a single `str` or `bytes`, and whatever the iterable itself raises |
+| `add_fixed`, `contains_fixed`, `count_fixed` | `TypeError` for data that is not a buffer, `ValueError` for a wrong `itemsize` or `domain` |
+| `add`, `update`, `add_fixed`, `clear`, `\|=`, `&=` | `ReadOnlyError` on a filter opened with `readonly=True` |
+| `clear`, `\|=`, `&=` | `ValueError` on a `concurrent=True` filter |
+| `a \| b`, `a & b` | `TypeError` for filters of different classes, `ValueError` for filters made with different arguments |
+| `save` | `OSError` when the file cannot be written, `ValueError` when the path is the filter's own file |
+| pickling | `TypeError` for a file-backed filter |
+| any method, and `fill_ratio`, after `close()` | `ValueError`; `close` itself and the other properties still work |
+| any call on a file-backed filter in a forked child | `ValueError` |
+
+A long batch call can also be interrupted by a signal handler that raises, such as
+`KeyboardInterrupt` on Ctrl-C. The keys processed before the interruption stay in the filter.
+
 ## BlockedBloomFilter
 
 ```text
