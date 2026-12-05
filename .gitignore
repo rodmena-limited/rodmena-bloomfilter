@@ -18,3 +18,6 @@ __pycache__/
 # Local secrets: never committed.
 .env
 .env.*
+# AgentBus identity: per machine and per checkout, never committed.
+.agentbus/
+.claude/settings.local.json
