@@ -24,7 +24,11 @@ import red_check  # noqa: E402
 
 OUT = ROOT / "out" / "degenerate"
 PROBE_LOOP = "for (unsigned i = 0; i < k; i++, x += step)"
-BIT_TEST = "if ((words[pos >> 6] & (UINT64_C(1) << (pos & 63))) == 0) return 0;"
+BIT_TEST = "if ((rbf_word_load(&words[pos >> 6]) & (UINT64_C(1) << (pos & 63))) == 0) return 0;"
+BLOCKED_C = ("730906C3", "34295163", "099F2713", "ABFAA581", "1C1D8621", "6FAF7D23", "4F6F1DC1", "A3383E13")
+BLOCKED_C_LINES = "".join(f"#define RBF_BLOCKED_C{i} UINT32_C(0x{c})\n" for i, c in enumerate(BLOCKED_C))
+BLOCKED_C_EQUAL = "".join(f"#define RBF_BLOCKED_C{i} UINT32_C(0x{BLOCKED_C[0]})\n" for i in range(8))
+BLOCKED_ROUND_UP = "(capacity * bpk_q16 + ((UINT64_C(1) << 25) - 1)) >> 25"
 
 # name: (file under src/c, text to replace, replacement, occurrences, tests that must fail)
 DEGENERATES = {
@@ -34,13 +38,14 @@ DEGENERATES = {
     "always-false": ("core/rbf_classic.c", BIT_TEST + "\n    }\n    return 1;", BIT_TEST + "\n    }\n    return 0;", 1,
                      ["test_classic.py::test_no_false_negatives_for_ten_thousand_mixed_keys",
                       "test_fpr.py::test_sampled_false_positives_at_capacity[7]"]),
-    "one-probe": ("core/rbf_classic.c", PROBE_LOOP, PROBE_LOOP.replace("i < k", "i < 1 && k"), 2,
+    "one-probe": ("core/rbf_classic.c", PROBE_LOOP, PROBE_LOOP.replace("i < k", "i < 1 && k"), 3,
                   ["test_classic.py::test_bits_equal_the_reference_model_after_every_add",
                    "test_fpr.py::test_rate_computed_from_the_bits_is_within_two_percent_of_target[10]",
                    "test_fpr.py::test_sampled_false_positives_at_capacity[7]"]),
     "seed-ignored": ("core/rbf_hash.c", "XXH3_128bits_withSeed(len ? data : \"\", len, seed)",
                      "XXH3_128bits_withSeed(len ? data : \"\", len, seed * 0)", 2,
                      ["test_classic.py::test_seed_changes_the_bits_and_equal_seeds_agree",
+                      "test_blocked.py::test_seed_changes_the_bits_and_clear_empties_the_filter",
                       "test_snapshot.py::test_snapshot_is_byte_identical_to_the_committed_golden"]),
     "no-probe-mix": ("core/rbf_classic.c", "    x ^= x >> 32;\n    x *= RBF_PROBE_MIX;\n", "", 1,
                      ["test_fpr.py::test_small_filter_at_a_tight_rate_over_two_hundred_seeds",
@@ -48,6 +53,8 @@ DEGENERATES = {
     "no-domain-tags": ("core/rbf_hash.c", "h.low64 ^ rbf_tag1[domain], h.high64 ^ rbf_tag2[domain]",
                        "h.low64 ^ rbf_tag1[0] ^ (uint64_t)(domain * 0), h.high64 ^ rbf_tag2[0]", 1,
                        ["test_fpr.py::test_cross_domain_twins_collide_like_unrelated_keys[k=7-int64]",
+                        "test_blocked_fpr.py::test_cross_domain_twins_collide_like_unrelated_keys[s=1-int64]",
+                        "test_blocked_fpr.py::test_cross_domain_twins_collide_like_unrelated_keys[s=3-int64]",
                         "test_fpr.py::test_cross_domain_twins_collide_like_unrelated_keys[k=30-big int]"]),
     "size-without-k": ("core/rbf_params.c", " + rbf_classic_k_table[grid - RBF_GRID_MIN];\n    return (bits + 63)",
                        ";\n    return (bits + 63)", 1,
@@ -76,6 +83,32 @@ DEGENERATES = {
                              "fx->domain = RBF_DOMAIN_BYTES;", 1,
                              ["test_fixed.py::test_add_fixed_in_the_int_domain_equals_adding_ints[plain]",
                               "test_fixed.py::test_the_int_domain_is_honoured_by_the_readers"]),
+    # --- M4: the Blocked filter ---
+    "blocked-constants-equal": ("core/rbf_const.h", BLOCKED_C_LINES, BLOCKED_C_EQUAL, 1,
+                                ["test_blocked.py::test_bits_and_answers_equal_the_reference_model[scalar-1]",
+                                 "test_blocked_fpr.py::test_sampled_false_positives_at_capacity[7]",
+                                 "test_blocked_fpr.py::test_sampled_false_positives_at_capacity[13]"]),
+    "blocked-skips-a-sector": ("core/rbf_blocked.c", "for (unsigned j = 0; j < 8; j++) {\n        missing |= rbf_bl",
+                               "for (unsigned j = 0; j < 7; j++) {\n        missing |= rbf_bl", 1,
+                               # Scalar code only, so only a test that forces the scalar path can see it.
+                               ["test_blocked.py::test_membership_equals_the_reference_model_including_false_"
+                                "positives[scalar]"]),
+    "blocked-avx2-lane-differs": ("core/rbf_blocked_avx2.c", "(int)RBF_BLOCKED_C6, (int)RBF_BLOCKED_C7);",
+                                  "(int)RBF_BLOCKED_C6, (int)RBF_BLOCKED_C6);", 1,
+                                  ["test_blocked.py::test_bits_and_answers_equal_the_reference_model[avx2-1]",
+                                   "test_blocked.py::test_every_way_of_adding_and_of_testing_agrees[avx2-2]",
+                                   "test_blocked.py::test_snapshot_is_byte_identical_to_the_committed_golden[avx2]"]),
+    "blocked-undersized": ("core/rbf_blocked.c", BLOCKED_ROUND_UP,
+                           BLOCKED_ROUND_UP.replace("bpk_q16 +", "(bpk_q16 - bpk_q16 / 40) +"), 1,
+                           ["test_blocked.py::test_every_build_reports_the_golden_blocked_size[1000000@319]",
+                            "test_blocked_fpr.py::test_rate_computed_from_the_bits_is_within_five_sigma_of_target[10]"]),
+    "blocked-plain-or": ("core/rbf_blocked.c", "if ((old & mask) != mask) old = rbf_word_fetch_or(&block[j], mask);",
+                         "rbf_word_store(&block[j], old | mask);", 1,
+                         ["test_blocked.py::test_four_threads_adding_disjoint_keys_equal_one_thread[add_fixed-"
+                          "concurrent]"]),
+    "snapshot-kind-unchecked": ("ext/ext_snapshot.c", "} else if (p.kind != ext_kind_of((PyTypeObject *)cls)) {",
+                                "} else if (p.kind == 0) {", 1,
+                                ["test_blocked.py::test_from_bytes_restores_an_equal_filter_and_refuses_the_other_kind"]),
 }
 # Only on a free-threaded interpreter (run this tool with one): there the GIL keeps nobody apart.
 FREE_THREADED_ONLY = {
@@ -115,24 +148,31 @@ def build(name, patch):
     return base / "lib"
 
 
+def test_id(classname, name):
+    """junit's ("tests.test_x", "test_y[z]") as this tool writes tests: "test_x.py::test_y[z]"."""
+    return f"{classname.rsplit('.', 1)[-1]}.py::{name}"
+
+
 def run_tests(name, lib, tests):
     """Run the named tests against a build.
 
-    Returns (passed, failed by assertion, everything else) as sets of test names. A test
+    Returns (passed, failed by assertion, everything else) as sets of "file.py::name". A test
     counts as passed only if the report says it ran and passed: a test that was not
-    collected, was skipped or crashed lands in the third set.
+    collected, was skipped or crashed lands in the third set. The file is part of the
+    identity: test_threads.py and test_blocked.py hold tests of the same name.
     """
     xml = OUT / name / "junit.xml"
     env = dict(os.environ, PYTHONPATH=str(lib), RBF_SLOW="1")
     command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                f"--basetemp={OUT / name / 'tmp-pytest'}", f"--junitxml={xml}", *[f"tests/{t}" for t in tests]]
     done = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, check=False)
-    wanted = {t.split("::")[-1] for t in tests}
+    wanted = set(tests)
     if not xml.exists():
         raise SystemExit(f"{name}: pytest produced no report\n{done.stdout[-1500:]}")
     text = xml.read_text()
-    clean = {case.get("name") for case in ET.fromstring(text).iter("testcase") if len(case) == 0}
-    red = {test.split("::")[-1] for test, _ in red_check.classify_junit(text)[0]}
+    clean = {test_id(case.get("classname"), case.get("name")) for case in ET.fromstring(text).iter("testcase")
+             if len(case) == 0}
+    red = {test_id(*test.split("::", 1)) for test, _ in red_check.classify_junit(text)[0]}
     passed, failed = wanted & clean, wanted & red
     return passed, failed, wanted - passed - failed
 
@@ -144,7 +184,7 @@ def main(argv):
         raise SystemExit(f"unknown degenerate build(s): {unknown}; known: {list(DEGENERATES)}")
     wanted = sorted({t for n in names for t in DEGENERATES[n][4]})
     passed, failed, other = run_tests("control", build("control", None), wanted)
-    if len(passed) != len(wanted):
+    if passed != set(wanted):
         print(f"degenerate: CONTROL FAILED - on an unbroken build {sorted(failed)} failed "
               f"and {sorted(other)} did not run to a verdict")
         return 1
@@ -153,7 +193,7 @@ def main(argv):
     for name in names:
         rel, old, new, occurrences, tests = DEGENERATES[name]
         passed, failed, other = run_tests(name, build(name, (rel, old, new, occurrences)), tests)
-        ok = len(failed) == len(tests)
+        ok = failed == set(tests)
         bad += not ok
         print(f"{'DETECTED' if ok else 'MISSED  '} {name}: {len(failed)}/{len(tests)} named tests failed by assertion"
               + (f"; still passing: {sorted(passed)}" if passed else "")

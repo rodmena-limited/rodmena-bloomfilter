@@ -42,7 +42,9 @@ def best(counters, fn, reps=7):
 
 
 def test_instruction_count_doubles_when_the_work_doubles(counters):
-    one, two = best(counters, spin(200_000)), best(counters, spin(400_000))
+    # One C loop (see crc_of): a Python loop moves by up to 1.7 % with the allocator's state, which
+    # once put this ratio at 1.948 late in a full run (amendment 9).
+    one, two = best(counters, crc_of(4_000_000)), best(counters, crc_of(8_000_000))
     assert one.instructions > 1_000_000
     assert 1.95 < two.instructions / one.instructions < 2.05
 

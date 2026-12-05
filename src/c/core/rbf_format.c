@@ -56,22 +56,22 @@ RBF_INTERNAL rbf_status rbf_header_decode(const uint8_t in[RBF_HEADER_BYTES], rb
     /* The checksum only says the bytes are the ones that were written. Everything below
      * is recomputed from (kind, capacity, grid) and must agree, so a sealed header with
      * invented sizes is rejected before anyone allocates from it. */
-    uint8_t kind = in[10], type = in[12], k = in[13];
+    uint8_t type = in[12];
     unsigned grid = rbf_get16(in + 14);
     uint64_t capacity = rbf_get64(in + 24);
-    if (kind != RBF_KIND_CLASSIC || in[11] != RBF_SCHEME) return RBF_E_FIELD;
+    if (in[11] != RBF_SCHEME) return RBF_E_FIELD;
     if (type != RBF_FILE_SNAPSHOT && type != RBF_FILE_LIVE) return RBF_E_FIELD;
     if (grid < RBF_GRID_MIN || grid > RBF_GRID_USER_MAX) return RBF_E_FIELD;
     if (capacity < 1 || capacity > RBF_CAPACITY_MAX) return RBF_E_FIELD;
     for (int i = 48; i < RBF_HEADER_SUM_AT; i++) {
         if (in[i] != 0) return RBF_E_FIELD;
     }
-    uint64_t units = rbf_classic_units(capacity, grid);
-    if (k != rbf_classic_k_table[grid - RBF_GRID_MIN]) return RBF_E_FIELD;
-    if (rbf_get64(in + 32) != units || rbf_get64(in + 40) != units / 8) return RBF_E_FIELD;
+    rbf_params want = {.kind = in[10], .grid = (uint16_t)grid, .seed = rbf_get64(in + 16), .capacity = capacity};
+    if (!rbf_params_derive(&want)) return RBF_E_FIELD;
+    if (in[13] != want.k_or_s) return RBF_E_FIELD;
+    if (rbf_get64(in + 32) != want.units || rbf_get64(in + 40) != want.payload_bytes) return RBF_E_FIELD;
 
-    *p = (rbf_params){.kind = kind, .k_or_s = k, .grid = (uint16_t)grid, .seed = rbf_get64(in + 16),
-                      .capacity = capacity, .units = units, .payload_bytes = units / 8};
+    *p = want;
     *file_type = type;
     return RBF_OK;
 }

@@ -27,13 +27,34 @@ RBF_INTERNAL uint64_t rbf_classic_units(uint64_t capacity, unsigned grid) {
     return (bits + 63) & ~UINT64_C(63);
 }
 
-RBF_INTERNAL rbf_status rbf_params_classic(rbf_params *p, uint64_t capacity, double fpr, uint64_t seed) {
+RBF_INTERNAL int rbf_params_derive(rbf_params *p) {
+    switch (p->kind) {
+    case RBF_KIND_CLASSIC:
+        p->k_or_s = rbf_classic_k_table[p->grid - RBF_GRID_MIN];
+        p->units = rbf_classic_units(p->capacity, p->grid);
+        p->payload_bytes = p->units / 8;
+        return 1;
+    case RBF_KIND_BLOCKED:
+        if (p->grid < RBF_BLOCKED_GRID_MIN) return 0; /* looser than 2^-4: Blocked would waste 15 % and more */
+        p->k_or_s = rbf_blocked_s_table[p->grid - RBF_BLOCKED_GRID_MIN];
+        p->units = rbf_blocked_units(p->capacity, p->grid);
+        p->payload_bytes = p->units * 64;
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+RBF_INTERNAL rbf_status rbf_params_init(rbf_params *p, uint8_t kind, uint64_t capacity, double fpr, uint64_t seed) {
     if (capacity < 1 || capacity > RBF_CAPACITY_MAX) return RBF_E_CAPACITY;
     int grid = rbf_grid_index(fpr);
     if (grid < RBF_GRID_MIN) return RBF_E_FPR;
-    uint64_t units = rbf_classic_units(capacity, (unsigned)grid);
-    *p = (rbf_params){.kind = RBF_KIND_CLASSIC, .k_or_s = rbf_classic_k_table[grid - RBF_GRID_MIN],
-                      .grid = (uint16_t)grid, .seed = seed, .capacity = capacity, .units = units,
-                      .payload_bytes = units / 8};
+    rbf_params made = {.kind = kind, .grid = (uint16_t)grid, .seed = seed, .capacity = capacity};
+    if (!rbf_params_derive(&made)) return RBF_E_FPR;
+    *p = made;
     return RBF_OK;
+}
+
+RBF_INTERNAL rbf_status rbf_params_classic(rbf_params *p, uint64_t capacity, double fpr, uint64_t seed) {
+    return rbf_params_init(p, RBF_KIND_CLASSIC, capacity, fpr, seed);
 }

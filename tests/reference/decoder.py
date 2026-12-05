@@ -58,8 +58,9 @@ def seal(snapshot):
     return bytes(raw)
 
 
-def build(*, k, grid, seed, capacity, payload, kind=1, file_type=1):
-    """Assemble a snapshot from its parts."""
-    head = HEADER.pack(MAGIC, 1, kind, 1, file_type, k, grid, seed, capacity, len(payload) * 8, len(payload),
+def build(*, k, grid, seed, capacity, payload, kind=1, file_type=1, units=None):
+    """Assemble a snapshot from its parts. units: bits for Classic (the default), blocks for Blocked."""
+    units = len(payload) * 8 if units is None else units
+    head = HEADER.pack(MAGIC, 1, kind, 1, file_type, k, grid, seed, capacity, units, len(payload),
                        bytes(72), 0)
     return seal(head + bytes(payload) + bytes(8))

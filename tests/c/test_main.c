@@ -11,6 +11,8 @@
 #include "test_filter.c"
 #include "test_snapshot.c"
 #include "test_threads.c"
+#include "test_blocked.c"
+#include "test_halfblock.c"
 
 int main(int argc, char **argv) {
     rbf_t_filter = argc > 1 ? argv[1] : NULL;
@@ -19,6 +21,8 @@ int main(int argc, char **argv) {
     run_filter_tests();
     run_snapshot_tests();
     run_thread_tests();
+    run_blocked_tests();
+    run_halfblock_tests();
     printf("%d tests, %d checks, %d failures\n", rbf_t_tests, rbf_t_checks, rbf_t_fail);
     return rbf_t_fail ? 1 : 0;
 }

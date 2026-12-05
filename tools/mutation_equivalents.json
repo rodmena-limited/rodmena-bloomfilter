@@ -1,4 +1,6 @@
 {
+ "core/rbf_blocked.c:11:36:8->9": "Declared length of the constant table. A ninth element is zero-initialised and never read: every index is a sector number below 8.",
+ "core/rbf_blocked.c:18:20:0->1": "'blocks > 0 ? blocks : 1' against 'blocks > 1 ? blocks : 1': the two differ for no value (0 and 1 both give 1).",
  "core/rbf_cpu.c:7:38:1->2": "Initial value of the test-only detection override: -1 means 'not overridden'. The only reader tests 'override >= 0', so -2 behaves the same. Test-hook state, not shipped (RBF_TESTING).",
  "core/rbf_sys.c:114:34:1->2": "Size passed to malloc for a zero-byte scratch request. Any non-zero size gives the documented result (a valid pointer the caller never dereferences).",
  "core/rbf_sys.c:26:12:>->>=": "Loop that records the largest allocation seen (test statistics): with >= the compare-and-swap stores a value equal to the one already there.",

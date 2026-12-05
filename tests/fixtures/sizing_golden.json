@@ -5,7 +5,8 @@
   "grid": 32,
   "grid_fpr": "0x1.0000000000000p-1",
   "num_hashes": 1,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": null
  },
  {
   "capacity": 2,
@@ -13,7 +14,8 @@
   "grid": 32,
   "grid_fpr": "0x1.0000000000000p-1",
   "num_hashes": 1,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": null
  },
  {
   "capacity": 7,
@@ -21,7 +23,8 @@
   "grid": 32,
   "grid_fpr": "0x1.0000000000000p-1",
   "num_hashes": 1,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": null
  },
  {
   "capacity": 64,
@@ -29,7 +32,8 @@
   "grid": 32,
   "grid_fpr": "0x1.0000000000000p-1",
   "num_hashes": 1,
-  "num_bits": 128
+  "num_bits": 128,
+  "blocked": null
  },
  {
   "capacity": 1000,
@@ -37,7 +41,8 @@
   "grid": 32,
   "grid_fpr": "0x1.0000000000000p-1",
   "num_hashes": 1,
-  "num_bits": 1472
+  "num_bits": 1472,
+  "blocked": null
  },
  {
   "capacity": 12345,
@@ -45,7 +50,8 @@
   "grid": 32,
   "grid_fpr": "0x1.0000000000000p-1",
   "num_hashes": 1,
-  "num_bits": 17856
+  "num_bits": 17856,
+  "blocked": null
  },
  {
   "capacity": 100000,
@@ -53,7 +59,8 @@
   "grid": 32,
   "grid_fpr": "0x1.0000000000000p-1",
   "num_hashes": 1,
-  "num_bits": 144320
+  "num_bits": 144320,
+  "blocked": null
  },
  {
   "capacity": 1000000,
@@ -61,7 +68,8 @@
   "grid": 32,
   "grid_fpr": "0x1.0000000000000p-1",
   "num_hashes": 1,
-  "num_bits": 1442752
+  "num_bits": 1442752,
+  "blocked": null
  },
  {
   "capacity": 10000000,
@@ -69,7 +77,8 @@
   "grid": 32,
   "grid_fpr": "0x1.0000000000000p-1",
   "num_hashes": 1,
-  "num_bits": 14427072
+  "num_bits": 14427072,
+  "blocked": null
  },
  {
   "capacity": 1,
@@ -77,7 +86,8 @@
   "grid": 56,
   "grid_fpr": "0x1.306fe0a31b715p-2",
   "num_hashes": 2,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": null
  },
  {
   "capacity": 2,
@@ -85,7 +95,8 @@
   "grid": 56,
   "grid_fpr": "0x1.306fe0a31b715p-2",
   "num_hashes": 2,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": null
  },
  {
   "capacity": 7,
@@ -93,7 +104,8 @@
   "grid": 56,
   "grid_fpr": "0x1.306fe0a31b715p-2",
   "num_hashes": 2,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": null
  },
  {
   "capacity": 64,
@@ -101,7 +113,8 @@
   "grid": 56,
   "grid_fpr": "0x1.306fe0a31b715p-2",
   "num_hashes": 2,
-  "num_bits": 192
+  "num_bits": 192,
+  "blocked": null
  },
  {
   "capacity": 1000,
@@ -109,7 +122,8 @@
   "grid": 56,
   "grid_fpr": "0x1.306fe0a31b715p-2",
   "num_hashes": 2,
-  "num_bits": 2560
+  "num_bits": 2560,
+  "blocked": null
  },
  {
   "capacity": 12345,
@@ -117,7 +131,8 @@
   "grid": 56,
   "grid_fpr": "0x1.306fe0a31b715p-2",
   "num_hashes": 2,
-  "num_bits": 31360
+  "num_bits": 31360,
+  "blocked": null
  },
  {
   "capacity": 100000,
@@ -125,7 +140,8 @@
   "grid": 56,
   "grid_fpr": "0x1.306fe0a31b715p-2",
   "num_hashes": 2,
-  "num_bits": 253824
+  "num_bits": 253824,
+  "blocked": null
  },
  {
   "capacity": 1000000,
@@ -133,7 +149,8 @@
   "grid": 56,
   "grid_fpr": "0x1.306fe0a31b715p-2",
   "num_hashes": 2,
-  "num_bits": 2538048
+  "num_bits": 2538048,
+  "blocked": null
  },
  {
   "capacity": 10000000,
@@ -141,7 +158,8 @@
   "grid": 56,
   "grid_fpr": "0x1.306fe0a31b715p-2",
   "num_hashes": 2,
-  "num_bits": 25380288
+  "num_bits": 25380288,
+  "blocked": null
  },
  {
   "capacity": 1,
@@ -149,7 +167,8 @@
   "grid": 107,
   "grid_fpr": "0x1.93737b0cdc5e5p-4",
   "num_hashes": 3,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": null
  },
  {
   "capacity": 2,
@@ -157,7 +176,8 @@
   "grid": 107,
   "grid_fpr": "0x1.93737b0cdc5e5p-4",
   "num_hashes": 3,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": null
  },
  {
   "capacity": 7,
@@ -165,7 +185,8 @@
   "grid": 107,
   "grid_fpr": "0x1.93737b0cdc5e5p-4",
   "num_hashes": 3,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": null
  },
  {
   "capacity": 64,
@@ -173,7 +194,8 @@
   "grid": 107,
   "grid_fpr": "0x1.93737b0cdc5e5p-4",
   "num_hashes": 3,
-  "num_bits": 320
+  "num_bits": 320,
+  "blocked": null
  },
  {
   "capacity": 1000,
@@ -181,7 +203,8 @@
   "grid": 107,
   "grid_fpr": "0x1.93737b0cdc5e5p-4",
   "num_hashes": 3,
-  "num_bits": 4864
+  "num_bits": 4864,
+  "blocked": null
  },
  {
   "capacity": 12345,
@@ -189,7 +212,8 @@
   "grid": 107,
   "grid_fpr": "0x1.93737b0cdc5e5p-4",
   "num_hashes": 3,
-  "num_bits": 59840
+  "num_bits": 59840,
+  "blocked": null
  },
  {
   "capacity": 100000,
@@ -197,7 +221,8 @@
   "grid": 107,
   "grid_fpr": "0x1.93737b0cdc5e5p-4",
   "num_hashes": 3,
-  "num_bits": 484224
+  "num_bits": 484224,
+  "blocked": null
  },
  {
   "capacity": 1000000,
@@ -205,7 +230,8 @@
   "grid": 107,
   "grid_fpr": "0x1.93737b0cdc5e5p-4",
   "num_hashes": 3,
-  "num_bits": 4842112
+  "num_bits": 4842112,
+  "blocked": null
  },
  {
   "capacity": 10000000,
@@ -213,7 +239,8 @@
   "grid": 107,
   "grid_fpr": "0x1.93737b0cdc5e5p-4",
   "num_hashes": 3,
-  "num_bits": 48420736
+  "num_bits": 48420736,
+  "blocked": null
  },
  {
   "capacity": 1,
@@ -221,7 +248,11 @@
   "grid": 139,
   "grid_fpr": "0x1.93737b0cdc5e5p-5",
   "num_hashes": 4,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 2,
@@ -229,7 +260,11 @@
   "grid": 139,
   "grid_fpr": "0x1.93737b0cdc5e5p-5",
   "num_hashes": 4,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 7,
@@ -237,7 +272,11 @@
   "grid": 139,
   "grid_fpr": "0x1.93737b0cdc5e5p-5",
   "num_hashes": 4,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 64,
@@ -245,7 +284,11 @@
   "grid": 139,
   "grid_fpr": "0x1.93737b0cdc5e5p-5",
   "num_hashes": 4,
-  "num_bits": 448
+  "num_bits": 448,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 1000,
@@ -253,7 +296,11 @@
   "grid": 139,
   "grid_fpr": "0x1.93737b0cdc5e5p-5",
   "num_hashes": 4,
-  "num_bits": 6336
+  "num_bits": 6336,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 14
+  }
  },
  {
   "capacity": 12345,
@@ -261,7 +308,11 @@
   "grid": 139,
   "grid_fpr": "0x1.93737b0cdc5e5p-5",
   "num_hashes": 4,
-  "num_bits": 77568
+  "num_bits": 77568,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 171
+  }
  },
  {
   "capacity": 100000,
@@ -269,7 +320,11 @@
   "grid": 139,
   "grid_fpr": "0x1.93737b0cdc5e5p-5",
   "num_hashes": 4,
-  "num_bits": 628032
+  "num_bits": 628032,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 1382
+  }
  },
  {
   "capacity": 1000000,
@@ -277,7 +332,11 @@
   "grid": 139,
   "grid_fpr": "0x1.93737b0cdc5e5p-5",
   "num_hashes": 4,
-  "num_bits": 6280192
+  "num_bits": 6280192,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 13817
+  }
  },
  {
   "capacity": 10000000,
@@ -285,7 +344,11 @@
   "grid": 139,
   "grid_fpr": "0x1.93737b0cdc5e5p-5",
   "num_hashes": 4,
-  "num_bits": 62801408
+  "num_bits": 62801408,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 138167
+  }
  },
  {
   "capacity": 1,
@@ -293,7 +356,11 @@
   "grid": 213,
   "grid_fpr": "0x1.44e086061892dp-7",
   "num_hashes": 7,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 2,
@@ -301,7 +368,11 @@
   "grid": 213,
   "grid_fpr": "0x1.44e086061892dp-7",
   "num_hashes": 7,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 7,
@@ -309,7 +380,11 @@
   "grid": 213,
   "grid_fpr": "0x1.44e086061892dp-7",
   "num_hashes": 7,
-  "num_bits": 128
+  "num_bits": 128,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 64,
@@ -317,7 +392,11 @@
   "grid": 213,
   "grid_fpr": "0x1.44e086061892dp-7",
   "num_hashes": 7,
-  "num_bits": 640
+  "num_bits": 640,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 2
+  }
  },
  {
   "capacity": 1000,
@@ -325,7 +404,11 @@
   "grid": 213,
   "grid_fpr": "0x1.44e086061892dp-7",
   "num_hashes": 7,
-  "num_bits": 9664
+  "num_bits": 9664,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 20
+  }
  },
  {
   "capacity": 12345,
@@ -333,7 +416,11 @@
   "grid": 213,
   "grid_fpr": "0x1.44e086061892dp-7",
   "num_hashes": 7,
-  "num_bits": 118656
+  "num_bits": 118656,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 244
+  }
  },
  {
   "capacity": 100000,
@@ -341,7 +428,11 @@
   "grid": 213,
   "grid_fpr": "0x1.44e086061892dp-7",
   "num_hashes": 7,
-  "num_bits": 961088
+  "num_bits": 961088,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 1977
+  }
  },
  {
   "capacity": 1000000,
@@ -349,7 +440,11 @@
   "grid": 213,
   "grid_fpr": "0x1.44e086061892dp-7",
   "num_hashes": 7,
-  "num_bits": 9610368
+  "num_bits": 9610368,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 19761
+  }
  },
  {
   "capacity": 10000000,
@@ -357,7 +452,11 @@
   "grid": 213,
   "grid_fpr": "0x1.44e086061892dp-7",
   "num_hashes": 7,
-  "num_bits": 96103104
+  "num_bits": 96103104,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 197602
+  }
  },
  {
   "capacity": 1,
@@ -365,7 +464,11 @@
   "grid": 319,
   "grid_fpr": "0x1.059b0d3158574p-10",
   "num_hashes": 10,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 2,
@@ -373,7 +476,11 @@
   "grid": 319,
   "grid_fpr": "0x1.059b0d3158574p-10",
   "num_hashes": 10,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 7,
@@ -381,7 +488,11 @@
   "grid": 319,
   "grid_fpr": "0x1.059b0d3158574p-10",
   "num_hashes": 10,
-  "num_bits": 128
+  "num_bits": 128,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 64,
@@ -389,7 +500,11 @@
   "grid": 319,
   "grid_fpr": "0x1.059b0d3158574p-10",
   "num_hashes": 10,
-  "num_bits": 960
+  "num_bits": 960,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 2
+  }
  },
  {
   "capacity": 1000,
@@ -397,7 +512,11 @@
   "grid": 319,
   "grid_fpr": "0x1.059b0d3158574p-10",
   "num_hashes": 10,
-  "num_bits": 14400
+  "num_bits": 14400,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 31
+  }
  },
  {
   "capacity": 12345,
@@ -405,7 +524,11 @@
   "grid": 319,
   "grid_fpr": "0x1.059b0d3158574p-10",
   "num_hashes": 10,
-  "num_bits": 177600
+  "num_bits": 177600,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 380
+  }
  },
  {
   "capacity": 100000,
@@ -413,7 +536,11 @@
   "grid": 319,
   "grid_fpr": "0x1.059b0d3158574p-10",
   "num_hashes": 10,
-  "num_bits": 1438208
+  "num_bits": 1438208,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 3073
+  }
  },
  {
   "capacity": 1000000,
@@ -421,7 +548,11 @@
   "grid": 319,
   "grid_fpr": "0x1.059b0d3158574p-10",
   "num_hashes": 10,
-  "num_bits": 14381952
+  "num_bits": 14381952,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 30724
+  }
  },
  {
   "capacity": 10000000,
@@ -429,7 +560,11 @@
   "grid": 319,
   "grid_fpr": "0x1.059b0d3158574p-10",
   "num_hashes": 10,
-  "num_bits": 143819136
+  "num_bits": 143819136,
+  "blocked": {
+   "bits_per_sector": 1,
+   "num_blocks": 307237
+  }
  },
  {
   "capacity": 1,
@@ -437,7 +572,11 @@
   "grid": 426,
   "grid_fpr": "0x1.9c49182a3f090p-14",
   "num_hashes": 13,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 2,
@@ -445,7 +584,11 @@
   "grid": 426,
   "grid_fpr": "0x1.9c49182a3f090p-14",
   "num_hashes": 13,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 7,
@@ -453,7 +596,11 @@
   "grid": 426,
   "grid_fpr": "0x1.9c49182a3f090p-14",
   "num_hashes": 13,
-  "num_bits": 192
+  "num_bits": 192,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 64,
@@ -461,7 +608,11 @@
   "grid": 426,
   "grid_fpr": "0x1.9c49182a3f090p-14",
   "num_hashes": 13,
-  "num_bits": 1280
+  "num_bits": 1280,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 3
+  }
  },
  {
   "capacity": 1000,
@@ -469,7 +620,11 @@
   "grid": 426,
   "grid_fpr": "0x1.9c49182a3f090p-14",
   "num_hashes": 13,
-  "num_bits": 19264
+  "num_bits": 19264,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 45
+  }
  },
  {
   "capacity": 12345,
@@ -477,7 +632,11 @@
   "grid": 426,
   "grid_fpr": "0x1.9c49182a3f090p-14",
   "num_hashes": 13,
-  "num_bits": 237184
+  "num_bits": 237184,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 553
+  }
  },
  {
   "capacity": 100000,
@@ -485,7 +644,11 @@
   "grid": 426,
   "grid_fpr": "0x1.9c49182a3f090p-14",
   "num_hashes": 13,
-  "num_bits": 1920960
+  "num_bits": 1920960,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 4479
+  }
  },
  {
   "capacity": 1000000,
@@ -493,7 +656,11 @@
   "grid": 426,
   "grid_fpr": "0x1.9c49182a3f090p-14",
   "num_hashes": 13,
-  "num_bits": 19209280
+  "num_bits": 19209280,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 44790
+  }
  },
  {
   "capacity": 10000000,
@@ -501,7 +668,11 @@
   "grid": 426,
   "grid_fpr": "0x1.9c49182a3f090p-14",
   "num_hashes": 13,
-  "num_bits": 192092352
+  "num_bits": 192092352,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 447891
+  }
  },
  {
   "capacity": 1,
@@ -509,7 +680,11 @@
   "grid": 532,
   "grid_fpr": "0x1.4bfdad5362a27p-17",
   "num_hashes": 17,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 2,
@@ -517,7 +692,11 @@
   "grid": 532,
   "grid_fpr": "0x1.4bfdad5362a27p-17",
   "num_hashes": 17,
-  "num_bits": 128
+  "num_bits": 128,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 7,
@@ -525,7 +704,11 @@
   "grid": 532,
   "grid_fpr": "0x1.4bfdad5362a27p-17",
   "num_hashes": 17,
-  "num_bits": 192
+  "num_bits": 192,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 64,
@@ -533,7 +716,11 @@
   "grid": 532,
   "grid_fpr": "0x1.4bfdad5362a27p-17",
   "num_hashes": 17,
-  "num_bits": 1600
+  "num_bits": 1600,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 4
+  }
  },
  {
   "capacity": 1000,
@@ -541,7 +728,11 @@
   "grid": 532,
   "grid_fpr": "0x1.4bfdad5362a27p-17",
   "num_hashes": 17,
-  "num_bits": 24064
+  "num_bits": 24064,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 59
+  }
  },
  {
   "capacity": 12345,
@@ -549,7 +740,11 @@
   "grid": 532,
   "grid_fpr": "0x1.4bfdad5362a27p-17",
   "num_hashes": 17,
-  "num_bits": 296192
+  "num_bits": 296192,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 725
+  }
  },
  {
   "capacity": 100000,
@@ -557,7 +752,11 @@
   "grid": 532,
   "grid_fpr": "0x1.4bfdad5362a27p-17",
   "num_hashes": 17,
-  "num_bits": 2398912
+  "num_bits": 2398912,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 5868
+  }
  },
  {
   "capacity": 1000000,
@@ -565,7 +764,11 @@
   "grid": 532,
   "grid_fpr": "0x1.4bfdad5362a27p-17",
   "num_hashes": 17,
-  "num_bits": 23988480
+  "num_bits": 23988480,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 58676
+  }
  },
  {
   "capacity": 10000000,
@@ -573,7 +776,11 @@
   "grid": 532,
   "grid_fpr": "0x1.4bfdad5362a27p-17",
   "num_hashes": 17,
-  "num_bits": 239884544
+  "num_bits": 239884544,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 586753
+  }
  },
  {
   "capacity": 1,
@@ -581,7 +788,11 @@
   "grid": 638,
   "grid_fpr": "0x1.0b5586cf9890fp-20",
   "num_hashes": 20,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 2,
@@ -589,7 +800,11 @@
   "grid": 638,
   "grid_fpr": "0x1.0b5586cf9890fp-20",
   "num_hashes": 20,
-  "num_bits": 128
+  "num_bits": 128,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 7,
@@ -597,7 +812,11 @@
   "grid": 638,
   "grid_fpr": "0x1.0b5586cf9890fp-20",
   "num_hashes": 20,
-  "num_bits": 256
+  "num_bits": 256,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 64,
@@ -605,7 +824,11 @@
   "grid": 638,
   "grid_fpr": "0x1.0b5586cf9890fp-20",
   "num_hashes": 20,
-  "num_bits": 1920
+  "num_bits": 1920,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 5
+  }
  },
  {
   "capacity": 1000,
@@ -613,7 +836,11 @@
   "grid": 638,
   "grid_fpr": "0x1.0b5586cf9890fp-20",
   "num_hashes": 20,
-  "num_bits": 28800
+  "num_bits": 28800,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 77
+  }
  },
  {
   "capacity": 12345,
@@ -621,7 +848,11 @@
   "grid": 638,
   "grid_fpr": "0x1.0b5586cf9890fp-20",
   "num_hashes": 20,
-  "num_bits": 355136
+  "num_bits": 355136,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 942
+  }
  },
  {
   "capacity": 100000,
@@ -629,7 +860,11 @@
   "grid": 638,
   "grid_fpr": "0x1.0b5586cf9890fp-20",
   "num_hashes": 20,
-  "num_bits": 2876416
+  "num_bits": 2876416,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 7624
+  }
  },
  {
   "capacity": 1000000,
@@ -637,7 +872,11 @@
   "grid": 638,
   "grid_fpr": "0x1.0b5586cf9890fp-20",
   "num_hashes": 20,
-  "num_bits": 28763904
+  "num_bits": 28763904,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 76237
+  }
  },
  {
   "capacity": 10000000,
@@ -645,7 +884,11 @@
   "grid": 638,
   "grid_fpr": "0x1.0b5586cf9890fp-20",
   "num_hashes": 20,
-  "num_bits": 287638272
+  "num_bits": 287638272,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 762364
+  }
  },
  {
   "capacity": 1,
@@ -653,7 +896,11 @@
   "grid": 745,
   "grid_fpr": "0x1.a5503b23e255dp-24",
   "num_hashes": 23,
-  "num_bits": 64
+  "num_bits": 64,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 2,
@@ -661,7 +908,11 @@
   "grid": 745,
   "grid_fpr": "0x1.a5503b23e255dp-24",
   "num_hashes": 23,
-  "num_bits": 128
+  "num_bits": 128,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 7,
@@ -669,7 +920,11 @@
   "grid": 745,
   "grid_fpr": "0x1.a5503b23e255dp-24",
   "num_hashes": 23,
-  "num_bits": 320
+  "num_bits": 320,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 64,
@@ -677,7 +932,11 @@
   "grid": 745,
   "grid_fpr": "0x1.a5503b23e255dp-24",
   "num_hashes": 23,
-  "num_bits": 2176
+  "num_bits": 2176,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 7
+  }
  },
  {
   "capacity": 1000,
@@ -685,7 +944,11 @@
   "grid": 745,
   "grid_fpr": "0x1.a5503b23e255dp-24",
   "num_hashes": 23,
-  "num_bits": 33664
+  "num_bits": 33664,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 100
+  }
  },
  {
   "capacity": 12345,
@@ -693,7 +956,11 @@
   "grid": 745,
   "grid_fpr": "0x1.a5503b23e255dp-24",
   "num_hashes": 23,
-  "num_bits": 414720
+  "num_bits": 414720,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 1223
+  }
  },
  {
   "capacity": 100000,
@@ -701,7 +968,11 @@
   "grid": 745,
   "grid_fpr": "0x1.a5503b23e255dp-24",
   "num_hashes": 23,
-  "num_bits": 3358976
+  "num_bits": 3358976,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 9905
+  }
  },
  {
   "capacity": 1000000,
@@ -709,7 +980,11 @@
   "grid": 745,
   "grid_fpr": "0x1.a5503b23e255dp-24",
   "num_hashes": 23,
-  "num_bits": 33589312
+  "num_bits": 33589312,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 99042
+  }
  },
  {
   "capacity": 10000000,
@@ -717,7 +992,11 @@
   "grid": 745,
   "grid_fpr": "0x1.a5503b23e255dp-24",
   "num_hashes": 23,
-  "num_bits": 335892864
+  "num_bits": 335892864,
+  "blocked": {
+   "bits_per_sector": 2,
+   "num_blocks": 990412
+  }
  },
  {
   "capacity": 1,
@@ -725,7 +1004,11 @@
   "grid": 851,
   "grid_fpr": "0x1.5342b569d4f82p-27",
   "num_hashes": 27,
-  "num_bits": 128
+  "num_bits": 128,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 2,
@@ -733,7 +1016,11 @@
   "grid": 851,
   "grid_fpr": "0x1.5342b569d4f82p-27",
   "num_hashes": 27,
-  "num_bits": 128
+  "num_bits": 128,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 7,
@@ -741,7 +1028,11 @@
   "grid": 851,
   "grid_fpr": "0x1.5342b569d4f82p-27",
   "num_hashes": 27,
-  "num_bits": 320
+  "num_bits": 320,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 64,
@@ -749,7 +1040,11 @@
   "grid": 851,
   "grid_fpr": "0x1.5342b569d4f82p-27",
   "num_hashes": 27,
-  "num_bits": 2496
+  "num_bits": 2496,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 9
+  }
  },
  {
   "capacity": 1000,
@@ -757,7 +1052,11 @@
   "grid": 851,
   "grid_fpr": "0x1.5342b569d4f82p-27",
   "num_hashes": 27,
-  "num_bits": 38400
+  "num_bits": 38400,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 127
+  }
  },
  {
   "capacity": 12345,
@@ -765,7 +1064,11 @@
   "grid": 851,
   "grid_fpr": "0x1.5342b569d4f82p-27",
   "num_hashes": 27,
-  "num_bits": 473728
+  "num_bits": 473728,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 1567
+  }
  },
  {
   "capacity": 100000,
@@ -773,7 +1076,11 @@
   "grid": 851,
   "grid_fpr": "0x1.5342b569d4f82p-27",
   "num_hashes": 27,
-  "num_bits": 3836992
+  "num_bits": 3836992,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 12694
+  }
  },
  {
   "capacity": 1000000,
@@ -781,7 +1088,11 @@
   "grid": 851,
   "grid_fpr": "0x1.5342b569d4f82p-27",
   "num_hashes": 27,
-  "num_bits": 38369408
+  "num_bits": 38369408,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 126933
+  }
  },
  {
   "capacity": 10000000,
@@ -789,7 +1100,11 @@
   "grid": 851,
   "grid_fpr": "0x1.5342b569d4f82p-27",
   "num_hashes": 27,
-  "num_bits": 383693760
+  "num_bits": 383693760,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 1269328
+  }
  },
  {
   "capacity": 1,
@@ -797,7 +1112,11 @@
   "grid": 957,
   "grid_fpr": "0x1.11301d0125b51p-30",
   "num_hashes": 30,
-  "num_bits": 128
+  "num_bits": 128,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 2,
@@ -805,7 +1124,11 @@
   "grid": 957,
   "grid_fpr": "0x1.11301d0125b51p-30",
   "num_hashes": 30,
-  "num_bits": 128
+  "num_bits": 128,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 7,
@@ -813,7 +1136,11 @@
   "grid": 957,
   "grid_fpr": "0x1.11301d0125b51p-30",
   "num_hashes": 30,
-  "num_bits": 384
+  "num_bits": 384,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 2
+  }
  },
  {
   "capacity": 64,
@@ -821,7 +1148,11 @@
   "grid": 957,
   "grid_fpr": "0x1.11301d0125b51p-30",
   "num_hashes": 30,
-  "num_bits": 2816
+  "num_bits": 2816,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 11
+  }
  },
  {
   "capacity": 1000,
@@ -829,7 +1160,11 @@
   "grid": 957,
   "grid_fpr": "0x1.11301d0125b51p-30",
   "num_hashes": 30,
-  "num_bits": 43200
+  "num_bits": 43200,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 159
+  }
  },
  {
   "capacity": 12345,
@@ -837,7 +1172,11 @@
   "grid": 957,
   "grid_fpr": "0x1.11301d0125b51p-30",
   "num_hashes": 30,
-  "num_bits": 532672
+  "num_bits": 532672,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 1957
+  }
  },
  {
   "capacity": 100000,
@@ -845,7 +1184,11 @@
   "grid": 957,
   "grid_fpr": "0x1.11301d0125b51p-30",
   "num_hashes": 30,
-  "num_bits": 4314624
+  "num_bits": 4314624,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 15846
+  }
  },
  {
   "capacity": 1000000,
@@ -853,7 +1196,11 @@
   "grid": 957,
   "grid_fpr": "0x1.11301d0125b51p-30",
   "num_hashes": 30,
-  "num_bits": 43145792
+  "num_bits": 43145792,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 158454
+  }
  },
  {
   "capacity": 10000000,
@@ -861,7 +1208,11 @@
   "grid": 957,
   "grid_fpr": "0x1.11301d0125b51p-30",
   "num_hashes": 30,
-  "num_bits": 431457408
+  "num_bits": 431457408,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 1584537
+  }
  },
  {
   "capacity": 1,
@@ -869,7 +1220,11 @@
   "grid": 960,
   "grid_fpr": "0x1.0000000000000p-30",
   "num_hashes": 30,
-  "num_bits": 128
+  "num_bits": 128,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 2,
@@ -877,7 +1232,11 @@
   "grid": 960,
   "grid_fpr": "0x1.0000000000000p-30",
   "num_hashes": 30,
-  "num_bits": 128
+  "num_bits": 128,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 1
+  }
  },
  {
   "capacity": 7,
@@ -885,7 +1244,11 @@
   "grid": 960,
   "grid_fpr": "0x1.0000000000000p-30",
   "num_hashes": 30,
-  "num_bits": 384
+  "num_bits": 384,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 2
+  }
  },
  {
   "capacity": 64,
@@ -893,7 +1256,11 @@
   "grid": 960,
   "grid_fpr": "0x1.0000000000000p-30",
   "num_hashes": 30,
-  "num_bits": 2816
+  "num_bits": 2816,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 11
+  }
  },
  {
   "capacity": 1000,
@@ -901,7 +1268,11 @@
   "grid": 960,
   "grid_fpr": "0x1.0000000000000p-30",
   "num_hashes": 30,
-  "num_bits": 43328
+  "num_bits": 43328,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 160
+  }
  },
  {
   "capacity": 12345,
@@ -909,7 +1280,11 @@
   "grid": 960,
   "grid_fpr": "0x1.0000000000000p-30",
   "num_hashes": 30,
-  "num_bits": 534336
+  "num_bits": 534336,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 1969
+  }
  },
  {
   "capacity": 100000,
@@ -917,7 +1292,11 @@
   "grid": 960,
   "grid_fpr": "0x1.0000000000000p-30",
   "num_hashes": 30,
-  "num_bits": 4328128
+  "num_bits": 4328128,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 15946
+  }
  },
  {
   "capacity": 1000000,
@@ -925,7 +1304,11 @@
   "grid": 960,
   "grid_fpr": "0x1.0000000000000p-30",
   "num_hashes": 30,
-  "num_bits": 43280896
+  "num_bits": 43280896,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 159458
+  }
  },
  {
   "capacity": 10000000,
@@ -933,6 +1316,10 @@
   "grid": 960,
   "grid_fpr": "0x1.0000000000000p-30",
   "num_hashes": 30,
-  "num_bits": 432808576
+  "num_bits": 432808576,
+  "blocked": {
+   "bits_per_sector": 3,
+   "num_blocks": 1594571
+  }
  }
 ]

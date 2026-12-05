@@ -83,12 +83,25 @@ static PyObject *ext_t_fault_disarm(PyObject *self, PyObject *noargs) {
 /* The bits of a filter, readable even after close(): how tests see what a closed filter holds. */
 static PyObject *ext_t_payload(PyObject *self, PyObject *filter) {
     (void)self;
-    if (!Py_IS_TYPE(filter, &ext_filter_type)) {
-        PyErr_SetString(PyExc_TypeError, "_t_payload() needs a BloomFilter");
+    if (!Py_IS_TYPE(filter, &ext_filter_type) && !Py_IS_TYPE(filter, &ext_blocked_type)) {
+        PyErr_SetString(PyExc_TypeError, "_t_payload() needs a filter");
         return NULL;
     }
     ext_filter *f = (ext_filter *)filter;
     return PyBytes_FromStringAndSize((const char *)f->words, (Py_ssize_t)f->params.payload_bytes);
+}
+
+/* Force a code path: "scalar", "avx2" or "auto". False if this CPU cannot run it. */
+static PyObject *ext_t_force_impl(PyObject *self, PyObject *name) {
+    (void)self;
+    const char *text = PyUnicode_AsUTF8(name);
+    if (text == NULL) return NULL;
+    int want = strcmp(text, "scalar") == 0 ? RBF_IMPL_SCALAR : strcmp(text, "avx2") == 0 ? RBF_IMPL_AVX2 : RBF_IMPL_AUTO;
+    if (want == RBF_IMPL_AUTO && strcmp(text, "auto") != 0) {
+        PyErr_SetString(PyExc_ValueError, "_t_force_impl() takes 'scalar', 'avx2' or 'auto'");
+        return NULL;
+    }
+    return PyBool_FromLong(rbf_cpu_force(want) == 0);
 }
 
 #define EXT_TEST_METHODS                                                 \
@@ -99,7 +112,8 @@ static PyObject *ext_t_payload(PyObject *self, PyObject *filter) {
     {"_t_sys_calls", ext_t_sys_calls, METH_O, "test hook"},                 \
     {"_t_sys_max_alloc", ext_t_sys_max_alloc, METH_NOARGS, "test hook"},    \
     {"_t_sys_reset_stats", ext_t_sys_reset_stats, METH_NOARGS, "test hook"}, \
-    {"_t_payload", ext_t_payload, METH_O, "test hook"},
+    {"_t_payload", ext_t_payload, METH_O, "test hook"}, \
+    {"_t_force_impl", ext_t_force_impl, METH_O, "test hook"},
 #else
 #define EXT_TEST_METHODS
 #endif

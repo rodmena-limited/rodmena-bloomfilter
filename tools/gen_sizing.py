@@ -17,6 +17,11 @@ Per grid point:
 Classic size in bits = ceil(n * bpk_q16 / 65536) + k, rounded up to a multiple of 64.
 The "+ k" matters at small capacity: see exact_classic_fpr() and the tests.
 
+Blocked (j = 128 .. 1360): bits per sector s in {1, 2, 3} and bits per key, the smallest
+(Q16) whose false-positive rate is <= g_j when block loads are Poisson and sector occupancy
+is exact; s is the one needing the fewest bits. Blocks = max(1, ceil(n * bpk_q16 / 65536 / 512)).
+A float search only locates the answer; the answer itself is decided with the decimals.
+
 It also writes tests/fixtures/sizing_golden.json: for a list of (capacity, fpr)
 requests, the size every build must report (requirement C6).
 
@@ -25,6 +30,7 @@ usage: gen_sizing.py [--check]
 import decimal
 import functools
 import json
+import math
 import pathlib
 import sys
 
@@ -95,6 +101,128 @@ def exact_classic_fpr(m, k, n):
     return sum(p * (x / m) ** k for x, p in enumerate(dist))
 
 
+# --- Blocked (SPEC 3.3, 3.4) ---------------------------------------------------------------
+# A block is 8 sectors of 64 bits; a key sets s bits (with replacement) in every sector of one
+# block. A block that holds L keys has therefore had s*L uniform throws into each sector.
+BLOCKED_J_MIN = 128          # Blocked is refused above fpr 2^-4: it would cost 15 % and more
+BLOCKED_BPK_LIMIT = 2**24    # capacity <= 2^40 times a smaller bpk_q16 cannot overflow 64 bits
+
+
+@functools.cache
+def _distinct(r):
+    """P(d distinct values among r uniform draws from 64), for d = 0 .. r."""
+    dist = [D(1)] + [D(0)] * r
+    for _ in range(r):
+        dist = [dist[d] * d / 64 + (dist[d - 1] * (65 - d) / 64 if d else 0) for d in range(r + 1)]
+    return dist
+
+
+@functools.cache
+def _all_set(d, t):
+    """P(d given bits of a sector are all set after t throws), by inclusion-exclusion."""
+    return sum((-1) ** i * math.comb(d, i) * (D(64 - i) / 64) ** t for i in range(d + 1))
+
+
+@functools.cache
+def sector_moment(r, t):
+    """E[(X/64)^r], X = set bits of a sector after t throws: the probability that r uniform
+    positions (with replacement) all land on set bits."""
+    return sum((p * _all_set(d, t) for d, p in enumerate(_distinct(r)) if p), D(0))
+
+
+@functools.cache
+def blocked_block_fpr(s, load):
+    """False-positive probability of a block that holds `load` keys."""
+    return sector_moment(s, s * load) ** 8
+
+
+@functools.cache
+def blocked_fpr(s, bpk_q16):
+    """False-positive rate at bpk_q16 / 65536 bits per key: block loads are Poisson with mean
+    512 / bits-per-key. Whatever probability the sum leaves out is counted as certain false
+    positives, so the result never understates."""
+    lam = D(512 * Q16) / bpk_q16
+    weight, total, mass, load = (-lam).exp(), D(0), D(0), 0
+    while load <= lam or weight > D("1e-45"):
+        total += weight * blocked_block_fpr(s, load)
+        mass += weight
+        load += 1
+        weight = weight * lam / load
+    return total + max(D(0), 1 - mass)
+
+
+@functools.cache
+def _block_floats(s):
+    return [float(blocked_block_fpr(s, load)) for load in range(600)]
+
+
+def _blocked_fpr_estimate(s, bpk_q16):
+    """blocked_fpr() in floats: only used to find where to look."""
+    lam = 512 * Q16 / bpk_q16
+    weight, total = math.exp(-lam), 0.0
+    for load, value in enumerate(_block_floats(s)):
+        total += weight * value
+        weight *= lam / (load + 1)
+        if load > lam and weight < 1e-30:
+            break
+    return total
+
+
+@functools.cache
+def _blocked_bpk_q16(j, s):
+    """Smallest bpk_q16 at which s bits per sector meet grid point j, or None if none below the limit."""
+    target, lo, hi = grid_fpr(j), 4 * Q16, BLOCKED_BPK_LIMIT - 1
+    if blocked_fpr(s, hi) > target:
+        return None
+    while lo < hi:                                   # a float search for the neighbourhood ...
+        mid = (lo + hi) // 2
+        lo, hi = (lo, mid) if _blocked_fpr_estimate(s, mid) <= float(target) else (mid + 1, hi)
+    while blocked_fpr(s, lo) > target:               # ... settled with the exact figures
+        lo += 1
+    while blocked_fpr(s, lo - 1) <= target:
+        lo -= 1
+    return lo
+
+
+@functools.cache
+def blocked_row(j):
+    """(s, bpk_q16) for grid point j: the s that needs the fewest bits; the smaller s on a tie."""
+    bpk_q16, s = min((b, s) for s in (1, 2, 3) if (b := _blocked_bpk_q16(j, s)) is not None)
+    return s, bpk_q16
+
+
+def blocked_units(capacity, bpk_q16):
+    """Number of 512-bit blocks, as the library computes it (integers only)."""
+    return max(1, -(-capacity * bpk_q16 // (Q16 * 512)))
+
+
+def _block_load_moments(nblocks, s, n):
+    """(E[V], E[V^2]) for V = the false-positive probability of one block of a filter that holds
+    n keys in nblocks blocks: the load of a block is binomial(n, 1/nblocks)."""
+    if nblocks == 1:
+        return float(blocked_block_fpr(s, n)), float(sector_moment(2 * s, s * n) ** 8)
+    p, mean, square = 1 / nblocks, 0.0, 0.0
+    weight = (1 - p) ** n
+    for load in range(n + 1):
+        if weight > 1e-40:
+            mean += weight * float(blocked_block_fpr(s, load))
+            square += weight * float(sector_moment(2 * s, s * load) ** 8)
+        weight *= (n - load) / (load + 1) * p / (1 - p)
+    return mean, square
+
+
+def exact_blocked_fpr(nblocks, s, n):
+    """False-positive probability of a filter of nblocks blocks holding n keys."""
+    return _block_load_moments(nblocks, s, n)[0]
+
+
+def blocked_cv(s, nblocks, n):
+    """Standard deviation, relative to the mean, of the rate computed from the bits of one
+    filter (the mean over its blocks of each block's false-positive probability)."""
+    mean, square = _block_load_moments(nblocks, s, n)
+    return (max(0.0, square / mean**2 - 1) / nblocks) ** 0.5
+
+
 def round_to_grid(request):
     """Grid index of the largest grid value <= request (both as doubles, as the library compares)."""
     return next(j for j in range(J_MIN, J_USER_MAX + 1) if grid_double(j) <= request)
@@ -106,8 +234,11 @@ def golden_rows():
     for fpr in GOLDEN_FPRS:
         j = round_to_grid(fpr)
         k, bpk_q16 = classic_row(j)
+        s, blocked_bpk = blocked_row(j) if j >= BLOCKED_J_MIN else (None, None)
         out += [{"capacity": n, "fpr": fpr.hex(), "grid": j, "grid_fpr": grid_double(j).hex(),
-                 "num_hashes": k, "num_bits": classic_units(n, k, bpk_q16)} for n in GOLDEN_CAPACITIES]
+                 "num_hashes": k, "num_bits": classic_units(n, k, bpk_q16),
+                 "blocked": s and {"bits_per_sector": s, "num_blocks": blocked_units(n, blocked_bpk)}}
+                for n in GOLDEN_CAPACITIES]
     return out
 
 
@@ -137,6 +268,15 @@ def render(table):
     lines += ["};", "", "/* Classic: bits per key, Q16 fixed point, rounded up. */",
               "static const uint32_t rbf_classic_bpk_q16_table[RBF_GRID_MAX - RBF_GRID_MIN + 1] = {"]
     lines += ["    " + ", ".join(str(b) for _, _, _, b in table[i:i + 10]) + "," for i in range(0, len(table), 10)]
+    blocked = [blocked_row(j) for j in range(BLOCKED_J_MIN, J_MAX + 1)]
+    lines += ["};", "", "/* Blocked (index = j - RBF_BLOCKED_GRID_MIN): bits set per sector, s. */",
+              f"#define RBF_BLOCKED_GRID_MIN {BLOCKED_J_MIN}",
+              "static const uint8_t rbf_blocked_s_table[RBF_GRID_MAX - RBF_BLOCKED_GRID_MIN + 1] = {"]
+    lines += ["    " + ", ".join(str(s) for s, _ in blocked[i:i + 24]) + "," for i in range(0, len(blocked), 24)]
+    lines += ["};", "", "/* Blocked: bits per key, Q16 fixed point: the smallest that meets g_j under the",
+              " * exact block-load model (Poisson block loads, exact sector occupancy). */",
+              "static const uint32_t rbf_blocked_bpk_q16_table[RBF_GRID_MAX - RBF_BLOCKED_GRID_MIN + 1] = {"]
+    lines += ["    " + ", ".join(str(b) for _, b in blocked[i:i + 10]) + "," for i in range(0, len(blocked), 10)]
     lines += ["};", ""]
     return "\n".join(lines)
 

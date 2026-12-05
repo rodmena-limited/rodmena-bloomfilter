@@ -32,7 +32,10 @@ Each requirement has an ID. Tests name the ID they verify.
   table.
 - **C7** (UBIQ) The Blocked constants shall pass the vetting rule (§3.3), and half-block
   coverage shall be within [0.985, 1.015] of the model at (s, load) in {(1,30), (1,53),
-  (2,17), (2,25), (3,12), (3,16)} over >= 40,000 trials each.
+  (2,17), (2,25), (3,12), (3,16)} over >= 40,000 trials each. (M4: a trial is one block
+  holding `load` keys; coverage is counted over real probe keys, with XXH3 output and the
+  library's constants, for the low and the high half separately, with >= 100,000 covered
+  probes per half.)
 - **C8** (UBIQ) A key and its cross-domain twin shall collide within +-5 % of the rate of
   unrelated keys, for Classic k in {1, 7, 30} and Blocked s in {1, 2, 3}.
 - **C9** (UBIQ) For a fixed key set, the snapshot shall be byte-identical to the committed
@@ -98,6 +101,33 @@ Each requirement has an ID. Tests name the ID they verify.
 - **Controls:** a build whose atomic OR is a plain load and store shall fail T1; a
   free-threaded build without the mutex shall fail T2; the C harness's own race control (plain
   `|=` from 4 threads) shall lose bits.
+
+### Blocked (added at M4, ticket #6)
+
+- **B1** (UBIQ) `BlockedBloomFilter(capacity, fpr=0.01, *, seed=0, concurrent=False)` shall
+  offer every method and property of `BloomFilter` with the same meaning; `num_bits` = 512 x
+  blocks, `num_hashes` = 8 x s.
+- **B2** (UNWNT) If `fpr` is above 2^-4 or below 2^-30, then `BlockedBloomFilter` shall raise
+  `ValueError` before allocating.
+- **B3** (UBIQ) After any sequence of adds the payload shall equal the reference model's
+  (`tests/reference/model.py`, `BlockedModel`) bit for bit, on the scalar path and on the
+  AVX2 path.
+- **B4** (UBIQ) With the path forced to scalar and to AVX2, `add`, `update`, `add_fixed`,
+  `in`, `contains_many`, `contains_fixed` and `count_fixed` shall give identical bits and
+  identical answers for the same keys (>= 10^5 keys, s in {1, 2, 3}).
+- **B5** (UBIQ) Sizing shall follow §3.4. Memory relative to Classic shall be within 1 point
+  of +5 % (1e-2), +9 % (1e-3), +19 % (1e-4), +36 % (1e-6), +88 % (1e-9).
+- **B6** (UNWNT) If `from_bytes` is given an intact snapshot of the other class, then it
+  shall raise `ValueError` naming the class to use; if a Blocked header's s, blocks or payload
+  size do not follow from (capacity, grid), then `CorruptFilterError`.
+- **B7** (UBIQ) The NEON source shall compile for aarch64 with clang (syntax, types and code
+  generation; it is in no build and is not run).
+- T1-T4 shall hold for `BlockedBloomFilter` (`concurrent=True` uses one atomic OR per sector).
+- **Controls:** builds with all eight constants equal, with one sector skipped in the scalar
+  test, with one AVX2 lane using another sector's constant, with 2.5 % fewer blocks, with a
+  plain store in the atomic add, and with the class check in `from_bytes` removed shall each
+  fail named tests; filters with 3.65 % / 3.27 % / 2.19 % of their blocks removed at
+  2^-7 / 2^-10 / 2^-13 shall fail C3 and C5.
 
 ### Performance
 
@@ -175,6 +205,10 @@ Scenario table (frozen at M0, before any filter code exists):
 | Domain separation | Two random 64-bit constants XORed into (h1, h2) per domain | Small tags: twin collisions up to 236x. Seed folding: for 4-8 byte inputs the XXH3 seed is only an offset, giving each int64 an exact bytes twin. |
 | Counting | 4-bit sticky counters, guarded decrement, serialised writers | Unconditional decrement: false negatives (measured 2.4 per illegal remove). Lock-free remove: cannot be made all-or-nothing across words. |
 | Scalable | Growth 2, tightening 2^(-1/4), stage index j0+88+8i | Tightening 0.5: 37 bits/key at 20 stages. First-stage fpr = P: compound 1.86 P (fails). |
+| Blocked sizing (M4) | Per grid point, the smallest bits-per-key whose rate under the exact block-load model meets the target, and the s in {1,2,3} that needs the fewest bits | The Classic formula applied to a block: ignores that blocks hold different numbers of keys, and undersizes. One s for every rate: at 2^-30, s = 1 needs 189.5 bits per key against 81.6 for s = 3; at 2^-7, s = 3 needs 15.7 against 10.6 for s = 1. A correction term for filters of few blocks: not needed, the worst exact rate over 168 small cases is 0.982 of target. |
+| Filter classes in the binding (M4) | One object layout and one method table for every class; the kind in the parameters selects the algorithm in the core; one static type per class | A C file per class: the same 600 lines twice, and every later fix made twice. Subclasses of one base type: the types are final so that the lifetime rules cannot be bypassed. |
+| Header validation (M4) | Recompute s (or k), units and payload size from (kind, capacity, grid) and require the header to match | Range checks per field: a forged header with a valid checksum and in-range but inconsistent sizes would load. |
+| NEON (M4) | Kernels kept compiling for aarch64, included by no build | Wiring them in now: a source build on ARM would run code that has never been executed. |
 | Thread safety | Relaxed atomic word access; writers under GIL / PyMutex; opt-in lock-free | Always atomic: every insert pays, Blocked loses SIMD stores. Single-writer only: unsafe on free-threaded builds. Critical sections: suspended across GIL release, not exclusive. |
 | Lock scope | Hash outside the lock, bit-setting inside | Lock around the whole call: deadlocks when a user iterable re-enters the filter. |
 | Quiescence for `close()` (M3) | An in-flight counter only where no lock covers the writer: GIL-released `add_fixed`, and every writer of a concurrent filter on free-threaded builds. Writer: count in, then read `closed`; `close()`: set `closed`, then wait for the count (both sequentially consistent) | Counting every `add` on every build: two locked instructions per key where the GIL or the mutex already gives the guarantee. A reader count: readers only read memory that stays valid until dealloc. |
@@ -221,6 +255,25 @@ w in {32, 26, 20}, enumerate x over [0, 2^w), `t_j = ((x * C[j]) mod 2^w) >> (w 
 with `V = cells x sum(p^2) - 1`: over sector pairs V <= 0.001 (w = 32, 26) and <= 0.06
 (w = 20); over sector triples V <= 0.05 (w = 32, 26) and <= 4 (w = 20).
 
+Model (M4). A key sets s bits, with replacement, in each of the 8 sectors of one block. A
+block holding L keys covers another key with probability `B(s, L) = E[(D/64)^s]^8`, D being
+the number of distinct bits set in one sector after `s x L` uniform throws (exact, by
+inclusion-exclusion; cross-checked against the one-throw-at-a-time recurrence to 1e-11). The
+rate of a filter is the mean of B over its blocks: a Poisson mixture with mean `512 / bpk` for
+the tables, a binomial one for a given (blocks, keys).
+
+Measured at M4 with XXH3 output and the constants of §5 (`tests/c/test_halfblock.c`), covered
+probes / model, low half and high half: (1,30) 0.9978 0.9992; (1,53) 0.9996 0.9990; (2,17)
+0.9992 0.9944; (2,25) 1.0002 1.0005; (3,12) 0.9977 1.0001; (3,16) 0.9987 1.0012. With all
+eight constants equal the same measurement gives 5.5 to 194 times the model; with `C[1] = 3 x
+C[0]` it gives 1.18 to 1.90 on the low half and leaves the high half unchanged.
+
+Code paths. Scalar: one load and one store per sector. AVX2 (chosen at run time, x86-64): the
+eight products in one `vpmulld`, the masks by `vpsllvq`, two 256-bit loads and stores per key.
+Both give the same bits and the same answers (B4). `concurrent=True` always uses the scalar
+atomic add. Test builds count the batch calls that enter the AVX2 code, so that a test of a
+forced path can tell that the path was taken. NEON: see B7.
+
 ### 3.4 Sizing
 
 Grid `g_j = 2^(-j/32)`. Effective fpr = largest `g_j <= requested`. User range j = 32..960;
@@ -230,7 +283,12 @@ Blocked sigma for C5.
 - Classic units (bits): `ceil(n * bpk_q16 / 65536) + k`, rounded up to a multiple of 64.
 - Counting units (4-bit counters): the same formula, rounded up to a multiple of 16, so the
   payload is whole 64-bit words.
-- Blocked: `nblocks = max(1, ceil(n * bpk_q16 / 65536 / 512))`.
+- Blocked: `nblocks = max(1, ceil(n * bpk_q16 / 65536 / 512))`, computed as
+  `(n * bpk_q16 + 2^25 - 1) >> 25` (bpk_q16 < 2^24 and n <= 2^40, so it fits 64 bits). The
+  row for grid point j (128..1360) is the `(s, bpk_q16)` with the smallest bpk_q16 whose
+  Poisson-mixture rate (§3.3; the Poisson tail beyond the last term is counted as false
+  positives) is <= g_j. s is 1 up to j = 397, 2 up to j = 818, 3 above. Largest row: 196.4
+  bits per key at j = 1360.
 - Scalable: stage i capacity `initial << i`, grid index `j0 + 88 + 8*i`, at most 40 stages.
 
 Measured at M2 with the exact occupancy recurrence (`tools/gen_sizing.py`): over 233 grid
@@ -239,6 +297,13 @@ with it at none (worst ratio 0.985). The table and a golden list of 117 `(capaci
 size` answers (`tests/fixtures/sizing_golden.json`) are generated with 60-digit decimal
 arithmetic and committed; the tests compare both with the generator and every build with the
 golden list.
+
+Measured at M4 for Blocked: memory over Classic +5.4 % (1e-2), +9.4 % (1e-3), +19.4 % (1e-4),
++35.7 % (1e-6), +88.0 % (1e-9). Exact (binomial) rate of small filters, 28 grid points x 6
+capacities: at most 0.982 of target. Rate computed from the bits of 10^6-key filters at
+2^-4 .. 2^-30: within 1.3 sigma of the model at the nine points measured, and centred on it over
+12 seeds (mean deviation +0.12, +0.21, -0.06 sigma at 2^-7, 2^-10, 2^-20). Sigma, the spread
+of that rate from one filter to the next, grows from 0.4 % at 2^-4 to 19 % at 2^-30.
 
 ### 3.5 Estimators
 
@@ -376,9 +441,10 @@ Added at M1 (ticket #3):
 
 Added at M2 (ticket #4):
 
-- C3 and C5 and C8 are verified for Classic only; Blocked and Counting follow in M4 and M7.
-- C9 (byte-identical snapshot) is verified for Classic on gcc builds of glibc and musl wheels.
-  There is no clang-built wheel, and no AVX2 path exists yet.
+- C3, C5 and C8 are verified for Classic and (since M4) Blocked; Counting follows in M7.
+- C9 (byte-identical snapshot) is verified for Classic on gcc builds of glibc and musl wheels,
+  and since M4 for Classic and Blocked on the scalar and AVX2 paths of dev builds. There is no
+  clang-built wheel.
 - The golden snapshot's bits come from the pure-Python model and its checksums from PyPI
   `xxhash`; the sizes in it come from our own generator, which has no external reference
   beyond the hand-worked rows in `tests/test_sizing.py`.
@@ -419,3 +485,52 @@ Added at M3 (ticket #5):
 - A second `__init__` call is not rejected: it does nothing (tested), because the type has no
   `tp_init` of its own.
 
+Added at M4 (ticket #6):
+
+- C5 for Blocked has little power at tight rates. Its band is 5 sigma, and sigma is 19 % at
+  2^-30, so there the check would only notice a rate about twice the target. What holds the
+  sizes at tight rates is the golden size list (C6) and the model behind it, which C7 checks
+  against real hash output at s = 3.
+- C3 samples Blocked at 2^-7, 2^-10 (s = 1) and 2^-13 (s = 2). No s = 3 rate can be sampled
+  (it needs about 10^11 queries). The evidence for s = 3 is C7 at loads 12 and 16, the
+  bit-for-bit match with the reference model, and the twin test at six times capacity.
+- The rate tests run on the path the CPU selects (AVX2 on this machine). The scalar path has
+  no sampling run of its own; it is tied to AVX2 by B4 (same bits, same answers).
+- C7 runs at native speed only (`make test-c`), not under the sanitizers or valgrind.
+- The AVX2 path has run on one x86-64 machine. A CPU without AVX2 has not been tried; there
+  the forced-path tests report NOT RUN and everything else runs on the scalar path.
+- In a release wheel the scalar Blocked batch code has never run: this machine has AVX2 and a
+  release build has no way to force a path. It is the same source as in the dev builds, where
+  it is forced and tested on 3.9, 3.13, 3.14t and 3.15t. The installed-wheel runs (3.9, 3.13,
+  3.15t) exercise the AVX2 path, and the scalar single-key and atomic code.
+- The valgrind gate runs with `--fair-sched=yes`. Without it valgrind let the writer thread of
+  the reader/writer tests finish before any reader ran in 2 of 18 runs, which fails those
+  tests' own non-vacuity check (0 of 45 runs with it). Nothing was missed in any run.
+- The planted-defect tool is run in full (`make degenerate`) at every milestone from M4 on. At
+  M3 only the new entries were run, and three M2 entries had gone stale (their target lines
+  were rewritten); a commit-tier test now compares every entry with the source.
+- NEON: the kernels are in no build, compile for aarch64 with clang 23, and have never been
+  executed. A source build on aarch64 uses the portable C code, which has not been run on
+  aarch64 either.
+- `concurrent=True` adds on a Blocked filter are scalar. Their speed has not been measured.
+- F2 (Blocked at most 0.75 x the cycles of Classic on a filter of 256 MiB or more) has a
+  first reading below, not a gate result.
+- T3 for Blocked is exercised by the same Python stress test as Classic (readers outside the
+  GIL against one writer, both modes, every build) and by the C harness. Like Classic it has
+  no planted-defect control: no single natural defect makes a reader miss a finished add.
+- Both code paths give the same bits, so no result shows which one ran. Test builds count the
+  calls that enter the AVX2 code and the C harness asserts on that count; a release build has
+  no such counter, and which path a release wheel takes is reported only by
+  `build_info()["simd"]`.
+- The planted-defect tool matched tests by name without the file until M4. No earlier verdict
+  was affected (no two files shared a test name before `tests/test_blocked.py`), but the
+  first full M4 run stopped on it; tests are now matched by file and name.
+- Test amendment 9 (M4): `test_instruction_count_doubles_when_the_work_doubles`, a self-test of
+  the perf-counter harness from M0, measured a Python loop and read 1.948 against its 1.95
+  limit once, late in a full run. That is the effect amendment 7 describes; the test now uses
+  the C-loop workload of its neighbour. Shown able to fail: the corrected check passes for
+  doubled work (ratio 1.9990) and fails for 1.0, 1.5 and 2.2 times the work.
+- F2, first reading only (dev build, 263 MiB Classic and 277 MiB Blocked at fpr 0.01, random
+  keys, one pinned CPU on a loaded machine, unpaired): `count_fixed` hits 287.6 against 74.3
+  cycles per key (Blocked / Classic 0.26, limit 0.75); misses 188.2 against 68.1 (0.36). The
+  gate, with paired runs on the release wheel, is M10.

@@ -1,4 +1,5 @@
-/* The filter object: its memory, its lifetime and who may write when. Included by ext_filter.c.
+/* The filter object behind every filter class: its memory, its lifetime and who may write
+ * when. Included by ext_filter.c.
  *
  * Lifetime: the payload is allocated when the object is created and released only when
  * the object is destroyed, never in between, so no method can see freed memory. close()
@@ -31,6 +32,23 @@ typedef struct {
 } ext_filter;
 
 static PyObject *ext_CorruptFilterError;
+static PyTypeObject ext_filter_type, ext_blocked_type; /* defined in ext_filter.c */
+
+/* What differs between the filter classes; everything else is shared. Indexed by kind. */
+typedef struct {
+    const char *name;       /* the class */
+    const char *new_format; /* constructor arguments */
+    const char *fpr_range;  /* what to say about a refused fpr */
+} ext_class;
+
+static const ext_class ext_classes[] = {
+    [RBF_KIND_CLASSIC] = {"BloomFilter", "O|O$OO:BloomFilter", "fpr must be between 2**-30 and 0.5"},
+    [RBF_KIND_BLOCKED] = {"BlockedBloomFilter", "O|O$OO:BlockedBloomFilter", "fpr must be between 2**-30 and 2**-4"},
+};
+
+static uint8_t ext_kind_of(const PyTypeObject *type) {
+    return type == &ext_blocked_type ? RBF_KIND_BLOCKED : RBF_KIND_CLASSIC;
+}
 
 static ext_filter *ext_filter_alloc(PyTypeObject *type, const rbf_params *p, int concurrent) {
     ext_filter *self = (ext_filter *)type->tp_alloc(type, 0); /* zeroed: open, no writers, unlocked */
@@ -98,7 +116,7 @@ static inline void ext_write_leave(ext_filter *self, int detached) {
  * Returns 0 if the filter is closed: nothing was written. */
 static inline int ext_apply(ext_filter *self, const rbf_pair *pairs, size_t n, int detached, size_t *added) {
     if (!ext_write_enter(self, detached)) return 0;
-    *added += rbf_classic_add_pairs(self->words, self->params.units, self->params.k_or_s, pairs, n, self->concurrent);
+    *added += rbf_filter_add_pairs(&self->params, self->words, pairs, n, self->concurrent);
     ext_write_leave(self, detached);
     return 1;
 }

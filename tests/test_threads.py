@@ -16,7 +16,7 @@ import time
 
 import pytest
 
-from rodmena_bloomfilter import BloomFilter, CorruptFilterError, _ext
+from rodmena_bloomfilter import BlockedBloomFilter, BloomFilter, CorruptFilterError, _ext
 
 FREE_THREADED = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
 needs_hooks = pytest.mark.skipif(not _ext.build_info()["testing"],
@@ -94,9 +94,12 @@ def test_four_threads_adding_disjoint_keys_equal_one_thread(method, concurrent):
 
 
 @MODES
-def test_readers_never_miss_a_key_whose_add_has_returned(concurrent):
+@pytest.mark.parametrize("cls", [BloomFilter, BlockedBloomFilter], ids=["classic", "blocked"])
+def test_readers_never_miss_a_key_whose_add_has_returned(cls, concurrent):
+    # A reader's count_fixed runs without the GIL (5000 items is above the release threshold), so
+    # it can overlap the writer on every build - for Blocked, also its two 256-bit stores per key.
     step, steps = 5000, 800      # long enough for every reader to get many turns while the writer runs
-    f = BloomFilter(step * steps, concurrent=concurrent)
+    f = cls(step * steps, concurrent=concurrent)
     blocks = [int_block(i * step, step) for i in range(steps)]
     added = [0]  # how many blocks have been added completely
 

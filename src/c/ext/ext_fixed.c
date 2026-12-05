@@ -1,4 +1,4 @@
-/* BloomFilter.add_fixed / contains_fixed / count_fixed: many keys of one size, laid end
+/* add_fixed / contains_fixed / count_fixed of every filter class: many keys of one size, laid end
  * to end in one buffer. No Python object is made per key. Included by ext_filter.c. */
 
 typedef struct {
@@ -61,8 +61,8 @@ static Py_ssize_t ext_fixed_run(ext_filter *self, const ext_fixed *fx, int writi
         size_t n = fx->n - done < EXT_CHUNK ? fx->n - done : EXT_CHUNK;
         rbf_hash_fixed(data + done * fx->itemsize, fx->itemsize, n, self->params.seed, fx->domain, pairs);
         if (!writing) {
-            total += rbf_classic_contains_pairs(self->words, self->params.units, self->params.k_or_s, pairs, n,
-                                                flags != NULL ? flags + done : NULL);
+            total += rbf_filter_contains_pairs(&self->params, self->words, pairs, n,
+                                               flags != NULL ? flags + done : NULL);
         } else if (!ext_apply(self, pairs, n, detached, &total)) {
             closed = 1;
             break;

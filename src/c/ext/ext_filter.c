@@ -1,5 +1,6 @@
-/* rodmena_bloomfilter.BloomFilter: the Classic filter. The object itself, its lifetime and
- * the rules for writers are in ext_object.c. */
+/* rodmena_bloomfilter.BloomFilter (Classic) and BlockedBloomFilter: one object and one set of
+ * methods; the core picks the algorithm by the kind in the parameters. The object itself, its
+ * lifetime and the rules for writers are in ext_object.c. */
 #include "ext/ext_object.c"
 
 static int ext_require(PyObject *obj, int ok, const char *name, const char *wanted) {
@@ -17,10 +18,11 @@ static int ext_concurrent_arg(PyObject *obj, int *concurrent) {
 static PyObject *ext_filter_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) {
     static char *names[] = {"capacity", "fpr", "seed", "concurrent", NULL};
     PyObject *capacity_obj, *fpr_obj = NULL, *seed_obj = NULL, *concurrent_obj = NULL;
+    const uint8_t kind = ext_kind_of(type);
     rbf_params p;
     int concurrent;
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|O$OO:BloomFilter", names, &capacity_obj, &fpr_obj, &seed_obj,
-                                     &concurrent_obj)) {
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, ext_classes[kind].new_format, names, &capacity_obj, &fpr_obj,
+                                     &seed_obj, &concurrent_obj)) {
         return NULL;
     }
     if (ext_require(capacity_obj, PyLong_Check(capacity_obj), "capacity", "an int") < 0) return NULL;
@@ -31,14 +33,14 @@ static PyObject *ext_filter_new(PyTypeObject *type, PyObject *args, PyObject *kw
     int overflow = 0;
     long long capacity = PyLong_AsLongLongAndOverflow(capacity_obj, &overflow); /* cannot fail for an int */
     double fpr = fpr_obj != NULL ? PyFloat_AS_DOUBLE(fpr_obj) : 0.01;
-    switch (rbf_params_classic(&p, overflow != 0 || capacity < 0 ? 0 : (uint64_t)capacity, fpr, 0)) {
+    switch (rbf_params_init(&p, kind, overflow != 0 || capacity < 0 ? 0 : (uint64_t)capacity, fpr, 0)) {
     case RBF_OK:
         break;
     case RBF_E_CAPACITY:
         PyErr_SetString(PyExc_ValueError, "capacity must be between 1 and 2**40");
         return NULL;
     default:
-        PyErr_SetString(PyExc_ValueError, "fpr must be between 2**-30 and 0.5");
+        PyErr_SetString(PyExc_ValueError, ext_classes[kind].fpr_range);
         return NULL;
     }
     if (seed_obj != NULL) {
@@ -70,7 +72,7 @@ static int ext_filter_contains(PyObject *op, PyObject *key) {
         return -1;
     }
     if (ext_key_hash(key, self->params.seed, &h) < 0) return -1;
-    return rbf_classic_contains(self->words, self->params.units, self->params.k_or_s, h);
+    return (int)rbf_filter_contains_pairs(&self->params, self->words, &h, 1, NULL);
 }
 
 /* An iterator over `keys`. One str or bytes object is refused: iterating it would
@@ -132,6 +134,7 @@ static PyObject *ext_filter_update(PyObject *op, PyObject *keys) {
 static PyObject *ext_filter_contains_many(PyObject *op, PyObject *keys) {
     ext_filter *self = (ext_filter *)op;
     rbf_pair pairs[EXT_CHUNK];
+    uint8_t flags[EXT_CHUNK];
     int stop = 0;
     if (ext_is_closed(self)) return ext_raise_closed();
     PyObject *it = ext_keys_iter(keys, "contains_many");
@@ -139,9 +142,9 @@ static PyObject *ext_filter_contains_many(PyObject *op, PyObject *keys) {
     PyObject *out = PyList_New(0);
     while (out != NULL && !stop) {
         int n = ext_hash_chunk(it, self->params.seed, pairs, &stop);
+        rbf_filter_contains_pairs(&self->params, self->words, pairs, (size_t)n, flags);
         for (int i = 0; i < n && !PyErr_Occurred(); i++) {
-            int hit = rbf_classic_contains(self->words, self->params.units, self->params.k_or_s, pairs[i]);
-            if (PyList_Append(out, hit ? Py_True : Py_False) < 0) stop = 1;
+            if (PyList_Append(out, flags[i] ? Py_True : Py_False) < 0) stop = 1;
         }
     }
     Py_DECREF(it);
@@ -183,9 +186,17 @@ static PyObject *ext_filter_get_u64(PyObject *op, void *offset) {
     return PyLong_FromUnsignedLongLong(*(const uint64_t *)((const char *)op + (size_t)offset));
 }
 
-static PyObject *ext_filter_get_num_hashes(PyObject *op, void *closure) {
+/* A Blocked filter keeps blocks and bits per sector; what it reports is bits and bits per key. */
+static PyObject *ext_filter_get_num_bits(PyObject *op, void *closure) {
+    const rbf_params *p = &((ext_filter *)op)->params;
     (void)closure;
-    return PyLong_FromLong(((ext_filter *)op)->params.k_or_s);
+    return PyLong_FromUnsignedLongLong(p->kind == RBF_KIND_BLOCKED ? p->units * 512 : p->units);
+}
+
+static PyObject *ext_filter_get_num_hashes(PyObject *op, void *closure) {
+    const rbf_params *p = &((ext_filter *)op)->params;
+    (void)closure;
+    return PyLong_FromLong(p->kind == RBF_KIND_BLOCKED ? p->k_or_s * 8 : p->k_or_s);
 }
 
 static PyObject *ext_filter_get_fpr(PyObject *op, void *closure) {
@@ -208,7 +219,8 @@ static PyObject *ext_filter_repr(PyObject *op) {
     int closed = ext_is_closed(self);
     PyObject *fpr = ext_filter_get_fpr(op, NULL);
     if (fpr == NULL) return NULL;
-    PyObject *text = PyUnicode_FromFormat("%sBloomFilter(capacity=%llu, fpr=%R, seed=%llu%s)%s", closed ? "<closed " : "",
+    PyObject *text = PyUnicode_FromFormat("%s%s(capacity=%llu, fpr=%R, seed=%llu%s)%s", closed ? "<closed " : "",
+                                          ext_classes[self->params.kind].name,
                                           (unsigned long long)self->params.capacity, fpr,
                                           (unsigned long long)self->params.seed,
                                           self->concurrent ? ", concurrent=True" : "", closed ? ">" : "");
@@ -226,7 +238,7 @@ static PyGetSetDef ext_filter_getset[] = {
      "False-positive rate at capacity: the requested rate rounded down to the grid 2**(-j/32).", NULL},
     {"seed", ext_filter_get_u64, NULL, "Hash seed. Filters with different seeds set different bits.",
      EXT_U64_FIELD(seed)},
-    {"num_bits", ext_filter_get_u64, NULL, "Size of the bit array.", EXT_U64_FIELD(units)},
+    {"num_bits", ext_filter_get_num_bits, NULL, "Size of the bit array.", NULL},
     {"num_hashes", ext_filter_get_num_hashes, NULL, "Bits set per key.", NULL},
     {"size_in_bytes", ext_filter_get_u64, NULL, "Memory used by the bit array.", EXT_U64_FIELD(payload_bytes)},
     {"concurrent", ext_filter_get_concurrent, NULL,
@@ -270,35 +282,54 @@ static PyMethodDef ext_filter_methods[] = {
 
 static PySequenceMethods ext_filter_as_sequence = {.sq_contains = ext_filter_contains};
 
-static PyTypeObject ext_filter_type = {
-    PyVarObject_HEAD_INIT(NULL, 0).tp_name = "rodmena_bloomfilter.BloomFilter",
-    .tp_doc = "BloomFilter(capacity, fpr=0.01, *, seed=0, concurrent=False)\n--\n\n"
-              "Classic Bloom filter: a set that may report a key it never saw (at most about `fpr`\n"
-              "of the time once `capacity` keys are in) and never misses a key that was added.\n\n"
-              "Keys are bytes-like objects, str (hashed as UTF-8, so 'abc' and b'abc' are one key)\n"
-              "and int. capacity: 1 .. 2**40. fpr: 2**-30 .. 0.5. seed: 0 .. 2**64 - 1.\n\n"
-              "Any number of threads may read while one adds. With concurrent=True any number may\n"
-              "add at the same moment; without it, adds are done one at a time.",
-    .tp_basicsize = sizeof(ext_filter),
-    .tp_flags = Py_TPFLAGS_DEFAULT, /* not a base type: subclasses could not keep the lifetime rules */
-    .tp_new = ext_filter_new,
-    .tp_dealloc = ext_filter_dealloc,
-    .tp_repr = ext_filter_repr,
-    .tp_methods = ext_filter_methods,
-    .tp_getset = ext_filter_getset,
-    .tp_as_sequence = &ext_filter_as_sequence,
-};
+#define EXT_KEYS_AND_THREADS                                                                    \
+    "Keys are bytes-like objects, str (hashed as UTF-8, so 'abc' and b'abc' are one key)\n"      \
+    "and int. capacity: 1 .. 2**40. seed: 0 .. 2**64 - 1.\n\n"                                   \
+    "Any number of threads may read while one adds. With concurrent=True any number may\n"       \
+    "add at the same moment; without it, adds are done one at a time."
+
+#define EXT_FILTER_TYPE(variable, qualified_name, text)                                              \
+    static PyTypeObject variable = {                                                                 \
+        PyVarObject_HEAD_INIT(NULL, 0).tp_name = (qualified_name),                                   \
+        .tp_doc = (text),                                                                            \
+        .tp_basicsize = sizeof(ext_filter),                                                          \
+        .tp_flags = Py_TPFLAGS_DEFAULT, /* not a base type: subclasses could not keep the lifetime rules */ \
+        .tp_new = ext_filter_new,                                                                    \
+        .tp_dealloc = ext_filter_dealloc,                                                            \
+        .tp_repr = ext_filter_repr,                                                                  \
+        .tp_methods = ext_filter_methods,                                                            \
+        .tp_getset = ext_filter_getset,                                                              \
+        .tp_as_sequence = &ext_filter_as_sequence,                                                   \
+    }
+
+EXT_FILTER_TYPE(ext_filter_type, "rodmena_bloomfilter.BloomFilter",
+                "BloomFilter(capacity, fpr=0.01, *, seed=0, concurrent=False)\n--\n\n"
+                "Classic Bloom filter: a set that may report a key it never saw (at most about `fpr`\n"
+                "of the time once `capacity` keys are in) and never misses a key that was added.\n"
+                "fpr: 2**-30 .. 0.5.\n\n" EXT_KEYS_AND_THREADS);
+
+EXT_FILTER_TYPE(ext_blocked_type, "rodmena_bloomfilter.BlockedBloomFilter",
+                "BlockedBloomFilter(capacity, fpr=0.01, *, seed=0, concurrent=False)\n--\n\n"
+                "Blocked Bloom filter: all bits of a key are in one 64-byte block, so a lookup reads one\n"
+                "cache line. Faster than BloomFilter once the filter outgrows the CPU cache, for more\n"
+                "memory at the same rate: about 5 % more at 0.01, 19 % at 1e-4, 88 % at 1e-9.\n"
+                "Same methods and guarantees as BloomFilter. fpr: 2**-30 .. 2**-4.\n\n" EXT_KEYS_AND_THREADS);
+
+static int ext_add_type(PyObject *module, const char *name, PyTypeObject *type) {
+    if (PyType_Ready(type) < 0) return -1;
+    Py_INCREF(type);
+    return PyModule_AddObject(module, name, (PyObject *)type);
+}
 
 static int ext_filter_register(PyObject *module) {
-    if (PyType_Ready(&ext_filter_type) < 0) return -1;
+    if (ext_add_type(module, "BloomFilter", &ext_filter_type) < 0) return -1;
+    if (ext_add_type(module, "BlockedBloomFilter", &ext_blocked_type) < 0) return -1;
     if (ext_CorruptFilterError == NULL) {
         ext_CorruptFilterError = PyErr_NewExceptionWithDoc(
             "rodmena_bloomfilter.CorruptFilterError",
             "The data is not an intact filter: damaged, truncated, or not one of ours.", PyExc_ValueError, NULL);
         if (ext_CorruptFilterError == NULL) return -1;
     }
-    Py_INCREF(&ext_filter_type);
-    if (PyModule_AddObject(module, "BloomFilter", (PyObject *)&ext_filter_type) < 0) return -1;
     Py_INCREF(ext_CorruptFilterError);
     return PyModule_AddObject(module, "CorruptFilterError", ext_CorruptFilterError);
 }

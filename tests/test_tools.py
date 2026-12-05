@@ -267,3 +267,15 @@ def test_mutation_refuses_to_run_when_the_unmutated_harness_fails(tmp_path):
     cfg.test_main.write_text('#include "core/a.c"\nint main(void) { (void)is_seven; (void)add; return 1; }\n')
     with pytest.raises(SystemExit, match="unmutated harness fails"):
         mutate.run(cfg, cfg.all_sites(), jobs=1)
+
+
+def test_every_planted_defect_still_finds_its_place_in_the_source():
+    """A defect whose target text has changed would stop `make degenerate` (full tier) late.
+    This is the same check, at commit time. It went unnoticed once: M3 rewrote lines that three
+    M2 entries replace."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import degenerate
+    entries = {**degenerate.DEGENERATES, **degenerate.FREE_THREADED_ONLY}
+    found = {name: (ROOT / "src" / "c" / rel).read_text().count(old) for name, (rel, old, _, _, _) in entries.items()}
+    assert found == {name: entry[3] for name, entry in entries.items()}
+    assert len(entries) >= 20 and all(entry[1] != entry[2] and entry[4] for entry in entries.values())

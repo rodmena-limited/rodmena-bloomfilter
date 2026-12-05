@@ -1,4 +1,4 @@
-/* BloomFilter.to_bytes / from_bytes. Included by ext_filter.c. */
+/* to_bytes / from_bytes of every filter class. Included by ext_filter.c. */
 
 /* Why a snapshot was refused, by rbf_status. A different format version and a live file
  * are not damage, so those two are plain ValueError; everything else is CorruptFilterError. */
@@ -53,6 +53,9 @@ static PyObject *ext_filter_from_bytes(PyObject *cls, PyObject *args, PyObject *
     rbf_status status = rbf_snapshot_check(view.buf, (size_t)view.len, &p);
     if (status != RBF_OK) {
         ext_raise_snapshot_error(status, view.buf);
+    } else if (p.kind != ext_kind_of((PyTypeObject *)cls)) { /* intact, but another class's: not damage */
+        PyErr_Format(PyExc_ValueError, "this snapshot holds a %s; load it with %s.from_bytes()",
+                     ext_classes[p.kind].name, ext_classes[p.kind].name);
     } else {
         self = ext_filter_alloc((PyTypeObject *)cls, &p, concurrent);
         if (self != NULL) memcpy(self->words, (const uint8_t *)view.buf + RBF_HEADER_BYTES, (size_t)p.payload_bytes);

@@ -30,8 +30,9 @@ out/test_core: $(CSOURCES)
 
 # RBF_RACE_CONTROL: also run the control that must LOSE bits with a plain |= from 4 threads.
 # It needs real parallelism, so it is not run under valgrind (one thread at a time) or TSan.
+# RBF_STATS: also run the half-block coverage measurement (C7): 3.3e9 hashes, native speed only.
 test-c: out/test_core
-	RBF_RACE_CONTROL=1 out/test_core $(T)
+	RBF_RACE_CONTROL=1 RBF_STATS=1 out/test_core $(T)
 
 test-py: dev
 	PYTHONPATH=src $(PY) -m pytest $(TMP) $(T)
@@ -96,9 +97,12 @@ analyze:
 	$(TIDY) src/c/ext/_ext.c -- $(BASE) $(PYINC)
 	@echo "analyze: clang --analyze and clang-tidy report nothing (core and binding)"
 
-# Q4: valgrind over the C harness.
+# Q4: valgrind over the C harness. valgrind runs one thread at a time; with its default
+# scheduling a writer thread can finish before any reader gets a turn (seen in 2 of 18 full
+# runs: reads = 3), which fails the reader/writer tests' own "the readers really read" check.
+# --fair-sched=yes hands the turn round in order (0 of 45 runs).
 valgrind: out/test_core
-	valgrind -q --leak-check=full --error-exitcode=9 out/test_core > out/valgrind.log 2>&1 || (tail -30 out/valgrind.log; exit 1)
+	valgrind -q --fair-sched=yes --leak-check=full --error-exitcode=9 out/test_core > out/valgrind.log 2>&1 || (tail -30 out/valgrind.log; exit 1)
 	@tail -1 out/valgrind.log
 
 # Q2: mutation testing.

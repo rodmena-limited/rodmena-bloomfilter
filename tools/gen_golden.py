@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate tests/fixtures/classic_golden.bin: the snapshot every build must produce (C9).
+"""Generate tests/fixtures/classic_golden.bin and blocked_golden.bin: the snapshots every build
+must produce (C9).
 
 Nothing here comes from the library. The bits come from the pure-Python
 reference model, the layout from the independent decoder, the checksums from
@@ -17,6 +18,9 @@ from reference import decoder, model  # noqa: E402
 OUT = ROOT / "tests" / "fixtures" / "classic_golden.bin"
 # BloomFilter(1000, 0.01, seed=SEED): grid 213, 7 probes, 9664 bits (tests/fixtures/sizing_golden.json).
 CAPACITY, GRID, K, UNITS, SEED = 1000, 213, 7, 9664, 0x1122334455667788
+BLOCKED_OUT = ROOT / "tests" / "fixtures" / "blocked_golden.bin"
+# BlockedBloomFilter(1000, 2**-15, seed=SEED): grid 480, 2 bits per sector, 52 blocks (same fixture).
+BLOCKED_CAPACITY, BLOCKED_GRID, BLOCKED_S, BLOCKED_BLOCKS = 1000, 480, 2, 52
 
 
 def keys():
@@ -34,14 +38,23 @@ def render():
     return decoder.build(k=K, grid=GRID, seed=SEED, capacity=CAPACITY, payload=m.payload())
 
 
+def render_blocked():
+    m = model.BlockedModel(BLOCKED_BLOCKS, BLOCKED_S, SEED)
+    for key in keys():
+        m.add(key)
+    return decoder.build(kind=2, k=BLOCKED_S, grid=BLOCKED_GRID, seed=SEED, capacity=BLOCKED_CAPACITY,
+                         payload=m.payload(), units=BLOCKED_BLOCKS)
+
+
 def main(argv):
-    data = render()
+    outputs = ((OUT, render()), (BLOCKED_OUT, render_blocked()))
     if "--check" in argv:
-        same = OUT.exists() and OUT.read_bytes() == data
-        print("classic golden:", "committed file matches the generator" if same else "MISMATCH")
-        return 0 if same else 1
-    OUT.write_bytes(data)
-    print(f"wrote {OUT.relative_to(ROOT)}: {len(data)} bytes, {decoder.popcount(data[128:-8])} bits set")
+        stale = [path.name for path, data in outputs if not path.exists() or path.read_bytes() != data]
+        print("golden snapshots:", f"MISMATCH in {stale}" if stale else "committed files match the generator")
+        return 1 if stale else 0
+    for path, data in outputs:
+        path.write_bytes(data)
+        print(f"wrote {path.relative_to(ROOT)}: {len(data)} bytes, {decoder.popcount(data[128:-8])} bits set")
     return 0
 
 

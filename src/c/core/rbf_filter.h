@@ -67,6 +67,33 @@ RBF_INTERNAL void rbf_snapshot_write(const rbf_params *p, const void *payload, u
 RBF_INTERNAL rbf_status rbf_snapshot_check(const uint8_t *data, size_t len, rbf_params *p);
 
 /* Probe i of a key in a Classic filter of `units` bits. */
+/* Fills k_or_s, units and payload_bytes from kind, capacity and grid (capacity and grid
+ * already in range). Returns 0 if this release does not build the kind, or the kind does not
+ * take that grid point. This is the one place sizes come from: constructors and the header
+ * check both use it. */
+RBF_INTERNAL int rbf_params_derive(rbf_params *p);
+RBF_INTERNAL rbf_status rbf_params_init(rbf_params *p, uint8_t kind, uint64_t capacity, double fpr, uint64_t seed);
+
+/* --- Blocked (SPEC 3.3): blocks of 512 bits = 8 sectors of 64; a key sets s bits in every
+ * sector of one block. `nblocks` blocks start at `words`. --- */
+RBF_INTERNAL uint64_t rbf_blocked_units(uint64_t capacity, unsigned grid); /* grid >= RBF_BLOCKED_GRID_MIN */
+/* As rbf_params_classic; RBF_E_FPR also for a rate above 2^-4. */
+RBF_INTERNAL rbf_status rbf_params_blocked(rbf_params *p, uint64_t capacity, double fpr, uint64_t seed);
+RBF_INTERNAL int rbf_blocked_add(uint64_t *words, uint64_t nblocks, unsigned s, rbf_pair h);
+RBF_INTERNAL int rbf_blocked_add_atomic(uint64_t *words, uint64_t nblocks, unsigned s, rbf_pair h);
+RBF_INTERNAL int rbf_blocked_contains(const uint64_t *words, uint64_t nblocks, unsigned s, rbf_pair h);
+/* Batches: the AVX2 path when the CPU has it (never for atomic adds), else the scalar one. */
+RBF_INTERNAL size_t rbf_blocked_add_pairs(uint64_t *words, uint64_t nblocks, unsigned s, const rbf_pair *pairs, size_t n,
+                                          int atomic);
+RBF_INTERNAL size_t rbf_blocked_contains_pairs(const uint64_t *words, uint64_t nblocks, unsigned s,
+                                               const rbf_pair *pairs, size_t n, uint8_t *out);
+
+/* --- Any kind: what the binding calls. --- */
+RBF_INTERNAL size_t rbf_filter_add_pairs(const rbf_params *p, uint64_t *words, const rbf_pair *pairs, size_t n,
+                                         int atomic);
+RBF_INTERNAL size_t rbf_filter_contains_pairs(const rbf_params *p, const uint64_t *words, const rbf_pair *pairs,
+                                              size_t n, uint8_t *out);
+
 RBF_INTERNAL uint64_t rbf_classic_position(rbf_pair h, unsigned i, uint64_t units);
 /* Set the key's k bits. Returns 1 if at least one was not set before (the key was definitely new). */
 RBF_INTERNAL int rbf_classic_add(uint64_t *words, uint64_t units, unsigned k, rbf_pair h);
