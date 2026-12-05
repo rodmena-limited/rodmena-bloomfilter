@@ -329,29 +329,31 @@ TEST(a_killed_writer_frees_the_lock_even_while_its_child_lives) {
     fflush(NULL);
     pid_t writer = fork();
     if (writer == 0) { /* the writer: takes the file, forks, reports, and waits to be killed */
+        close(pipefd[0]);
         if (rbf_file_create(&f, path, &p, RBF_LOCK_EXCLUSIVE) != RBF_OK) _exit(3);
         st_add(&f, 0, 100);
         pid_t g = fork();
         if (g == 0) {
+            close(pipefd[1]);
             for (;;) pause(); /* the child of the writer: lives on */
         }
         if (write(pipefd[1], &g, sizeof g) != (ssize_t)sizeof g) _exit(4);
         for (;;) pause();
     }
     CHECK(writer > 0);
+    close(pipefd[1]); /* a writer that gives up is then seen as the end of the pipe, not waited for for ever */
     CHECK_EQ(read(pipefd[0], &grandchild, sizeof grandchild), (ssize_t)sizeof grandchild);
     CHECK(grandchild > 0);
     CHECK_EQ(st_open(&f, path, RBF_LOCK_EXCLUSIVE), RBF_E_LOCKED); /* control: the live writer holds it */
-    CHECK_EQ(kill(writer, SIGKILL), 0);
+    CHECK_EQ(writer > 0 ? kill(writer, SIGKILL) : -1, 0);
     CHECK_EQ(waitpid(writer, &status, 0), writer);
     CHECK(WIFSIGNALED(status));
     CHECK_EQ(kill(grandchild, 0), 0); /* its child is still there */
     CHECK_EQ(st_open(&f, path, RBF_LOCK_EXCLUSIVE), RBF_OK);
     CHECK_EQ(st_present(&f, 0, 100), 100); /* and what the killed writer added is in the file */
     rbf_file_release(&f);
-    kill(grandchild, SIGKILL);
+    if (grandchild > 0) kill(grandchild, SIGKILL); /* never kill(0): that is this whole process group */
     close(pipefd[0]);
-    close(pipefd[1]);
     st_end();
 }
 

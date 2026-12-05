@@ -223,14 +223,20 @@ def test_keys_survive_a_killed_writer_that_never_flushed(cls, tmp_path):
     assert f.count_fixed(ints(0, 60_500), 8, domain="int") == 60_500
 
 
+# The limit is on for create alone. What the interpreter writes on its way out (the coverage
+# build writes its counters then) is no part of the test and must not be cut short by it.
 LIMITED = """
 import resource
-resource.setrlimit(resource.RLIMIT_FSIZE, (4096, 4096))
+soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
 signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+resource.setrlimit(resource.RLIMIT_FSIZE, (4096, hard))
 try:
     BloomFilter.create(sys.argv[1], 1_000_000)
 except OSError as e:
     print(type(e).__name__, e.errno, e.filename == sys.argv[1], sorted(os.listdir(os.path.dirname(sys.argv[1]))))
+finally:
+    resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+print("limit", resource.getrlimit(resource.RLIMIT_FSIZE)[0] == soft)
 """
 
 
@@ -239,7 +245,7 @@ def test_create_fails_cleanly_when_the_kernel_refuses_the_space(tmp_path):
     import errno
     path = tmp_path / "f.rbf"
     assert resource.getrlimit(resource.RLIMIT_FSIZE)[0] != 4096
-    assert filekit.run(LIMITED, path) == (0, f"OSError {errno.EFBIG} True []", "")
+    assert filekit.run(LIMITED, path) == (0, f"OSError {errno.EFBIG} True []\nlimit True", "")
 
 
 FLUSH = """

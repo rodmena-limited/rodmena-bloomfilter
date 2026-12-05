@@ -7,6 +7,7 @@ import stat
 import struct
 import sys
 import threading
+import time
 
 import pytest
 
@@ -203,19 +204,23 @@ def test_a_failing_system_call_in_load_raises_and_leaves_nothing_open(point, nth
 
 @BOTH
 def test_a_snapshot_saved_while_keys_are_added_loads_and_holds_what_was_added_before(cls, tmp_path):
-    step, steps = 5000, 400
+    step, steps, per_save = 5000, 400, 25
     f = cls(step * steps, 2.0**-10, concurrent=True)
     blocks = [ints(i * step, step) for i in range(steps)]
     added, saved = [0], []
 
     def writer():
+        # Held to `per_save` blocks for each save begun: however fast the writer and however slow
+        # the disk, it cannot be done before the saver has saved a dozen times beside it.
         for i, block in enumerate(blocks):
+            while i >= (len(saved) + 1) * per_save:
+                time.sleep(0.0002)
             f.add_fixed(block, 8, domain="int")
             added[0] = i + 1
 
     thread = threading.Thread(target=writer)
     thread.start()
-    while thread.is_alive() and len(saved) < 200:
+    while thread.is_alive() and len(saved) < 40:
         done = added[0]
         path = tmp_path / f"s{len(saved)}"
         f.save(path)                                    # the writer goes on meanwhile

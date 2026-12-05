@@ -1,5 +1,6 @@
 """Helpers for the file-backed filter tests. None of them uses the library."""
 import fcntl
+import gc
 import os
 import subprocess
 import sys
@@ -16,6 +17,10 @@ def read(path):
 
 
 def open_fds():
+    """How many descriptors this process has open. Garbage is collected first: a handle left in a
+    reference cycle by an earlier test (a traceback holds its frame) would otherwise be closed
+    at some later moment of the collector's choosing, and change the count under a test."""
+    gc.collect()
     return len(os.listdir("/proc/self/fd"))
 
 
@@ -48,7 +53,13 @@ def spawn(script, *args):
 
 
 def run(script, *args, timeout=120):
-    """Run a script to its end: (exit code, stdout, stderr)."""
+    """Run a script to its end: (exit code, stdout, stderr). One that does not end in time is
+    killed and reported with "timeout" for its exit code, so the caller's assert fails on it."""
     child = spawn(script, *args)
-    out, err = child.communicate(timeout=timeout)
+    try:
+        out, err = child.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        out, err = child.communicate()
+        return "timeout", out.strip(), err.strip()
     return child.returncode, out.strip(), err.strip()
