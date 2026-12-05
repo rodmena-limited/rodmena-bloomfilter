@@ -1059,3 +1059,12 @@ Added at M11 (tickets #13, #14, #15) - the heavy gate round, what it found, and 
   counted there as everywhere.
 - The classifier is "Development Status :: 4 - Beta": the format is frozen from 1.0.0, but
   nothing has run this library in production.
+- Added after the artifacts were built (this paragraph is in the repository, not in the source
+  distribution): R2-R5 as measured are in `RELEASE.md`. In short: 16 wheels, each with the whole
+  suite passing in its build container (939 to 941 passed, about 276 skipped); the eight
+  manylinux wheels again on the build machine with the independent hash oracle installed (1056
+  or 1057 passed each); `twine check` on all 17 files; F1 with the manylinux cp313 wheel 48 WIN
+  of 48 measured rows (closest: fastbloom-rs int update 1.44 [1.26, 1.65]); F2 0.254
+  [0.226, 0.286] against 0.75; F3 baseline recorded for GCC 14.2.1; T6b with the release wheels
+  10 ms against 6 (3.10), 10 against 5 (3.12), 25 against 16 (3.13), medians of 40 paired runs.
+  Results files: `bench/baselines/m11-*-cp313-manylinux.json`.

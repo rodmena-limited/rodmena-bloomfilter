@@ -132,3 +132,19 @@ def test_the_committed_gate_results_say_what_the_specification_reports():
     baseline = json.loads((root / "m10-instructions-cp313.json").read_text())
     assert len(baseline["rows"]) == 16 and all(row["instructions_per_key"] > 50 for row in baseline["rows"])
     assert baseline["environment"]["built_with"].startswith("GCC")
+
+
+def test_the_gate_results_of_the_release_wheel_say_what_the_release_notes_report():
+    # R5: the same three measurements with the manylinux-built cp313 wheel of 1.0.0.
+    root = pathlib.Path(__file__).resolve().parent.parent / "bench" / "baselines"
+    rivals_run = json.loads((root / "m11-gate-rivals-cp313-manylinux.json").read_text())
+    assert rivals_run["environment"]["rodmena_bloomfilter"] == "1.0.0"
+    assert "14.2.1" in rivals_run["environment"]["built_with"]  # the compiler of the manylinux_2_28 image
+    assert rivals_run["summary"] == {"WIN": 48, "INCONCLUSIVE": 0, "LOSS": 0} and len(rivals_run["not_run"]) == 12
+    assert all(row["pairs"] >= 8 and row["ratio_low"] > 1.0 for row in rivals_run["rows"])
+    assert min(row["ratio_low"] for row in rivals_run["rows"]) > 1.2
+    large = json.loads((root / "m11-gate-large-cp313-manylinux.json").read_text())["rows"][0]
+    assert large["verdict"] == "WIN" and large["ratio_high"] <= 0.75 and min(large["mib"].values()) >= 256
+    baseline = json.loads((root / "m11-instructions-cp313-manylinux.json").read_text())
+    assert len(baseline["rows"]) == 16 and all(row["instructions_per_key"] > 50 for row in baseline["rows"])
+    assert baseline["environment"]["built_with"] == rivals_run["environment"]["built_with"]
