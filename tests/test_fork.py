@@ -53,6 +53,7 @@ for i in range(forks):
             if i % 3 == 2:
                 cls.from_bytes(f.to_bytes())
             f.add(b"added in the child")
+            f.add_fixed(block[:80_000], 8, domain="int")   # more than 4096 bytes: from 3.13 under the filter's mutex
             held = b"added in the child" in f and f.count_fixed(block[:8], 8, domain="int") == 1
             again = cls.from_bytes(f.to_bytes())
             held = held and b"added in the child" in again

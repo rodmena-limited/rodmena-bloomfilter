@@ -353,7 +353,8 @@ def test_every_planted_defect_still_finds_its_place_in_the_source():
     M2 entries replace."""
     sys.path.insert(0, str(ROOT / "tools"))
     import degenerate
-    entries = {**degenerate.DEGENERATES, **degenerate.WITH_A_MUTEX, **degenerate.FREE_THREADED_ONLY}
+    entries = {**degenerate.DEGENERATES, **degenerate.WITH_A_MUTEX, **degenerate.FREE_THREADED_ONLY,
+               **degenerate.WITH_BOTH}
     found = {name: (ROOT / "src" / "c" / rel).read_text().count(old) for name, (rel, old, _, _, _) in entries.items()}
     assert found == {name: entry[3] for name, entry in entries.items()}
     assert len(entries) >= 20 and all(entry[1] != entry[2] and entry[4] for entry in entries.values())

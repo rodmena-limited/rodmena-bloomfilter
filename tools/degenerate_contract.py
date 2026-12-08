@@ -20,8 +20,8 @@ DEGENERATES = {
         [f"{GOLDEN}[INT32-classic]", f"{GOLDEN}[FLOAT64-blocked]", f"{WIDENED}[UINT32-classic]", MODEL]),
     # L3, L17: every item of one byte hashed as the first one of its buffer
     "one-byte-items-all-hashed-as-the-first": (
-        "core/rbf_hash.c", "out[i] = rbf_hash_key(data + i * itemsize, itemsize, seed, domain);",
-        "out[i] = rbf_hash_key(data + (itemsize == 1 ? 0 : i * itemsize), itemsize, seed, domain);", 1,
+        "core/rbf_hash.c", "out[i] = rbf_hash_key_here(data + i * itemsize, itemsize, seed, domain);",
+        "out[i] = rbf_hash_key_here(data + (itemsize == 1 ? 0 : i * itemsize), itemsize, seed, domain);", 1,
         [f"{GOLDEN}[BOOL-classic]", f"{GOLDEN}[BOOL-blocked]", MODEL]),
     # L3, L17: an empty key in a column hashed under another seed
     "empty-key-of-a-column-hashed-apart": (

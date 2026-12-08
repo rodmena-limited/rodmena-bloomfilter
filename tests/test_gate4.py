@@ -107,9 +107,12 @@ def test_a_thread_that_outlives_its_deadline_is_named_with_the_place_it_is_at():
 
 
 def test_a_round_whose_writers_outlive_the_deadline_says_how_far_they_got(monkeypatch, capfd):
-    """Slow writers and stopped writers both count as hung. The pieces finished at the deadline
-    and two seconds later tell them apart. A failed scenario prints its whole result: pytest
-    shows the first 240 characters of a value in an assertion (pipeline 8840 of the house CI)."""
+    """Slow writers and stopped writers both count as hung. The keys written at the deadline and
+    two seconds later tell them apart. The pieces finished do not: a piece of the Counting round
+    ends with up to 16,384 removes, and on the house CI two seconds passed without one being
+    finished by writers that were at work (pipelines 8846, 8850 and 8855). A failed scenario
+    prints its whole result: pytest shows the first 240 characters of a value in an assertion
+    (pipeline 8840)."""
     import json
     import time
     real = gate4.add_range
@@ -124,11 +127,14 @@ def test_a_round_whose_writers_outlive_the_deadline_says_how_far_they_got(monkey
     assert out["hung"] >= 1 and out["ok"] is False, out
     assert any(line.startswith("writer: ") for line in out["stuck"]), out
     first, later = out["pieces"]
+    assert 0 <= first <= later, out
+    first, later = out["written"]
     assert 0 <= first < later, out                  # these writers were slow, and say so
     printed = [line for line in capfd.readouterr().err.splitlines() if line.startswith("gate4: ")]
     assert len(printed) == 1
     shown = json.loads(printed[0][7:])              # the threads still running count on after it
-    assert (shown["pieces"], shown["stuck"], shown["hung"]) == (out["pieces"], out["stuck"], out["hung"])
+    assert (shown["pieces"], shown["written"], shown["stuck"], shown["hung"]) == (
+        out["pieces"], out["written"], out["stuck"], out["hung"])
     monkeypatch.setattr(gate4, "GRACE", 30)
     assert gate4.views_scenario(seconds=0.2, threads=4)["ok"] is True
     assert "gate4: " not in capfd.readouterr().err  # a scenario that passed prints nothing

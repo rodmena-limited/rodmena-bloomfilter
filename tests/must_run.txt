@@ -54,3 +54,12 @@ wheel,dev tests/test_compat_1_0.py::test_this_build_makes_the_bytes_1_0_0_made_f
 wheel,dev tests/test_compat_1_0.py::test_a_file_saved_by_1_0_0_is_loaded
 wheel,dev tests/test_compat_1_0.py::test_a_pickle_of_1_0_0_is_loaded
 wheel,dev tests/test_compat_1_0.py::test_a_live_file_of_1_0_0_is_opened_read_and_written
+dev       tests/test_gil_cover.py::test_a_write_that_keeps_the_thread_state_takes_the_mutex_only_where_no_gil_covers_it
+dev       tests/test_gil_cover.py::test_while_a_bulk_add_works_without_the_gil_a_single_add_takes_the_mutex_and_afterwards_does_not
+dev       tests/test_gil_cover.py::test_a_writer_of_one_key_that_needs_the_mutex_waits_for_it_without_the_gil
+dev       tests/test_gil_cover.py::test_a_call_that_reads_more_than_the_filter_waits_for_the_mutex_with_the_gil
+dev       tests/test_gil_cover.py::test_a_bulk_add_goes_on_under_the_gil_once_another_thread_writes_to_the_filter
+dev       tests/test_gil_cover.py::test_a_bulk_add_that_was_called_back_leaves_the_gil_again_when_it_is_left_alone
+dev       tests/test_gil_cover.py::test_a_bulk_add_that_waits_for_the_gil_at_a_pause_keeps_no_writer_waiting_for_the_mutex
+dev       tests/test_gil_cover.py::test_every_thread_that_takes_the_mutex_without_the_thread_state_has_said_so
+dev       tests/test_gil_cover.py::test_a_child_forked_while_a_bulk_add_works_is_covered_by_its_gil

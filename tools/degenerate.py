@@ -121,14 +121,14 @@ DEGENERATES = {
                                             ["test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace["
                                              "contains_many-ScalableBloomFilter]"]),
     "scalable-fixed-never-pauses": ("ext/ext_scalable.c",
-                                    "        if (done < fx->n && ext_pace(&pacer, &ts) < 0) {",
-                                    "        if (0 && ext_pace(&pacer, &ts) < 0) {", 1,
+                                    "        if (done < fx->n && ext_bulk_pace(",
+                                    "        if (0 && ext_bulk_pace(", 1,
                                     ["test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[add_fixed-"
                                      "ScalableBloomFilter]",
                                      "test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[count_fixed-"
                                      "ScalableBloomFilter]"]),
-    "fixed-never-pauses": ("ext/ext_fixed.c", "        if (done < fx->n && ext_pace(&pacer, &ts) < 0) {",
-                           "        if (0 && ext_pace(&pacer, &ts) < 0) {", 1,
+    "fixed-never-pauses": ("ext/ext_fixed.c", "        if (done < fx->n && ext_bulk_pace(",
+                           "        if (0 && ext_bulk_pace(", 1,
                            ["test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[add_fixed-BloomFilter]",
                             "test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[count_fixed-BloomFilter]"]),
     "checksum-of-moving-bits": ("core/rbf_format.c", "rbf_checksum64(body, (size_t)p->payload_bytes)",
@@ -378,6 +378,7 @@ DEGENERATES.update(degenerate_var.DEGENERATES)
 DEGENERATES.update(degenerate_contract.DEGENERATES)
 DEGENERATES.update(degenerate_threads.DEGENERATES)  # with those this interpreter can show
 WITH_A_MUTEX, FREE_THREADED_ONLY = degenerate_threads.WITH_A_MUTEX, degenerate_threads.FREE_THREADED_ONLY
+WITH_BOTH = degenerate_threads.WITH_BOTH
 
 
 def build(name, patch):
