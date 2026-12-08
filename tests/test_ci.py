@@ -15,18 +15,23 @@ MAKEFILE = (ROOT / "Makefile").read_text()
 
 
 def test_every_step_calls_a_target_or_a_tool_that_is_there():
-    assert len(RUNS) == 29
+    assert len(RUNS) == 32
     targets = {target for run in RUNS if "ci_tools" not in run for target in re.findall(r"\bmake ([a-z0-9-]+)", run)}
     assert targets == {"test-c", "test-py", "gates", "gate4", "sanitize", "fuzz-pr", "fuzz-nightly", "tsan-py"}
     defined = set(re.findall(r"^([a-z0-9-]+):", MAKEFILE, flags=re.MULTILINE))
     assert targets <= defined, targets - defined
     scripts = {script for run in RUNS for script in re.findall(r"\btools/[\w.]+", run)}
-    assert scripts == {"tools/ci_tools.sh", "tools/tsan_python.py"}
+    assert scripts == {"tools/ci_tools.sh", "tools/tsan_python.py", "tools/wheel_test.sh"}
     assert all((ROOT / script).is_file() for script in scripts)
     # what a job installs before it calls make, and the interpreter make then uses
     assert all(run.startswith("sh tools/ci_tools.sh ") for run in RUNS if "ci_tools" in run)
     assert sum(run == "sh tools/ci_tools.sh --venv" for run in RUNS) == TEXT.count("    image: ") == 7
     assert re.search(r"^PY +\?= \.venv/bin/python$", MAKEFILE, flags=re.MULTILINE)
+    # The must-run list binds a run to the tier it can satisfy: the tests of an installed wheel are
+    # skipped on a dev build, so RBF_REQUIRE=wheel goes with the script that installs a wheel, and
+    # with nothing else (pipeline 8821 failed two jobs on this).
+    required = [run for run in RUNS if "RBF_REQUIRE" in run]
+    assert required == ['RBF_REQUIRE=wheel tools/wheel_test.sh "$(command -v python3)"'] * 3
 
 
 def test_the_file_keeps_to_what_the_ci_takes_and_publishes_nothing():
@@ -42,6 +47,13 @@ def test_the_file_keeps_to_what_the_ci_takes_and_publishes_nothing():
     nightly = re.findall(r"^  ([\w-]+):\n    name: .+\n    image: .+\n    when: \{events: \[schedule\]\}", TEXT,
                          flags=re.MULTILINE)
     assert nightly == ["fuzz-nightly", "tsan-nightly"] and 'cron: "30 1 * * *", branch: main' in TEXT
+    # A job without `when` runs on every event, the schedule too. The other five say when they run,
+    # and `rerun` is among it, or a pipeline started by hand would skip them.
+    by_push = re.findall(r"^  ([\w-]+):\n    name: .+\n    image: .+\n    when: \{events: \[(.+)\]\}", TEXT,
+                         flags=re.MULTILINE)[:5]
+    assert {events for _, events in by_push} == {"push, pull_request, rerun"}
+    by_push = [job for job, _ in by_push]
+    assert by_push == ["suite-312", "suite-313", "suite-314", "sanitize", "fuzz-pr"]
     # limits of the largest node (6.0 CPU, 8192 MB), and the corpus a nightly run leaves for a person to commit
     assert max(map(int, re.findall(r"cpu: (\d+)", TEXT))) <= 6
     assert max(map(int, re.findall(r"memory_mb: (\d+)", TEXT))) <= 8192

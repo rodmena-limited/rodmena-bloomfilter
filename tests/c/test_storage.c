@@ -48,6 +48,41 @@ static void st_end(void) {
     rmdir(st_dir);
 }
 
+/* Whether the file system under the test directory accounts for space that was reserved: after
+ * fallocate over a megabyte, and after a megabyte of zeros was written and synced, st_blocks
+ * covers the megabyte. One that compresses or copies on write does neither: fallocate reports
+ * success and reserves nothing, and zeros are stored as a hole (found on a CI node, December
+ * 2026). There the library cannot keep H6, and no program could. The checks of a block count are
+ * then reported as NOT RUN, once, in place of failing; the rest of their tests still runs.
+ * The probe asks the file system itself and never the library, so a library that reserves
+ * nothing still fails where the file system would have kept the blocks.
+ * RBF_TEST_FS_KEEPS_NO_BLOCKS=1 takes this file system for such a one, to run that side here. */
+static int st_fs_keeps_blocks(void) {
+    static int known = -1;
+    enum { PROBE = 1 << 20 };
+    if (known >= 0) return known;
+    known = 0;
+    if (getenv("RBF_TEST_FS_KEEPS_NO_BLOCKS") == NULL) {
+        static uint8_t zeros[PROBE];
+        struct stat reserved = {0}, written = {0};
+        st_begin();
+        int a = open(st_path("reserved"), O_RDWR | O_CREAT | O_EXCL, 0600);
+        int b = open(st_path("written"), O_RDWR | O_CREAT | O_EXCL, 0600);
+        if (a < 0 || b < 0) abort();
+        int got = fallocate(a, 0, 0, PROBE) == 0 && fstat(a, &reserved) == 0;
+        got = got && write(b, zeros, PROBE) == PROBE && fsync(b) == 0 && fstat(b, &written) == 0;
+        known = got && (long long)reserved.st_blocks * 512 >= PROBE && (long long)written.st_blocks * 512 >= PROBE;
+        close(a);
+        close(b);
+        st_end();
+    }
+    if (!known) {
+        printf("skip the block counts of reserved files: NOT RUN, the file system of the test directory "
+               "reports no blocks for reserved space\n");
+    }
+    return known;
+}
+
 static int st_fds(void) { return st_entries("/proc/self/fd", 0); }
 
 static void st_write(const char *path, const void *data, size_t n) {

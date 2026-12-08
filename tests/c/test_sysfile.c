@@ -361,7 +361,8 @@ TEST(space_written_out_in_place_of_fallocate_covers_the_whole_file) {
     rbf_storage_test_lacks(0);
     CHECK_EQ(stat(path, &st), 0);
     CHECK_EQ(st.st_size, 128 + payload);
-    CHECK((size_t)st.st_blocks * 512 >= 128 + payload); /* the blocks are there, not a hole to be filled later */
+    /* the blocks are there, not a hole to be filled later (where the file system can say so) */
+    if (st_fs_keeps_blocks()) CHECK((size_t)st.st_blocks * 512 >= 128 + payload);
     for (size_t i = 0; f.base != NULL && i < payload / 8; i++) nonzero += rbf_file_words(&f)[i] != 0;
     CHECK_EQ(nonzero, 0);
     rbf_file_release(&f);

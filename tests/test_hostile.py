@@ -8,6 +8,7 @@ import os
 import pathlib
 import struct
 import sys
+import tempfile
 
 import pytest
 
@@ -320,6 +321,32 @@ def sparse_copy(source, target, stored=128):
     return len(data)
 
 
+def keeps_blocks(folder, size=1 << 20):
+    """Whether the file system of `folder` accounts for reserved space: after posix_fallocate over
+    `size` bytes, st_blocks covers them. One that compresses or copies on write reports success
+    and reserves nothing (found on a CI node, December 2026). The file system is asked, never
+    the library."""
+    probe = folder / "probe"
+    with open(probe, "wb") as out:
+        try:
+            os.posix_fallocate(out.fileno(), 0, size)
+        except OSError:
+            return False
+    return os.stat(probe).st_blocks * 512 >= size
+
+
+def test_the_probe_of_the_file_system_can_answer_either_way(tmp_path, monkeypatch):
+    assert keeps_blocks(tmp_path) in (True, False)
+    monkeypatch.setattr(os, "posix_fallocate", lambda fd, offset, size: None)      # success, and nothing reserved
+    assert keeps_blocks(tmp_path) is False
+    monkeypatch.undo()
+    shared = pathlib.Path("/dev/shm")
+    if not shared.is_dir() or not os.access(shared, os.W_OK):
+        pytest.skip("NOT RUN: no /dev/shm to show the other answer on")
+    with tempfile.TemporaryDirectory(dir=shared) as memory:                        # tmpfs keeps what is reserved
+        assert keeps_blocks(pathlib.Path(memory)) is True
+
+
 @BOTH
 def test_a_writable_open_gives_a_sparse_file_its_blocks(cls, tmp_path):
     whole, path = tmp_path / "whole", tmp_path / "sparse"
@@ -328,6 +355,8 @@ def test_a_writable_open_gives_a_sparse_file_its_blocks(cls, tmp_path):
     holes = os.stat(path).st_blocks
     if holes * 512 >= size // 2:
         pytest.skip("NOT RUN: this file system stores no holes")
+    if not keeps_blocks(tmp_path):
+        pytest.skip("NOT RUN: this file system reports no blocks for reserved space")
     assert os.stat(whole).st_blocks * 512 >= size        # what create leaves: every block there
     reader = cls.open(path, readonly=True)
     assert 5 not in reader and os.stat(path).st_blocks == holes     # a reader reserves nothing

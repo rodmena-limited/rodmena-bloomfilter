@@ -55,7 +55,7 @@ TEST(a_writable_open_gives_a_sparse_file_its_blocks_and_changes_no_byte) {
     /* a writer: every block is there when open returns, and no byte has changed */
     CHECK_EQ(rbf_file_open(&f, path, 0, RBF_LOCK_EXCLUSIVE, RBF_KIND_CLASSIC, &got), RBF_OK);
     CHECK_EQ(rbf_sys_calls(RBF_SYS_FALLOCATE), 1);
-    CHECK(ho_blocks(path) * 512 >= size);
+    if (st_fs_keeps_blocks()) CHECK(ho_blocks(path) * 512 >= size);
     CHECK(ho_holds(path, &p, words, written));
     CHECK(f.base != NULL && memcmp(f.base + RBF_HEADER_BYTES, words, written) == 0);
     rbf_file_release(&f);
@@ -65,7 +65,7 @@ TEST(a_writable_open_gives_a_sparse_file_its_blocks_and_changes_no_byte) {
     ho_sparse(path, &p, words, written);
     CHECK_EQ(ho_blocks(path), sparse);
     CHECK_EQ(rbf_file_open(&f, path, 0, RBF_LOCK_SHARED, RBF_KIND_CLASSIC, &got), RBF_OK);
-    CHECK(ho_blocks(path) * 512 >= size);
+    if (st_fs_keeps_blocks()) CHECK(ho_blocks(path) * 512 >= size);
     rbf_file_release(&f);
     rbf_free_aligned(words, (size_t)p.payload_bytes);
     st_end();
@@ -112,7 +112,7 @@ TEST(a_reservation_that_fails_fails_the_open_unless_the_file_system_has_none) {
     CHECK_EQ(rbf_file_open(&f, path, 0, RBF_LOCK_EXCLUSIVE, RBF_KIND_CLASSIC, &got), RBF_OK);
     CHECK_EQ(rbf_glitch_state.times, 0);
     rbf_glitch_disarm();
-    CHECK(ho_blocks(path) * 512 >= size);
+    if (st_fs_keeps_blocks()) CHECK(ho_blocks(path) * 512 >= size);
     rbf_file_release(&f);
     CHECK(ho_holds(path, &p, words, 4096));
     rbf_free_aligned(words, (size_t)p.payload_bytes);
