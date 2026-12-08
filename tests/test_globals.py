@@ -7,6 +7,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import sysconfig
 
 import pytest
 
@@ -69,8 +70,12 @@ def test_the_dev_build_fails_the_gate_for_its_test_hooks():
         pytest.skip("NOT RUN: this is a release build; the dev build is the control")
     # clang keeps a small struct as one symbol per member, "rbf_fault_state.0" and so on
     names = {name.split(".")[0] for name, _, _ in check_globals.offenders(_ext.__file__)}
-    assert {"ext_pauses", "ext_detaches", "ext_attached_locks", "ext_stepped_out", "ext_called_back",
-            "ext_unannounced", "rbf_cpu_forced", "rbf_fault_state"} <= names
+    assert {"ext_pauses", "ext_detaches", "ext_called_back", "rbf_cpu_forced", "rbf_fault_state"} <= names
+    # Three counters are added to only where a GIL and a mutex meet, CPython 3.13 and later with a GIL.
+    # Elsewhere nothing writes them and clang leaves them out, as the ASan build for 3.11 showed on
+    # 8 December, the first time the sanitizers ran on that version.
+    if sys.version_info >= (3, 13) and not sysconfig.get_config_var("Py_GIL_DISABLED"):
+        assert {"ext_attached_locks", "ext_stepped_out", "ext_unannounced"} <= names
     # and nothing but test state: the classes, tables and exception types are not globals
     counters = {"ext_pauses", "ext_detaches", "ext_attached_locks", "ext_stepped_out", "ext_called_back",
                 "ext_unannounced", "ext_said_on"}
