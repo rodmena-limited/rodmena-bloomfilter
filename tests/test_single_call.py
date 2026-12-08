@@ -58,3 +58,41 @@ def test_single_adds_beside_a_bulk_add_are_counted_and_no_thread_is_left():
     assert got["single_adds_per_s"] > 1000 and got["bulk_passes_per_s"] >= 2.0     # the pass it was in is finished
     alone = beside_bulk.measure(BloomFilter, 1, 0.2, False)
     assert alone["bulk_passes_per_s"] == 0 and alone["single_adds_per_s"] > 1000
+
+
+def test_the_calls_over_a_whole_filter_are_timed_and_two_files_are_compared(tmp_path, monkeypatch, capsys):
+    import whole_filter
+    monkeypatch.setattr(whole_filter, "SIZES", (("small", 20_000),))
+    out = tmp_path / "now.json"
+    assert whole_filter.main(["--reps", "2", "--dir", str(tmp_path / "work"), "--out", str(out)]) == 0
+    got = json.loads(out.read_text())
+    names = [row["row"] for row in got["rows"]]
+    assert len(names) == 15 and "classic/small/clear" in names and "classic-concurrent/small/clear" not in names
+    assert all(row["microseconds"] > 0 and row["payload_bytes"] > 20_000 for row in got["rows"])
+    assert set(got) == {"version", "build", "python", "reps", "rows"}       # and no path of the machine it ran on
+    assert not list((tmp_path / "work").iterdir())                          # the files it saved are gone
+    slower = dict(got, version="slower", rows=[dict(row, microseconds=2 * row["microseconds"]) for row in got["rows"]])
+    (tmp_path / "slower.json").write_text(json.dumps(slower))
+    capsys.readouterr()
+    assert whole_filter.compare(out, tmp_path / "slower.json") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split()[-2:] == ["slower", "ratio"] and len(lines) == 16
+    assert all(line.split()[-1] == "2.00" for line in lines[1:])
+
+
+def test_no_recorded_result_names_a_directory_of_the_machine_it_was_measured_on():
+    """The results go into the sdist. Until 1.1.0 the gate recorded the whole path of the module it measured."""
+    import gate
+    base = pathlib.Path(__file__).resolve().parent.parent / "bench" / "baselines"
+    files = sorted(base.glob("*.json"))
+    assert len(files) >= 16 and len(list(base.glob("m12-*.json"))) == 7
+    for path in files:
+        assert "/home/" not in path.read_text(), path.name
+    installed = "/home/someone/work/.venv/lib/python3.13/site-packages/rodmena_bloomfilter/__init__.py"
+    assert gate.where(installed) == "site-packages/rodmena_bloomfilter/__init__.py"
+    assert gate.where("/home/someone/work/project/src/rodmena_bloomfilter/__init__.py") == \
+        "src/rodmena_bloomfilter/__init__.py"
+    assert gate.where("/somewhere/else/rodmena_bloomfilter/__init__.py") == "__init__.py"
+    # an installed wheel is still told from the source tree, which is what the field is for
+    rivals = json.loads((base / "m12-gate-rivals-cp313-manylinux.json").read_text())
+    assert rivals["environment"]["module_file"] == "site-packages/rodmena_bloomfilter/__init__.py"

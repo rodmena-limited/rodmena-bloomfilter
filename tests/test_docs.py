@@ -240,6 +240,57 @@ def test_the_performance_figures_are_the_recorded_ones():
            f"{large['ratio_high']:.2f}." in page
 
 
+SINGLE_CALLS = (("`add(key)`", "add"), ("`add(key)`, `BlockedBloomFilter`", "add blocked"),
+                ("`add(key)`, `CountingBloomFilter`", "add counting"),
+                ("`add(key)`, `ScalableBloomFilter`", "add scalable"),
+                ("`add(key)`, `concurrent=True`", "add concurrent"), ("`key in f`, key present", "hit"))
+BUFFER_CALLS = (("`add_fixed`, `BloomFilter`", "classic/fixed/add"),
+                ("`add_fixed`, `BlockedBloomFilter`", "blocked/fixed/add"),
+                ("`add_fixed`, `CountingBloomFilter`", "counting/fixed/add"),
+                ("`add_fixed`, `ScalableBloomFilter`", "scalable/fixed/add"),
+                ("`add_fixed`, `concurrent=True`", "concurrent/fixed/add"),
+                ("`add(key)` of a `bytes` key", "classic/bytes/add"),
+                ("`update(keys)` of `bytes` keys", "classic/bytes/update"))
+
+
+def test_the_figures_for_1_1_0_are_the_recorded_ones():
+    """SPEC 17 L20: 1.1.0 against 1.0.0, both measured in one session on 8 December (bench/baselines/m12-*)."""
+    part = section(PAGES["performance"], "Release 1.1.0 against 1.0.0")
+    flat, base = " ".join(part.split()), ROOT / "bench" / "baselines"
+
+    def load(name, prefix="m12"):
+        return json.loads((base / f"{prefix}-{name}-cp313-manylinux.json").read_text())
+
+    rivals = load("gate-rivals")
+    assert rivals["summary"] == {"WIN": 48, "INCONCLUSIVE": 0, "LOSS": 0} and len(rivals["not_run"]) == 12
+    assert "48 rows could be measured and all 48 were wins" in flat
+    closest = min(rivals["rows"], key=lambda row: row["ratio_low"])
+    assert (closest["rival"], closest["kind"], closest["op"]) == ("rbloom", "int", "miss")
+    assert (f"at {closest['ratio']:.2f} with an interval of {closest['ratio_low']:.2f} to "
+            f"{closest['ratio_high']:.2f}") in flat
+    old, new = load("single-call-1.0.0"), load("single-call")
+    assert (old["version"], new["version"], old["python"]) == ("1.0.0", "1.1.0", new["python"])
+    for cell, row in SINGLE_CALLS:
+        before, after = old["rows"][row], new["rows"][row]
+        change = 100 * (after["cycles"] / before["cycles"] - 1)
+        assert rows(part, cell)[1:] == [f"{before['cycles']:.0f}", f"{after['cycles']:.0f}", f"{change:+.1f} %",
+                                        f"{before['instructions']:.0f} / {after['instructions']:.0f}"]
+        assert change <= 10.0, (row, change)          # L20 asks it of the adds; the lookup keeps to it too
+    before = {row["row"]: row["instructions_per_key"] for row in load("instructions", "m11")["rows"]}
+    after = {row["row"]: row["instructions_per_key"] for row in load("instructions")["rows"]}
+    for cell, row in BUFFER_CALLS:
+        assert rows(part, cell)[1:] == [f"{before[row]:.0f}", f"{after[row]:.0f}",
+                                        f"{100 * (after[row] / before[row] - 1):+.1f} %"]
+    was = {row["row"]: row["microseconds"] for row in load("whole-1.0.0")["rows"]}
+    ratio = {row["row"]: row["microseconds"] / was[row["row"]] for row in load("whole")["rows"]}
+    clear = [value for name, value in ratio.items() if name.endswith("/clear")]
+    assert len(clear) == 6 and f"`clear()` takes {min(clear):.1f} to {max(clear):.1f} times as long" in flat
+    odd = "classic-concurrent/1MiB/to_bytes"
+    assert f"took {ratio[odd]:.2f} times as long" in flat
+    rest = [value for name, value in ratio.items() if not name.endswith("/clear") and name != odd]
+    assert len(rest) == 23 and f"between {min(rest):.2f} and {max(rest):.2f} times" in flat
+
+
 def test_the_publisher_splits_a_page_and_rewrites_its_links():
     import publish_docs
     assert publish_docs.split_page("# A title\n\nBody text.\n") == ("A title", "Body text.\n")
