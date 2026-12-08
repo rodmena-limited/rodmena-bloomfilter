@@ -30,6 +30,30 @@ def test_two_results_are_compared_row_by_row_and_the_largest_rise_is_named(tmp_p
     assert single_call.compare(new, old) == pytest.approx(0.0)     # nothing rose the other way round
 
 
+def test_several_rounds_become_one_result_with_the_median_of_each_row(tmp_path, capsys):
+    """A single round on a laptop can read 5 points off. The recorded result is the median of several."""
+    paths = []
+    for i, (add, blocked) in enumerate(((128.0, 80.0), (131.0, 95.0), (127.0, 84.0), (150.0, 86.0))):
+        got = dict(result("1.1.0", {"add": add, "add blocked": blocked}), python="3.13.18", keys=200_000, reps=7)
+        got["rows"]["add"]["cycles_min"], got["rows"]["add"]["cycles_max"] = add - 3.0, add + 9.0
+        paths.append(tmp_path / f"round-{i}.json")
+        paths[-1].write_text(json.dumps(got))
+    out = tmp_path / "merged.json"
+    assert single_call.main(["single_call.py", "--merge", *map(str, paths), "--out", str(out)]) == 0
+    merged = json.loads(out.read_text())
+    assert (merged["rounds"], merged["label"], merged["python"], merged["reps"]) == (4, "1.1.0", "3.13.18", 7)
+    add = merged["rows"]["add"]
+    assert (add["cycles"], add["cycles_min"], add["cycles_max"]) == (129.5, 124.0, 159.0)
+    assert add["of_rounds"] == [128.0, 131.0, 127.0, 150.0] and add["instructions"] == 400.0
+    assert merged["rows"]["add blocked"]["cycles"] == 85.0          # between 84 and 86, and 95 moves it little
+    assert "4 rounds" in capsys.readouterr().out
+    other = json.loads(paths[0].read_text())
+    other["python"] = "3.13.7"                                      # the interpreter's share of a row differs
+    paths[0].write_text(json.dumps(other))
+    with pytest.raises(SystemExit, match="python"):
+        single_call.main(["single_call.py", "--merge", *map(str, paths), "--out", str(out)])
+
+
 def test_every_class_has_a_row_and_a_lock_free_filter_costs_more_cycles_than_a_plain_one(tmp_path):
     try:
         with perfcount.Counters():
