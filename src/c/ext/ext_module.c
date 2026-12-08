@@ -28,6 +28,7 @@ static const PyGetSetDef ext_filter_getset[] = {
 
 #include "ext/ext_counting.c"
 #include "ext/ext_scalable.c"
+#include "ext/ext_view.c"
 
 static const PyMethodDef ext_filter_methods[] = {
 #define EXT_DOC_ADD_FIXED                                                                               \
@@ -206,7 +207,7 @@ static int ext_module_register(PyObject *module, ext_state *st) {
     for (int kind = RBF_KIND_CLASSIC; kind <= RBF_KIND_SCALABLE; kind++) {
         if (ext_add_type(module, &st->types[kind], ext_specs[kind].name, &ext_specs[kind].spec) < 0) return -1;
     }
-    return 0;
+    return ext_add_type(module, &st->view_type, "FilterView", &ext_view_spec);
 }
 
 static int ext_state_traverse(PyObject *module, visitproc visit, void *arg) {

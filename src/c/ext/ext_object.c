@@ -18,6 +18,9 @@
 
 #define EXT_CHUNK 256
 #define EXT_DETACH_MIN 4096  /* items from which a call is worth running without the GIL */
+/* Input bytes above which a call that holds every input pinned runs with the thread state
+ * released (SPEC 17 L10). */
+#define EXT_DETACH_BYTES 4096
 
 typedef struct {
     PyObject_HEAD

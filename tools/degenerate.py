@@ -20,11 +20,14 @@ import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import degenerate_views  # noqa: E402
 import red_check  # noqa: E402
 
 OUT = ROOT / "out" / "degenerate"
 PROBE_LOOP = "for (unsigned i = 0; i < k; i++, x += step)"
-BIT_TEST = "if ((rbf_word_load(&words[pos >> 6]) & (UINT64_C(1) << (pos & 63))) == 0) return 0;"
+BIT_TEST = "if ((RBF_PROBE_LOAD(words, pos >> 6) & (UINT64_C(1) << (pos & 63))) == 0) return 0;"
+PROBE = "core/rbf_probe.c"  # the lookups of every kind: one text for filters and for views
+CLASSIC_BODY = " {\n        uint64_t pos = rbf_classic_mix(x, units);\n        " + BIT_TEST
 BLOCKED_C = ("730906C3", "34295163", "099F2713", "ABFAA581", "1C1D8621", "6FAF7D23", "4F6F1DC1", "A3383E13")
 BLOCKED_C_LINES = "".join(f"#define RBF_BLOCKED_C{i} UINT32_C(0x{c})\n" for i, c in enumerate(BLOCKED_C))
 BLOCKED_C_EQUAL = "".join(f"#define RBF_BLOCKED_C{i} UINT32_C(0x{BLOCKED_C[0]})\n" for i in range(8))
@@ -32,16 +35,18 @@ BLOCKED_ROUND_UP = "(capacity * bpk_q16 + ((UINT64_C(1) << 25) - 1)) >> 25"
 
 # name: (file under src/c, text to replace, replacement, occurrences, tests that must fail)
 DEGENERATES = {
-    "always-true": ("core/rbf_classic.c", BIT_TEST, BIT_TEST.replace("return 0;", "continue;"), 1,
+    "always-true": (PROBE, BIT_TEST, BIT_TEST.replace("return 0;", "continue;"), 1,
                     ["test_classic.py::test_membership",
                      "test_fpr.py::test_sampled_false_positives_at_capacity[7]"]),
-    "always-false": ("core/rbf_classic.c", BIT_TEST + "\n    }\n    return 1;", BIT_TEST + "\n    }\n    return 0;", 1,
+    "always-false": (PROBE, BIT_TEST + "\n    }\n    return 1;", BIT_TEST + "\n    }\n    return 0;", 1,
                      ["test_classic.py::test_no_false_negatives_for_ten_thousand_mixed_keys",
                       "test_fpr.py::test_sampled_false_positives_at_capacity[7]"]),
-    "one-probe": ("core/rbf_classic.c", PROBE_LOOP, PROBE_LOOP.replace("i < k", "i < 1 && k"), 3,
-                  ["test_classic.py::test_bits_equal_the_reference_model_after_every_add",
-                   "test_fpr.py::test_rate_computed_from_the_bits_is_within_two_percent_of_target[10]",
-                   "test_fpr.py::test_sampled_false_positives_at_capacity[7]"]),
+    # One probe where there should be k: once in what add sets, once in what a lookup asks.
+    "one-probe-set": ("core/rbf_classic.c", PROBE_LOOP, PROBE_LOOP.replace("i < k", "i < 1 && k"), 2,
+                      ["test_classic.py::test_bits_equal_the_reference_model_after_every_add",
+                       "test_fpr.py::test_rate_computed_from_the_bits_is_within_two_percent_of_target[10]"]),
+    "one-probe-asked": (PROBE, PROBE_LOOP + CLASSIC_BODY, PROBE_LOOP.replace("i < k", "i < 1 && k") + CLASSIC_BODY, 1,
+                        ["test_fpr.py::test_sampled_false_positives_at_capacity[7]"]),
     "seed-ignored": ("core/rbf_hash.c", "XXH3_128bits_withSeed(len ? data : \"\", len, seed)",
                      "XXH3_128bits_withSeed(len ? data : \"\", len, seed * 0)", 2,
                      ["test_classic.py::test_seed_changes_the_bits_and_equal_seeds_agree",
@@ -137,7 +142,7 @@ DEGENERATES = {
                                 ["test_blocked.py::test_bits_and_answers_equal_the_reference_model[scalar-1]",
                                  "test_blocked_fpr.py::test_sampled_false_positives_at_capacity[7]",
                                  "test_blocked_fpr.py::test_sampled_false_positives_at_capacity[13]"]),
-    "blocked-skips-a-sector": ("core/rbf_blocked.c", "for (unsigned j = 0; j < 8; j++) {\n        missing |= rbf_bl",
+    "blocked-skips-a-sector": (PROBE, "for (unsigned j = 0; j < 8; j++) {\n        missing |= rbf_bl",
                                "for (unsigned j = 0; j < 7; j++) {\n        missing |= rbf_bl", 1,
                                # Scalar code only, so only a test that forces the scalar path can see it.
                                ["test_blocked.py::test_membership_equals_the_reference_model_including_false_"
@@ -384,6 +389,7 @@ FREE_THREADED_ONLY = {
                            "test_counting.py::test_four_threads_adding_and_removing_their_own_keys_leave_an_empty_"
                            "filter"]),
 }
+DEGENERATES.update(degenerate_views.DEGENERATES)
 if sysconfig.get_config_var("Py_GIL_DISABLED"):
     DEGENERATES.update(FREE_THREADED_ONLY)
 

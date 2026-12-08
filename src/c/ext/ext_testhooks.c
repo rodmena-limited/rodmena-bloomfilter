@@ -137,6 +137,19 @@ static PyObject *ext_t_pauses(PyObject *self, PyObject *noargs) {
     return PyLong_FromUnsignedLong(__atomic_load_n(&ext_pauses, __ATOMIC_RELAXED));
 }
 
+/* _t_scribble_header(on): while on, the snapshot decoder's caller finds bytes 8-119 of its
+ * header overwritten the moment the decoder has taken its copy (SPEC 17 L5). The buffer has to
+ * be a writable one. */
+static void ext_t_scribble(const uint8_t *data) { memset((uint8_t *)(uintptr_t)data + 8, 0xFF, 112); }
+
+static PyObject *ext_t_scribble_header(PyObject *self, PyObject *on) {
+    (void)self;
+    int truth = PyObject_IsTrue(on);
+    if (truth < 0) return NULL;
+    rbf_test_after_header_copy = truth ? ext_t_scribble : NULL;
+    Py_RETURN_NONE;
+}
+
 #define EXT_TEST_METHODS                                                 \
     {"_t_pauses", ext_t_pauses, METH_NOARGS, "test hook"},             \
     {"_t_canonical", ext_t_canonical, METH_O, "test hook"},              \
@@ -149,7 +162,8 @@ static PyObject *ext_t_pauses(PyObject *self, PyObject *noargs) {
     {"_t_payload", ext_t_payload, METH_O, "test hook"}, \
     {"_t_force_impl", ext_t_force_impl, METH_O, "test hook"}, \
     {"_t_fs_type", ext_t_fs_type, METH_O, "test hook"}, \
-    {"_t_scalable_exhaust", ext_t_scalable_exhaust, METH_O, "test hook"},
+    {"_t_scalable_exhaust", ext_t_scalable_exhaust, METH_O, "test hook"}, \
+    {"_t_scribble_header", ext_t_scribble_header, METH_O, "test hook"},
 #else
 #define EXT_TEST_METHODS
 #endif

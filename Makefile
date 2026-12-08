@@ -131,6 +131,10 @@ out/fuzz/fuzz_fields: $(CSOURCES)
 	@mkdir -p out/fuzz
 	$(CC_CLANG) $(FUZZFLAGS) -DRBF_FUZZ_FIELDS=1 tests/fuzz/fuzz_decode.c -o $@
 
+out/fuzz/fuzz_view: $(CSOURCES)
+	@mkdir -p out/fuzz
+	$(CC_CLANG) $(FUZZFLAGS) tests/fuzz/fuzz_view.c -o $@
+
 out/fuzz/seeds: $(CSOURCES)
 	@mkdir -p out/fuzz
 	$(CC_CLANG) $(BASE) $(WARN) -O1 -g -DRBF_FUZZ_SEEDS=1 tests/fuzz/fuzz_decode.c -o $@

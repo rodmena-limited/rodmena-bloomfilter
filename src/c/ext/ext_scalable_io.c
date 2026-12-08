@@ -4,16 +4,21 @@
  * (SPEC 4). The header and the outer checksum are checked by the code every class uses; what
  * the payload holds is checked by rbf_scalable_check before any stage is given memory. */
 
-/* A new object from the payload of a snapshot whose header (*outer) and checksum are good. */
+/* The exception for stages that rbf_scalable_check refused with `status`. Returns NULL. */
+static PyObject *ext_scalable_stage_error(PyTypeObject *type, rbf_status status) {
+    return ext_raise(type, status, "%s",
+                     status == RBF_E_PAYLOAD ? "payload checksum mismatch" : "the stages are not those of a filter");
+}
+
+/* A new object from the payload of a snapshot whose header (*outer) and checksum are good. The
+ * payload is the caller's: each stage's count is read from it once (SPEC 17 L5). */
 static PyObject *ext_scalable_from_payload(PyTypeObject *type, const rbf_params *outer, const uint8_t *payload) {
-    rbf_status status = rbf_scalable_check(outer, payload);
-    if (status != RBF_OK) {
-        return ext_raise(type, status, "%s",
-                         status == RBF_E_PAYLOAD ? "payload checksum mismatch" : "the stages are not those of a filter");
-    }
+    uint64_t seen[RBF_STAGES_MAX];
+    rbf_status status = rbf_scalable_check_seen(outer, payload, seen);
+    if (status != RBF_OK) return ext_scalable_stage_error(type, status);
     ext_scalable *self = (ext_scalable *)type->tp_alloc(type, 0);
     if (self == NULL) return NULL;
-    if (rbf_scalable_load(&self->core, outer, payload) != RBF_OK) {
+    if (rbf_scalable_load_seen(&self->core, outer, payload, seen) != RBF_OK) {
         Py_DECREF(self);
         return ext_raise_nomem(type);
     }

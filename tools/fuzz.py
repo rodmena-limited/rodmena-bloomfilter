@@ -4,11 +4,12 @@
 usage: fuzz.py run [--seconds N] [--min-inputs N]
        fuzz.py control [name ...]         (no names: every planted defect)
 
-run      builds the three harnesses of tests/fuzz/fuzz_decode.c (raw, sealed, fields) and runs each for N
-         seconds on a fresh copy of the seed corpus plus tests/fuzz/regressions/. It passes only
-         if libFuzzer exits 0, no artifact was written, at least --min-inputs inputs were
-         executed and the harness reports at least one accepted snapshot and one accepted live
-         image: a run that reached nothing proves nothing.
+run      builds the three harnesses of tests/fuzz/fuzz_decode.c (raw, sealed, fields) and the one of
+         tests/fuzz/fuzz_view.c (view) and runs each for N seconds on a fresh copy of the seed
+         corpus plus tests/fuzz/regressions/. It passes only if libFuzzer exits 0, no artifact
+         was written, at least --min-inputs inputs were executed and the harness reports that
+         its accepting side was reached (a snapshot, a live image and a Scalable snapshot; for
+         view: a view, and one over a Scalable snapshot): a run that reached nothing proves nothing.
 control  breaks one line of a copy of the core under out/fuzz/planted/, builds the named harness
          from the copy and runs it: the defect must be reported within its budget, with the kind
          of report named here. The working tree is not touched.
@@ -24,7 +25,8 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "out" / "fuzz"
 REGRESSIONS = ROOT / "tests" / "fuzz" / "regressions"
-HARNESSES = ("raw", "sealed", "fields")
+HARNESSES = ("raw", "sealed", "fields", "view")
+RECIPE_FED = ("fields", "view")  # read a recipe (fz_build), not an image
 FORMAT, SNAPFILE = "core/rbf_format.c", "core/rbf_snapfile.c"
 # A read outside the image (near: a red zone; far: unmapped memory), and an index outside a table.
 WILD_READ = r"AddressSanitizer: (heap-buffer-overflow|SEGV)"
@@ -52,9 +54,22 @@ PLANTED = {
         "core/rbf_classic.c", "    return rbf_mulhi(x, units);", "    return rbf_mulhi(x, units + 64);", "fields",
         r"AddressSanitizer: heap-buffer-overflow", 60),
     "counting-reads-the-wrong-word": (               # a valid Counting filter read at twice the word index
-        "core/rbf_counting.c", "return (rbf_word_load(&words[pos >> 4]) >> rbf_counter_shift(pos)) & 15;",
-        "return (rbf_word_load(&words[pos >> 3]) >> rbf_counter_shift(pos)) & 15;", "fields",
+        "core/rbf_probe.c", "if (((RBF_PROBE_LOAD(words, pos >> 4) >> rbf_counter_shift(pos)) & 15) == 0) return 0;",
+        "if (((RBF_PROBE_LOAD(words, pos >> 3) >> rbf_counter_shift(pos)) & 15) == 0) return 0;", "fields",
         r"AddressSanitizer: heap-buffer-overflow", 60),
+    "view-stage-found-in-the-wrong-place": (         # a view whose later stages are looked for 8 bytes early
+        "core/rbf_view.c", "at += 8 + rbf_snapshot_bytes(&stage->params);", "at += rbf_snapshot_bytes(&stage->params);",
+        "view", r"ORACLE", 60),
+    "view-reads-the-word-after": (                   # a view whose every word is the next one: the last is not ours
+        "core/rbf_view.c", "memcpy(&word, bytes + 8 * index, sizeof word);",
+        "memcpy(&word, bytes + 8 * index + 8, sizeof word);", "view", r"ORACLE|AddressSanitizer: heap-buffer-overflow",
+        60),
+    "view-trusts-the-buffer-for-its-size": (         # a view that reads its size from the caller's header again
+        "core/rbf_view.c",
+        "    if (v->count == 0) return (int)rbf_filter_contains_pairs_view(&v->params, v->payload, &h, 1, NULL);",
+        "    if (v->count == 0) {\n        rbf_params now = v->params;\n        memcpy(&now.units, v->payload - 96, 8);"
+        "\n        return (int)rbf_filter_contains_pairs_view(&now, v->payload, &h, 1, NULL);\n    }",
+        "view", r"AddressSanitizer: (heap-buffer-overflow|SEGV)", 60),
     "scalable-count-not-checked": (                  # a Scalable snapshot whose stage counts are taken on trust
         "core/rbf_scalable.c",
         "        if (inserted > p.capacity || (i + 1 < outer->units && inserted != p.capacity)) return RBF_E_FIELD;\n",
@@ -85,7 +100,7 @@ def build_commands():
     out = {}
     for name in HARNESSES:
         dry = sh(["make", "-n", "-B", f"out/fuzz/fuzz_{name}"])
-        lines = [line for line in dry.stdout.splitlines() if "fuzz_decode.c" in line]
+        lines = [line for line in dry.stdout.splitlines() if "tests/fuzz/fuzz_" in line]
         if dry.returncode != 0 or len(lines) != 1:
             raise SystemExit(f"cannot read the build command of fuzz_{name} from make\n{dry.stderr[-800:]}")
         out[name] = lines[0]
@@ -101,14 +116,16 @@ def recipes():
     edit = bytes([0, 0]) + (1).to_bytes(8, "little")
     for flags in range(32):  # bit 0: Blocked stages (Scalable), 1: live file, 2: sizes as declared, 3-4: kind
         yield bytes([flags, 0x40, 0x01, 0x10, 0x00, 1]) + edit
+    for flags in (24, 25):   # Scalable filters with all 24 keys in: several stages
+        yield bytes([flags, 0x40, 0x01, 0x00, 0x00, 24])
 
 
 def corpus(directory, harness):
     """A fresh corpus: the generated seeds and the committed regression inputs."""
     fresh(directory)
-    if harness == "fields":
-        for n, recipe in enumerate(recipes()):
-            (directory / f"recipe-{n:02d}").write_bytes(recipe)
+    if harness in RECIPE_FED:
+        for n, recipe in enumerate(recipes()):  # view: a byte in front says where the image lies
+            (directory / f"recipe-{n:02d}").write_bytes((bytes([n % 8]) if harness == "view" else b"") + recipe)
     else:
         seeded = sh([str(OUT / "seeds"), str(directory)])
         if seeded.returncode != 0 or not any(directory.iterdir()):
@@ -122,7 +139,7 @@ def corpus(directory, harness):
 # The longest input each harness is given. A recipe is 6 bytes and up to three edits of 10: what
 # follows only fills the payload, which is the other two harnesses' business, and every byte of it
 # is a byte the search spends away from the fields.
-MAX_LEN = {"raw": 4096, "sealed": 4096, "fields": 64}
+MAX_LEN = {"raw": 4096, "sealed": 4096, "fields": 64, "view": 65}
 
 
 def start(binary, directory, seconds, artifacts, log):
@@ -133,9 +150,11 @@ def start(binary, directory, seconds, artifacts, log):
 
 
 def stats(text):
-    """(inputs executed, snapshots accepted, live images accepted) from a harness log; 0 where absent."""
+    """(inputs executed, snapshots accepted, live images accepted) from a harness log; 0 where absent.
+    For the view harness: (inputs executed, views accepted, views over Scalable snapshots)."""
     ran = re.search(r"stat::number_of_executed_units:\s+(\d+)", text)
-    seen = re.search(r"fuzz: \d+ inputs, (\d+) snapshots accepted, (\d+) live images accepted", text)
+    seen = (re.search(r"fuzz: \d+ inputs, (\d+) snapshots accepted, (\d+) live images accepted", text)
+            or re.search(r"fuzz: \d+ inputs, (\d+) views accepted, (\d+) of them over Scalable snapshots", text))
     return (int(ran.group(1)) if ran else 0, *(map(int, seen.groups()) if seen else (0, 0)))
 
 
@@ -149,6 +168,10 @@ def judge_run(name, code, text, artifacts, min_inputs):
         return f"artifacts written: {artifacts}"
     if inputs < min_inputs:
         return f"only {inputs} inputs executed (need {min_inputs})"
+    if name == "view":
+        if snapshots < 1 or lives < 1:
+            return f"{snapshots} views accepted, {lives} over Scalable snapshots: the accepting side was not reached"
+        return None
     if snapshots < 1 or lives < 1:
         return f"{snapshots} snapshots and {lives} live images accepted: the decoders' accepting side was not reached"
     if not scalable or int(scalable.group(1)) < 1:
@@ -172,8 +195,10 @@ def run(seconds, min_inputs):
         text = log.read_text(errors="replace")
         why = judge_run(name, code, text, sorted(p.name for p in artifacts.iterdir()), min_inputs)
         inputs, snapshots, lives = stats(text)
-        print(f"{'FAILED' if why else 'clean '} {name}: {inputs} inputs in {seconds} s, {snapshots} snapshots and "
-              f"{lives} live images accepted" + (f" - {why}; see {log.relative_to(ROOT)}" if why else ""))
+        reached = (f"{snapshots} views accepted, {lives} of them over Scalable snapshots" if name == "view"
+                   else f"{snapshots} snapshots and {lives} live images accepted")
+        print(f"{'FAILED' if why else 'clean '} {name}: {inputs} inputs in {seconds} s, {reached}"
+              + (f" - {why}; see {log.relative_to(ROOT)}" if why else ""))
         failed = failed or why is not None
     print(f"fuzz: {'FINDINGS' if failed else 'nothing reported'} ({seconds} s per harness)")
     return 1 if failed else 0

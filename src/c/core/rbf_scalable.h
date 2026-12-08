@@ -61,9 +61,16 @@ RBF_INTERNAL uint64_t *rbf_scalable_payload_copy(const rbf_scalable *s);
  * every stage is the one its place calls for, intact, with a count its bits can have. RBF_OK,
  * RBF_E_FIELD or RBF_E_PAYLOAD. Asks for no memory. */
 RBF_INTERNAL rbf_status rbf_scalable_check(const rbf_params *outer, const uint8_t *payload);
+/* The same, and the stages' key counts as they were read into seen[0 .. outer->units), if `seen`
+ * is not NULL. For a payload in memory that somebody else may be writing (SPEC 17 L5): each count
+ * is read from it once, and what was judged is what rbf_scalable_load_seen takes. */
+RBF_INTERNAL rbf_status rbf_scalable_check_seen(const rbf_params *outer, const uint8_t *payload, uint64_t *seen);
 /* Build the filter from a payload that rbf_scalable_check accepted. RBF_OK, or RBF_E_OS with
  * ENOMEM (nothing is held then). */
 RBF_INTERNAL rbf_status rbf_scalable_load(rbf_scalable *s, const rbf_params *outer, const uint8_t *payload);
+/* The same with the counts rbf_scalable_check_seen saw: the payload's own are not read again. */
+RBF_INTERNAL rbf_status rbf_scalable_load_seen(rbf_scalable *s, const rbf_params *outer, const uint8_t *payload,
+                                               const uint64_t *seen);
 
 /* --- What a filter says about its contents (SPEC 3.5), and the word-wise set operations. --- */
 /* Positions (m): bits; counters for Counting. */

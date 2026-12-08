@@ -6,7 +6,9 @@
  * never a missed key.
  *
  * One writer at a time, always (the binding sees to it). A word is read, changed and written
- * back in separate steps; readers may run meanwhile and see each word before or after. */
+ * back in separate steps; readers may run meanwhile and see each word before or after.
+ *
+ * This file holds the writers. The lookups are in rbf_probe.c, shared with the views. */
 
 RBF_INTERNAL uint64_t rbf_counting_units(uint64_t capacity, unsigned grid) {
     uint64_t bpk_q16 = rbf_classic_bpk_q16_table[grid - RBF_GRID_MIN];
@@ -16,10 +18,6 @@ RBF_INTERNAL uint64_t rbf_counting_units(uint64_t capacity, unsigned grid) {
 }
 
 static inline unsigned rbf_counter_shift(uint64_t pos) { return (unsigned)(pos & 15) * 4; }
-
-static inline uint64_t rbf_counter_load(const uint64_t *words, uint64_t pos) {
-    return (rbf_word_load(&words[pos >> 4]) >> rbf_counter_shift(pos)) & 15;
-}
 
 RBF_INTERNAL int rbf_counting_add(uint64_t *words, uint64_t units, unsigned k, rbf_pair h) {
     uint64_t x = h.h1, step = h.h2 | 1;
@@ -33,14 +31,6 @@ RBF_INTERNAL int rbf_counting_add(uint64_t *words, uint64_t units, unsigned k, r
         if (count < 15) rbf_word_store(&words[pos >> 4], word + (UINT64_C(1) << rbf_counter_shift(pos)));
     }
     return missing;
-}
-
-RBF_INTERNAL int rbf_counting_contains(const uint64_t *words, uint64_t units, unsigned k, rbf_pair h) {
-    uint64_t x = h.h1, step = h.h2 | 1;
-    for (unsigned i = 0; i < k; i++, x += step) {
-        if (rbf_counter_load(words, rbf_classic_mix(x, units)) == 0) return 0;
-    }
-    return 1;
 }
 
 RBF_INTERNAL int rbf_counting_remove(uint64_t *words, uint64_t units, unsigned k, rbf_pair h) {
@@ -62,15 +52,4 @@ RBF_INTERNAL size_t rbf_counting_add_pairs(uint64_t *words, uint64_t units, unsi
     size_t added = 0;
     for (size_t i = 0; i < n; i++) added += (size_t)rbf_counting_add(words, units, k, pairs[i]);
     return added;
-}
-
-RBF_INTERNAL size_t rbf_counting_contains_pairs(const uint64_t *words, uint64_t units, unsigned k,
-                                                const rbf_pair *pairs, size_t n, uint8_t *out) {
-    size_t present = 0;
-    for (size_t i = 0; i < n; i++) {
-        int hit = rbf_counting_contains(words, units, k, pairs[i]);
-        present += (size_t)hit;
-        if (out != NULL) out[i] = (uint8_t)hit;
-    }
-    return present;
 }

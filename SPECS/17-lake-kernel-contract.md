@@ -213,3 +213,46 @@ or named here.
 - Not run in this package: mutation testing and the full planted-defect table (W13). The
   three planted defects whose source text moved were re-run and are found
   (`k-field-unchecked`, `in-place-on-a-concurrent-filter`, fuzz control `units-not-compared`).
+
+### W5 (ticket #23): L4, L5, L6, and L10 for views
+
+- `tests/test_view.py` (79 tests): a `FilterView` over the snapshot of each of the four classes,
+  at 8 byte alignments and in `bytes`, `bytearray`, `memoryview`, a slice, `mmap` and `array`,
+  answers `in`, `contains_many`, `contains_fixed` and `count_fixed` as the filter that wrote
+  the snapshot. Clearing a payload bit in the caller's buffer changes the view's answer; the
+  same change does nothing to a filter made by `from_bytes`, which is the control. Making a
+  view over a 4.8 MiB snapshot peaks below 4 KiB in `tracemalloc`, and the allocator hooks of
+  the dev build count no payload-sized request.
+- The buffer stays exported after `close()` and is released when the view is destroyed. What
+  `from_bytes` refuses, the view refuses with the same class, status and message, and the
+  caller's buffer is free again afterwards.
+- L5: the header is decoded from a copy of its 128 bytes, and each stage count of a Scalable
+  snapshot is read once and handed on. A test hook overwrites the caller's header the moment
+  the copy has been taken, and the result is unchanged. Controls: a build that decodes from the
+  caller's bytes is refused by that test (`header-decoded-in-place`), and the C harness sees a
+  stage count read twice (`stage-count-read-again`, `stage-count-not-handed-on`).
+- One text for the lookups: `rbf_probe.c` is compiled once for a filter's own words (atomic
+  loads) and once for a view (`memcpy` loads from any address). An atomic load written into the
+  view's copy does not compile, and a test compiles that case to show it.
+- `tests/c/test_view.c` (8 tests): the same parity at the C level on the scalar and the AVX2
+  path, with the snapshot at the end of its heap block under ASan.
+- `tests/fuzz/fuzz_view.c`, a fourth fuzz harness: a view and the copying loader must agree on
+  every input, the view must ask for no memory, and its answers must not change when the
+  caller's buffer is overwritten afterwards with sizes the view no longer reads. 25 s run:
+  112,373 inputs, 68,408 accepted as views, 24,772 of those over Scalable snapshots, no
+  report. `tools/fuzz.py control`: 4 of 4 planted defects found, three of them new for views.
+- Planted defects: 12 of 12 through the Python suite (`tools/degenerate.py`: the five lookup
+  defects that moved to `rbf_probe.c`, and seven new ones in `tools/degenerate_views.py`); 7
+  of 7 new ones through the C harness (`tools/degenerate_c.py`).
+- The tests were committed first (`002f0d2`) and failed against the sources of that moment:
+  the C harness did not compile, `test_view.py` and `test_docs.py` failed at import, and the
+  must-run list reported 19 problems.
+- Fast checks on the implementation, 8 December: C harness 132 tests and 3672 checks; `clang
+  --analyze` and clang-tidy report nothing; `ruff` and `mypy.stubtest` clean; no file over 500
+  lines; dev build on CPython 3.13 with the `dev` tier of the must-run list, 1447 passed and 32
+  skipped; ASan and UBSan build, 1412 passed and 28 skipped; dev builds made by CPython 3.10
+  and 3.14t, 1444 and 1445 passed. The release build has 7 writable symbols, all on the
+  allow-list.
+- Not in this package: `contains_var` and `count_var` on a view (W7), a single long key hashed
+  with the thread state released (W6), views shared by 16 threads for 10 s (W6), mutation
+  testing over `rbf_probe.c` and `rbf_view.c` (W13), the 60 s and 3600 s fuzz runs (W11, W13).

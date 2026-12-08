@@ -204,6 +204,78 @@ ScalableBloomFilter.load(path)
 after 40 stages, or earlier if the next stage would hold more than 2**40 keys. The keys already added stay. A
 scalable filter has no file-backed form, no `concurrent` mode, no `flush` and no `|` or `&`.
 
+## FilterView
+
+```text
+FilterView(data)
+```
+
+A `FilterView` answers lookups from a snapshot without loading it. `data` is the bytes that
+`to_bytes()` or `save()` of any of the four classes wrote, held in any C-contiguous buffer:
+`bytes`, a `bytearray`, a `memoryview`, an `mmap`. `from_bytes()` copies the snapshot into memory
+of its own. A view reads the bits where they are, at whatever address the buffer starts, and
+allocates about 2 KiB for itself however large the snapshot is. New in 1.1.0.
+
+```python
+import mmap
+import os
+import tempfile
+
+from rodmena_bloomfilter import BlockedBloomFilter, FilterView
+
+path = os.path.join(tempfile.mkdtemp(), "ids.rbf")
+f = BlockedBloomFilter(100_000, 0.01)
+f.update(range(50_000))
+f.save(path)
+
+with open(path, "rb") as file:
+    mapped = mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ)
+view = FilterView(mapped)
+assert view.kind == "blocked" and view.capacity == 100_000
+assert 42 in view and view.contains_many([1, 2, 3]) == [True, True, True]
+assert view.contains_many(range(60_000)) == f.contains_many(range(60_000))
+
+del view            # the mapping can be closed once no view reads it
+mapped.close()
+```
+
+| Property | Type | Value |
+|---|---|---|
+| `kind` | `str` | `"classic"`, `"blocked"`, `"counting"` or `"scalable"`: the class that wrote the snapshot |
+| `capacity` | `int` | as the filter reports it |
+| `fpr` | `float` | as the filter reports it |
+| `seed` | `int` | the hash seed |
+| `num_bits` | `int` | as the filter reports it |
+| `size_in_bytes` | `int` | bytes of the snapshot that hold the bits or counters |
+| `closed` | `bool` | `True` once `close()` has been called |
+
+| Call | Returns | Notes |
+|---|---|---|
+| `key in v` | `bool` | the answer the filter that wrote the snapshot gives |
+| `contains_many(keys)` | `list[bool]` | |
+| `contains_fixed(data, itemsize, *, domain="bytes")` | `bytes` | as for `BloomFilter` |
+| `count_fixed(data, itemsize, *, domain="bytes")` | `int` | as for `BloomFilter` |
+| `close()` | `None` | later lookups raise `FilterStateError`; the properties stay readable |
+
+The snapshot is checked when the view is made, with the checks and the exceptions of
+`from_bytes()`: `CorruptFilterError` for damaged, truncated or foreign bytes, `ValueError` for a
+live filter file or a later format version, `BufferContractError` for a buffer that is not
+C-contiguous. A snapshot that is refused leaves the buffer free.
+
+A view has no call that changes a filter, and it cannot be copied or pickled (`TypeError`): pass
+the snapshot and make a view where it is needed. Any number of threads may use one view, and a
+`contains_fixed` or `count_fixed` call with more than 4096 bytes of keys releases the GIL.
+
+Three things follow from reading memory that belongs to the caller:
+
+- The buffer stays exported until the view object is destroyed. Until then a `bytearray` under a
+  view cannot change size and an `mmap` cannot be closed. `close()` stops the lookups and does not
+  end the export, because another thread may be in the middle of one.
+- If the bytes change while a view exists, lookups answer for the changed bytes. Sizes and
+  positions were fixed when the view was made, and no lookup reads outside the buffer.
+- A view over an `mmap` of a file that is truncated afterwards can end the process with
+  `SIGBUS`, as any use of such a mapping can.
+
 ## Exceptions
 
 | Exception | Base | Raised when |

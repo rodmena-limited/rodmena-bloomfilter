@@ -155,12 +155,13 @@ static uint64_t rbf_popcount_bytes(const uint8_t *data, size_t bytes) { /* bytes
     return bits;
 }
 
-RBF_INTERNAL rbf_status rbf_scalable_check(const rbf_params *outer, const uint8_t *payload) {
+RBF_INTERNAL rbf_status rbf_scalable_check_seen(const rbf_params *outer, const uint8_t *payload, uint64_t *seen) {
     uint8_t expected[RBF_HEADER_BYTES];
     rbf_params p;
     for (unsigned i = 0; i < outer->units; i++) {
         if (!rbf_stage_params(outer, i, &p)) return RBF_E_FIELD;
-        uint64_t inserted = rbf_get64(payload);
+        uint64_t inserted = rbf_get64(payload); /* the one read of this count: what is judged is what is handed on */
+        if (seen != NULL) seen[i] = inserted;
         const uint8_t *header = payload + 8, *bits = header + RBF_HEADER_BYTES;
         size_t bytes = (size_t)p.payload_bytes;
         /* The stage's header is implied by its place: it is compared whole, not decoded. */
@@ -179,7 +180,12 @@ RBF_INTERNAL rbf_status rbf_scalable_check(const rbf_params *outer, const uint8_
     return RBF_OK;
 }
 
-RBF_INTERNAL rbf_status rbf_scalable_load(rbf_scalable *s, const rbf_params *outer, const uint8_t *payload) {
+RBF_INTERNAL rbf_status rbf_scalable_check(const rbf_params *outer, const uint8_t *payload) {
+    return rbf_scalable_check_seen(outer, payload, NULL);
+}
+
+RBF_INTERNAL rbf_status rbf_scalable_load_seen(rbf_scalable *s, const rbf_params *outer, const uint8_t *payload,
+                                               const uint64_t *seen) {
     memset(s, 0, sizeof *s);
     s->params = *outer;
     for (unsigned i = 0; i < outer->units; i++) {
@@ -190,10 +196,14 @@ RBF_INTERNAL rbf_status rbf_scalable_load(rbf_scalable *s, const rbf_params *out
             rbf_scalable_free(s);
             return RBF_E_OS;
         }
-        stage->inserted = rbf_get64(payload);
+        stage->inserted = seen != NULL ? seen[i] : rbf_get64(payload);
         memcpy(stage->words, payload + 8 + RBF_HEADER_BYTES, (size_t)stage->params.payload_bytes);
         payload += 8 + rbf_snapshot_bytes(&stage->params);
     }
     rbf_scalable_set_count(s, (uint32_t)outer->units);
     return RBF_OK;
+}
+
+RBF_INTERNAL rbf_status rbf_scalable_load(rbf_scalable *s, const rbf_params *outer, const uint8_t *payload) {
+    return rbf_scalable_load_seen(s, outer, payload, NULL);
 }

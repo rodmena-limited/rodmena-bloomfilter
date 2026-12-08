@@ -5,8 +5,8 @@
  *   p      = (uint32)(x * C[sector])
  *   bits   = p >> 26, and for s >= 2 (p >> 20) & 63, and for s = 3 (p >> 14) & 63
  *
- * The scalar code here is the definition; rbf_blocked_avx2.c does the same eight sectors in
- * two 256-bit registers and must give the same bits. */
+ * The scalar code is the definition; the AVX2 code must give the same bits. This file and
+ * rbf_blocked_avx2.c hold the writers; the lookups are in rbf_probe.c, shared with the views. */
 
 static const uint32_t rbf_blocked_c[8] = {RBF_BLOCKED_C0, RBF_BLOCKED_C1, RBF_BLOCKED_C2, RBF_BLOCKED_C3,
                                           RBF_BLOCKED_C4, RBF_BLOCKED_C5, RBF_BLOCKED_C6, RBF_BLOCKED_C7};
@@ -57,15 +57,6 @@ RBF_INTERNAL int rbf_blocked_add_atomic(uint64_t *words, uint64_t nblocks, unsig
     return missing != 0;
 }
 
-RBF_INTERNAL int rbf_blocked_contains(const uint64_t *words, uint64_t nblocks, unsigned s, rbf_pair h) {
-    const uint64_t *block = words + 8 * rbf_mulhi(h.h1, nblocks);
-    uint64_t missing = 0; /* no early exit: all eight words are in one cache line */
-    for (unsigned j = 0; j < 8; j++) {
-        missing |= rbf_blocked_mask(rbf_blocked_half(h.h2, j), j, s) & ~rbf_word_load(&block[j]);
-    }
-    return missing == 0;
-}
-
 #include "core/rbf_blocked_avx2.c"
 
 static size_t rbf_blocked_add_run(uint64_t *words, uint64_t nblocks, unsigned s, const rbf_pair *pairs, size_t n,
@@ -80,20 +71,6 @@ static size_t rbf_blocked_add_run(uint64_t *words, uint64_t nblocks, unsigned s,
 #endif
     for (size_t i = 0; i < n; i++) added += (size_t)rbf_blocked_add(words, nblocks, s, pairs[i]);
     return added;
-}
-
-static size_t rbf_blocked_contains_run(const uint64_t *words, uint64_t nblocks, unsigned s, const rbf_pair *pairs,
-                                       size_t n, uint8_t *out) {
-    size_t present = 0;
-#ifdef RBF_HAVE_AVX2_CODE
-    if (rbf_cpu_impl() == RBF_IMPL_AVX2) return rbf_blocked_contains_pairs_avx2(words, nblocks, s, pairs, n, out);
-#endif
-    for (size_t i = 0; i < n; i++) {
-        int hit = rbf_blocked_contains(words, nblocks, s, pairs[i]);
-        present += (size_t)hit;
-        if (out != NULL) out[i] = (uint8_t)hit;
-    }
-    return present;
 }
 
 /* As for Classic (rbf_classic.c): adding to a filter larger than the cache asks for the blocks of
@@ -116,11 +93,6 @@ RBF_INTERNAL size_t rbf_blocked_add_pairs(uint64_t *words, uint64_t nblocks, uns
     return added;
 }
 
-RBF_INTERNAL size_t rbf_blocked_contains_pairs(const uint64_t *words, uint64_t nblocks, unsigned s,
-                                               const rbf_pair *pairs, size_t n, uint8_t *out) {
-    return rbf_blocked_contains_run(words, nblocks, s, pairs, n, out);
-}
-
 RBF_INTERNAL size_t rbf_filter_add_pairs(const rbf_params *p, uint64_t *words, const rbf_pair *pairs, size_t n,
                                          int atomic) {
     if (p->kind == RBF_KIND_BLOCKED) return rbf_blocked_add_pairs(words, p->units, p->k_or_s, pairs, n, atomic);
@@ -128,9 +100,14 @@ RBF_INTERNAL size_t rbf_filter_add_pairs(const rbf_params *p, uint64_t *words, c
     return rbf_classic_add_pairs(words, p->units, p->k_or_s, pairs, n, atomic);
 }
 
-RBF_INTERNAL size_t rbf_filter_contains_pairs(const rbf_params *p, const uint64_t *words, const rbf_pair *pairs,
-                                              size_t n, uint8_t *out) {
-    if (p->kind == RBF_KIND_BLOCKED) return rbf_blocked_contains_pairs(words, p->units, p->k_or_s, pairs, n, out);
-    if (p->kind == RBF_KIND_COUNTING) return rbf_counting_contains_pairs(words, p->units, p->k_or_s, pairs, n, out);
-    return rbf_classic_contains_pairs(words, p->units, p->k_or_s, pairs, n, out);
-}
+/* The lookups of all three kinds over a filter's own words: aligned, and read with an atomic
+ * load because writers may be at work (rbf_probe.c; rbf_view.c holds the other instance). */
+#define RBF_PROBE_NAME(base) base
+#define RBF_PROBE_WORDS const uint64_t *
+#define RBF_PROBE_LOAD(words, index) rbf_word_load(&(words)[index])
+#define RBF_PROBE_AT(words, index) ((const void *)&(words)[index])
+#include "core/rbf_probe.c"
+#undef RBF_PROBE_NAME
+#undef RBF_PROBE_WORDS
+#undef RBF_PROBE_LOAD
+#undef RBF_PROBE_AT

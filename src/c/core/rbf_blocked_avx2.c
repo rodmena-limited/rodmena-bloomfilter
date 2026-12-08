@@ -60,20 +60,4 @@ RBF_AVX2 static size_t rbf_blocked_add_pairs_avx2(uint64_t *words, uint64_t nblo
     }
     return added;
 }
-
-RBF_AVX2 static size_t rbf_blocked_contains_pairs_avx2(const uint64_t *words, uint64_t nblocks, unsigned s,
-                                                       const rbf_pair *pairs, size_t n, uint8_t *out) {
-    size_t present = 0;
-    RBF_NOTE_AVX2();
-    for (size_t i = 0; i < n; i++) {
-        const __m256i *block = (const __m256i *)(words + 8 * rbf_mulhi(pairs[i].h1, nblocks));
-        __m256i low, high;
-        rbf_blocked_masks_avx2(pairs[i].h2, s, &low, &high);
-        int hit = _mm256_testc_si256(_mm256_loadu_si256(block), low) &&
-                  _mm256_testc_si256(_mm256_loadu_si256(block + 1), high);
-        present += (size_t)hit;
-        if (out != NULL) out[i] = (uint8_t)hit;
-    }
-    return present;
-}
 #endif

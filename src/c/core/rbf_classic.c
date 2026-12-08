@@ -4,7 +4,9 @@
  *   position_i = high 64 bits of (x_i * units)
  *
  * Plain double hashing (without the two mixing steps) leaves the probes of one key
- * too regular: a 1,000-key filter at fpr 1e-6 measured 6.58x its target without them. */
+ * too regular: a 1,000-key filter at fpr 1e-6 measured 6.58x its target without them.
+ *
+ * This file holds the writers. The lookups are in rbf_probe.c, shared with the views. */
 
 static inline uint64_t rbf_mulhi(uint64_t a, uint64_t b) { return (uint64_t)(((unsigned __int128)a * b) >> 64); }
 
@@ -47,15 +49,6 @@ RBF_INTERNAL int rbf_classic_add_atomic(uint64_t *words, uint64_t units, unsigne
     return missing != 0;
 }
 
-RBF_INTERNAL int rbf_classic_contains(const uint64_t *words, uint64_t units, unsigned k, rbf_pair h) {
-    uint64_t x = h.h1, step = h.h2 | 1;
-    for (unsigned i = 0; i < k; i++, x += step) {
-        uint64_t pos = rbf_classic_mix(x, units);
-        if ((rbf_word_load(&words[pos >> 6]) & (UINT64_C(1) << (pos & 63))) == 0) return 0;
-    }
-    return 1;
-}
-
 /* Adding to a filter that does not fit the cache: every probe is a store to a line that has to
  * be fetched first, and the CPU fetches the lines of stores one after the other. The batch call
  * asks for the lines of the next few keys before it works on them, so that the fetches overlap.
@@ -83,15 +76,4 @@ RBF_INTERNAL size_t rbf_classic_add_pairs(uint64_t *words, uint64_t units, unsig
         }
     }
     return added;
-}
-
-RBF_INTERNAL size_t rbf_classic_contains_pairs(const uint64_t *words, uint64_t units, unsigned k,
-                                               const rbf_pair *pairs, size_t n, uint8_t *out) {
-    size_t present = 0;
-    for (size_t i = 0; i < n; i++) {
-        int hit = rbf_classic_contains(words, units, k, pairs[i]);
-        present += (size_t)hit;
-        if (out != NULL) out[i] = (uint8_t)hit;
-    }
-    return present;
 }

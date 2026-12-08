@@ -17,8 +17,27 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "out" / "degenerate-c"
 STORAGE = "core/rbf_storage.c"
 
+VIEW, SCALABLE = "core/rbf_view.c", "core/rbf_scalable.c"
+
 # name: (file under src/c, text to replace, replacement, filter for the tests to run, environment)
 DEFECTS = {
+    # --- SPEC 17 L4, L5: views, and counts read once ---
+    "view-stage-bits-misplaced": (VIEW, "stage->bits = payload + at + 8 + RBF_HEADER_BYTES;",
+                                  "stage->bits = payload + at + 8;", "view_of_a_scalable", {}),
+    "view-accepts-damaged-stages": (VIEW, "        status = rbf_scalable_check(&outer, payload);\n",
+                                    "", "view_refuses_damaged_stages", {}),
+    "view-not-cleared-before-it-is-filled": (VIEW, "    memset(v, 0, sizeof *v);\n", "", "view_refuses_what_a_copy",
+                                             {}),
+    "lookups-take-the-scalar-path-only": (
+        "core/rbf_probe.c", "    if (rbf_cpu_impl() == RBF_IMPL_AVX2) {\n        return RBF_PROBE_NAME(",
+        "    if (rbf_cpu_impl() == RBF_IMPL_SCALAR) {\n        return RBF_PROBE_NAME(", "takes_the_avx2_path", {}),
+    "stage-count-read-again": (SCALABLE, "stage->inserted = seen != NULL ? seen[i] : rbf_get64(payload);",
+                               "stage->inserted = seen == NULL ? seen[i] : rbf_get64(payload);",
+                               "stage_count_changed", {}),
+    "stage-count-not-handed-on": (SCALABLE, "        if (seen != NULL) seen[i] = inserted;\n",
+                                  "        if (seen != NULL) seen[i] = p.capacity;\n", "stage_count_changed", {}),
+    "header-read-again-after-its-copy": ("core/rbf_format.c", "rbf_header_decode_own(own, &decoded, &file_type);",
+                                         "rbf_header_decode_own(data, &decoded, &file_type);", "header_rewritten", {}),
     "blocked-constants-equal": ("core/rbf_const.h", "#define RBF_BLOCKED_C1 UINT32_C(0x34295163)",
                                 "#define RBF_BLOCKED_C1 UINT32_C(0x730906C3)", "half_block", {"RBF_STATS": "1"}),
     "temp-file-left-behind": (STORAGE, "    if (named) unlink(temp);\n", "    if (named) (void)temp;\n",
