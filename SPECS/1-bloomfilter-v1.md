@@ -720,6 +720,11 @@ Added at M5 (ticket #7):
   `/proc`: reached by injected errors and a test switch, not by running on one.
 - A full disk: injected `ENOSPC`, and a real `EFBIG` from a file size limit. No disk was
   filled.
+- H6 on a file system that accepts `fallocate` and reserves nothing (added 8 December 2026,
+  from the first pipeline on the house CI; `SPECS/17-lake-kernel-contract.md` section 5). One
+  that compresses or copies on write can do that, and then no program can make H6 hold. The
+  tests ask the file system first and report the block counts as NOT RUN there. The
+  reservation is shown on XFS only.
 - Another program truncating a mapped file ends the process (SIGBUS). Documented, not tested.
 - The check that the locked file is still the one at the path is reached only through a test
   hook that swaps the file at the right moment.

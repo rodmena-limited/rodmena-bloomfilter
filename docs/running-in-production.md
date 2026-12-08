@@ -86,7 +86,9 @@ each of them.
 - **In a directory the service owns.** Files are created with mode `0600`. Readers must run as the
   same user, or you must change the mode yourself after creating the file.
 - **With room for the whole file.** `create` reserves the full size at once and fails with
-  `OSError` if the disk cannot hold it. A file-backed filter never fails later for lack of space.
+  `OSError` if the disk cannot hold it. Where the file system honours the reservation, a
+  file-backed filter does not fail later for lack of space. ZFS, btrfs and others that compress
+  or copy on write may not honour it ([Limits and safety](limits-and-safety.md)).
 - **Away from tools that rewrite files.** A program that truncates a mapped filter file ends every
   process that has it open. Exclude the directory from log rotation, cleanup jobs and
   synchronisation tools.

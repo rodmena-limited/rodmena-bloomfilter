@@ -122,7 +122,9 @@ writes them to disk in its own time. Call `flush()` when you need the data on di
 continue. The file is created with permissions `0600`, readable and writable by its owner only.
 
 `create` refuses a path that already exists (`FileExistsError`). It reserves the whole file on
-disk before returning, and a full disk shows up as `OSError` at that point.
+disk before returning, and a full disk shows up as `OSError` at that point. A file system that
+compresses or copies on write may not honour the reservation
+([Limits and safety](limits-and-safety.md)).
 
 ### Who may write
 

@@ -83,6 +83,16 @@ of the system calls involved is tested to happen. It has not been tested by cutt
 For a file-backed filter, `flush()` forces what has been added onto the disk. Without it, recent
 adds may be lost when the machine loses power.
 
+**A file system that cannot reserve space.** `create` and a writable `open` ask the file system
+for every block of the file before they return. A full disk is then an `OSError` at that moment
+and cannot surprise a later `add`. A file system that compresses, deduplicates or copies on write
+(ZFS and btrfs are of that kind) may accept the request and reserve nothing, as the GNU C
+library's manual warns for any such request. On one build machine, in December 2026, the request
+succeeded and the block count of the file stayed where it was. A filter file there can run out
+of disk at a later `add`, and the operating system then ends the process (`SIGBUS`). Keep free
+space on such a volume, or keep filter files on a file system that reserves. XFS does: there the
+tests see every block of a new file.
+
 **Counting filters in a file.** An `add` or `remove` on a `CountingBloomFilter` changes several
 counters. A crash of the machine in the middle can leave some of them changed and others not.
 

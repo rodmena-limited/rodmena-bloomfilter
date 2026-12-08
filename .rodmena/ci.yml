@@ -7,7 +7,10 @@ version: 1
 # clang, so tools/ci_tools.sh installs them first.
 #
 # Each push and pull request: the suite on three interpreters, the sanitizer build, and 60 s of
-# fuzzing per harness from the committed corpus (SPEC 17 L16; contract gate 3).
+# fuzzing per harness from the committed corpus (SPEC 17 L16; contract gate 3). The suite runs
+# twice in a job: on the dev build, which has the test hooks, and on a wheel built and installed
+# there, where a skipped test of tests/must_run.txt fails the job.
+# A job runs on the events its `when` names. Without one it would run on every event.
 # Each night on main: 3600 s of fuzzing per harness, and gate 4 under ThreadSanitizer (L11).
 # The nightly corpus is stored as an artifact. A person commits it: a job has no write access.
 #
@@ -25,6 +28,7 @@ jobs:
   suite-312:
     name: "Suite, CPython 3.12"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.12
+    when: {events: [push, pull_request, rerun]}
     timeout_minutes: 30
     resources: {cpu: 2, memory_mb: 2048}
     steps:
@@ -39,13 +43,16 @@ jobs:
       - name: "Line cap and assertion density"
         run: make gates
       - name: "Suite on the dev build"
-        run: RBF_REQUIRE=wheel make test-py
+        run: make test-py
+      - name: "Suite on an installed wheel, with the must-run list"
+        run: RBF_REQUIRE=wheel tools/wheel_test.sh "$(command -v python3)"
       - name: "Stubs"
         run: PYTHONPATH=src .venv/bin/python -m mypy.stubtest rodmena_bloomfilter
 
   suite-313:
     name: "Suite, CPython 3.13"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.13
+    when: {events: [push, pull_request, rerun]}
     timeout_minutes: 30
     resources: {cpu: 2, memory_mb: 2048}
     steps:
@@ -56,13 +63,16 @@ jobs:
       - name: "C harness"
         run: make test-c
       - name: "Suite on the dev build"
-        run: RBF_REQUIRE=wheel make test-py
+        run: make test-py
+      - name: "Suite on an installed wheel, with the must-run list"
+        run: RBF_REQUIRE=wheel tools/wheel_test.sh "$(command -v python3)"
       - name: "Gate 4 for 10 s a scenario"
         run: make gate4 GATE4_SECONDS=10
 
   suite-314:
     name: "Suite, CPython 3.14"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    when: {events: [push, pull_request, rerun]}
     timeout_minutes: 30
     resources: {cpu: 2, memory_mb: 2048}
     steps:
@@ -73,11 +83,14 @@ jobs:
       - name: "C harness"
         run: make test-c
       - name: "Suite on the dev build"
-        run: RBF_REQUIRE=wheel make test-py
+        run: make test-py
+      - name: "Suite on an installed wheel, with the must-run list"
+        run: RBF_REQUIRE=wheel tools/wheel_test.sh "$(command -v python3)"
 
   sanitize:
     name: "ASan and UBSan"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.13
+    when: {events: [push, pull_request, rerun]}
     timeout_minutes: 40
     resources: {cpu: 2, memory_mb: 4096}
     steps:
@@ -91,6 +104,7 @@ jobs:
   fuzz-pr:
     name: "Fuzz, 60 s a harness"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.13
+    when: {events: [push, pull_request, rerun]}
     timeout_minutes: 30
     resources: {cpu: 4, memory_mb: 4096}
     steps:

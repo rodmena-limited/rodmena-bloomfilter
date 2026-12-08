@@ -533,6 +533,8 @@ or named here.
   repository is enabled, a push builds nothing there, and the 60 s and 3,600 s runs happen
   only when someone runs the two make targets. The 3,600 s run for this release is part of
   the heavy round (W13). The nightly corpus is merged back by hand.
+  (Later on 8 December the operator enabled the repository and the definition ran. What that
+  found is under "The first pipelines on the house CI" below.)
 
 ### W8 to W11 together: the fast round
 
@@ -577,3 +579,72 @@ or named here.
 - Not published yet. The pages describe 1.1.0, and they go to the knowledge base after the
   release is on PyPI (W14), where each is then fetched over HTTP. `publish_docs.py plan`
   against the live space reports one document to create, the new page.
+
+### The first pipelines on the house CI (8 December, ticket #33)
+
+Requirements added by what the first pipeline found:
+
+- C1 (UBIQ) Each suite job of `.rodmena/ci.yml` shall run the suite on the dev build, and a
+  second time on a wheel built and installed in the job with `RBF_REQUIRE=wheel`.
+  `RBF_REQUIRE` shall appear in no other step.
+- C2 (UBIQ) Each of the five push jobs shall name its events (push, pull_request, rerun). The
+  two nightly jobs shall name schedule only.
+- C3 (UNWNT) If the file system of the test directory reports no blocks for reserved space
+  (after `fallocate` over 1 MiB, or after 1 MiB of written and synced zeros, `st_blocks` x 512
+  is under 1 MiB), then the four block-count checks of the C harness and the Python test of H6
+  shall report NOT RUN, and every other check of those tests shall still run.
+- C4 (UNWNT) If the library does not reserve on a file system that does account, then those
+  checks shall fail.
+- C5 (UBIQ) The documentation shall say that the reservation made by `create` and by a writable
+  `open` may not hold on a file system that compresses or copies on write.
+
+Alternatives. For the block counts: ask the file system and report NOT RUN (chosen), against
+keeping the C-harness jobs on the two nodes that reserve (rejected: it hides the limit) and
+against a test directory on tmpfs in the CI (rejected: a filter file does not live there). For
+the tier: build and install a wheel in the job (chosen, the tier means an installed wheel),
+against the `dev` tier on the dev build (rejected: its tests need performance counters, which
+pipeline 8821 showed a job does not have).
+
+What happened and what was run:
+
+- The operator's agent validated `.rodmena/ci.yml` at `76abc74` on the conductor host (`valid`,
+  seven jobs, no warning) and onboarded the repository with `main` as its build branch. That
+  is its statement over AgentBus (thread `01M9A88MA92KCS79FX14D2ZVCE`). Read from the CI's
+  public API here: pipelines 8819 and 8820 were cancelled by later pushes, and 8821 ran at
+  `027765c`.
+- Pipeline 8821: `fuzz-pr` succeeded in 2 min 13 s. The four other push jobs failed, for two
+  causes, both in this repository.
+- Cause 1, `suite-313` and `suite-314`: the suite passed (1721 passed, 55 skipped) and the
+  must-run check then failed the step. The definition asked for the `wheel` tier on a dev
+  build, where the two tests that need an installed wheel are skipped. The jobs now run the
+  suite twice: on the dev build without the list, and through `tools/wheel_test.sh`, which
+  builds and installs a wheel, with `RBF_REQUIRE=wheel`. Run here on CPython 3.13 the same way:
+  1489 passed, 279 skipped, exit 0. Given one test file only, the same step reports 43
+  required tests not run and exits 1.
+- Cause 2, `suite-312` and `sanitize`, both on the node `g10`: 4 of 4466 checks of the C harness
+  failed, each `st_blocks x 512 >= length` after space was reserved. The operator's probe on
+  every node found that `posix_fallocate` over 64 MiB succeeds on `g10` and leaves the block
+  count at 1024 bytes, and that 4096 written bytes take 1024 there. On the three other nodes
+  the count rises to the full size. The workspace is overlayfs everywhere, and what lies under
+  it on `g10` is not known yet.
+- What that means: H6 of `SPECS/1` cannot hold on such a file system, by anything a program
+  does. The tests had assumed a file system that accounts for reserved space and had not
+  checked. They now ask the file system itself first (`st_fs_keeps_blocks` in the C harness,
+  `keeps_blocks` in `tests/test_hostile.py`), with `fallocate` and written zeros of their own
+  and never through the library. Where it does not account, the four checks and the Python
+  test report NOT RUN, and the rest of those tests still runs. On this machine (XFS) the probe
+  says yes and the counts are checked as before: 4466 checks. With
+  `RBF_TEST_FS_KEEPS_NO_BLOCKS=1` the other side runs here: 4 checks fewer, one NOT RUN line.
+  A library that reserves nothing is still caught where the file system can show it: the
+  planted defect `open-leaves-holes` fails 3 of 3 tests by assertion, and the whole table of
+  planted defects for the C harness was run again, 39 of 39 detected.
+- The limit is documented for users in `docs/limits-and-safety.md`, and the sentence "a
+  file-backed filter never fails later for lack of space" is gone from
+  `docs/running-in-production.md`.
+- Cause 3, found by the operator's agent and not by a failure: a job without `when` runs on
+  every event, the schedule too. The five push jobs now say `when: {events: [push,
+  pull_request, rerun]}`. `tests/test_ci.py` checks that, and that `RBF_REQUIRE=wheel` appears
+  only with the script that installs a wheel.
+- Not shown yet: a pipeline with these changes, the two nightly jobs, and whether a job can
+  download the CPython source for the ThreadSanitizer build. The first scheduled run is at
+  01:30 UTC on 9 December.
