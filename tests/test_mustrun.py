@@ -34,12 +34,12 @@ def test_an_entry_can_bind_only_the_interpreters_that_can_run_its_test():
     here = mustrun.entries(mustrun.LIST.read_text(), "dev")
     cover = "tests/test_gil_cover.py::"
     assert (cover + "test_a_bulk_add_goes_on_under_the_gil_once_another_thread_writes_to_the_filter" in here) == covered
-    assert len([e for e in here if e.startswith(cover)]) == (9 if covered else 2)
+    assert len([e for e in here if e.startswith(cover)]) == (10 if covered else 2)
     # the two that every dev build runs stay bound everywhere
     assert cover + "test_every_thread_that_takes_the_mutex_without_the_thread_state_has_said_so" in here
     everywhere = mustrun.entries(mustrun.LIST.read_text(), "dev", holds=set())
     assert len([e for e in everywhere if e.startswith(cover)]) == 2
-    assert len(mustrun.entries(mustrun.LIST.read_text(), "dev", holds={"gil-covers"})) == len(everywhere) + 7
+    assert len(mustrun.entries(mustrun.LIST.read_text(), "dev", holds={"gil-covers"})) == len(everywhere) + 8
 
 
 def test_a_passed_entry_is_no_problem_and_a_skipped_or_absent_one_is():

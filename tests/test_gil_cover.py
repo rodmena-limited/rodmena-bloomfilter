@@ -198,6 +198,47 @@ def test_a_bulk_add_goes_on_under_the_gil_once_another_thread_writes_to_the_filt
     assert then == 0                               # a thousand adds in this thread's turn, and no mutex
 
 
+BESIDE = {"classic": 8 * BULK, "blocked": 16 * BULK, "counting": 4 * BULK}   # about a second of work each
+
+
+@needs_both
+@PLAIN
+def test_a_bulk_add_that_was_called_back_keeps_the_gil_beside_a_second_bulk_add(name):
+    """A second bulk add begins after the first was called back, and works without the GIL. The first
+    takes the mutex for its chunks now and keeps the GIL. With the GIL given up for a chunk it would
+    be announced and would have knocked: the second came back under the GIL for it, found the first
+    announced, knocked in turn, and so on to the end. In a trial the first gave the GIL up 125 to
+    11,971 times that way and the two were called back 2 to 10 times."""
+    f, block, seen = CLASSES[name](32 * BULK), ints(0, BESIDE[name]), []
+    began, back, usual = _ext._t_detaches(), _ext._t_called_back(), sys.getswitchinterval()
+
+    def first():
+        seen.append(stepped_out(lambda: f.add_fixed(block, 8, domain="int")))
+
+    one = threading.Thread(target=first, daemon=True)
+    two = threading.Thread(target=lambda: f.add_fixed(block, 8, domain="int"), daemon=True)
+    sys.setswitchinterval(0.05)                    # the first stays under the GIL for four pauses of 75 ms
+    try:
+        one.start()
+        deadline = time.monotonic() + 20
+        while _ext._t_detaches() == began and time.monotonic() < deadline:
+            time.sleep(0.0002)
+        called = stepped_out(lambda: f.add(-1))
+        while _ext._t_called_back() == back and time.monotonic() < deadline:
+            time.sleep(0.0005)
+        two.start()
+        one.join(120)
+        two.join(120)
+    finally:
+        sys.setswitchinterval(usual)
+    assert not one.is_alive() and not two.is_alive()
+    assert called == (1, 1), "the first bulk add was over before the single add came"
+    met, gave_up = seen[0]
+    assert met >= 1, "the first bulk add had ended or left the GIL again before the second was at work"
+    assert gave_up == 0
+    assert _ext._t_called_back() - back == 1       # and the second was never called back
+
+
 @needs_both
 @PLAIN
 def test_a_bulk_add_that_was_called_back_leaves_the_gil_again_when_it_is_left_alone(name):
