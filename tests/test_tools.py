@@ -1,6 +1,7 @@
 """Self-tests for the gate tools. Each plants a defect the tool must report (Q3, Q5, method)."""
 import os
 import pathlib
+import re
 import shutil
 import signal
 import subprocess
@@ -422,6 +423,27 @@ def test_a_fuzz_run_over_offsets_counts_only_if_every_side_of_their_checks_was_r
         assert fuzz.judge_run("var", 0, unreached, [], 1000).endswith("a side of the offsets' checks was not reached")
     seeds = list(fuzz.var_seeds())
     assert len(seeds) == len(set(seeds)) == 32 and {seed[0] & 1 for seed in seeds} == {0, 1}
+
+
+def test_a_fuzz_run_starts_from_the_committed_corpus_and_has_a_floor_for_every_harness(tmp_path):
+    import fuzz
+    assert set(fuzz.FLOOR_PER_SECOND) == set(fuzz.HARNESSES) and min(fuzz.FLOOR_PER_SECOND.values()) >= 100
+    assert fuzz.floor("fields", 60, None) == 60 * fuzz.FLOOR_PER_SECOND["fields"] == 10920
+    assert fuzz.floor("fields", 60, 5) == 5                              # --min-inputs replaces the floor
+    kept = {name: sorted(path.name for path in (fuzz.CORPUS / name).iterdir()) for name in fuzz.HARNESSES}
+    assert min(len(names) for names in kept.values()) >= 40
+    assert all(re.fullmatch(r"[0-9a-f]{40}", name) for names in kept.values() for name in names)
+    assert max(path.stat().st_size for name in kept for path in (fuzz.CORPUS / name).iterdir()) <= 4096
+    for name in ("var", "fields"):                                       # the two whose seeds need no built tool
+        working = sorted(path.name for path in fuzz.corpus(tmp_path / name, name).iterdir())
+        assert [n for n in working if n.startswith("kept-")] == [f"kept-{n}" for n in kept[name]]
+        assert len([n for n in working if not n.startswith("kept-")]) >= 32
+    # the input that showed the var harness asking too much of a column without keys stays in its corpus
+    assert "ab7c468e9c11f0cd784a3115b44492be8dd10bcb" in kept["var"]
+    assert fuzz.one_per_harness() == ["snapshot-length-not-compared", "grid-bound-removed",
+                                      "grid-lower-bound-off-by-one", "view-stage-found-in-the-wrong-place",
+                                      "var-order-not-checked"]
+    assert [fuzz.PLANTED[name][3] for name in fuzz.one_per_harness()] == list(fuzz.HARNESSES)
 
 
 def test_every_planted_fuzz_defect_still_names_one_place_in_the_source():
