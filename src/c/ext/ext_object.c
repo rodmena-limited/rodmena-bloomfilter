@@ -33,10 +33,6 @@ typedef struct {
 #endif
 } ext_filter;
 
-static PyObject *ext_CorruptFilterError;
-static PyTypeObject ext_filter_type, ext_blocked_type; /* defined in ext_filter.c */
-static PyTypeObject ext_counting_type;                 /* defined in ext_counting.c */
-
 /* What differs between the filter classes; everything else is shared. Indexed by kind. */
 typedef struct {
     const char *name;       /* the class */
@@ -51,8 +47,12 @@ static const ext_class ext_classes[] = {
     [RBF_KIND_SCALABLE] = {"ScalableBloomFilter", NULL, NULL}, /* an object of its own: ext_scalable.c */
 };
 
-static uint8_t ext_kind_of(const PyTypeObject *type) {
-    return type == &ext_blocked_type ? RBF_KIND_BLOCKED : type == &ext_counting_type ? RBF_KIND_COUNTING : RBF_KIND_CLASSIC;
+/* The kind of filter one of the three classes of this object makes. */
+static uint8_t ext_kind_of(PyTypeObject *type) {
+    const ext_state *st = ext_state_of(type);
+    return type == st->types[RBF_KIND_BLOCKED]    ? RBF_KIND_BLOCKED
+           : type == st->types[RBF_KIND_COUNTING] ? RBF_KIND_COUNTING
+                                                  : RBF_KIND_CLASSIC;
 }
 
 static ext_filter *ext_filter_alloc(PyTypeObject *type, const rbf_params *p, int concurrent) {
@@ -64,7 +64,7 @@ static ext_filter *ext_filter_alloc(PyTypeObject *type, const rbf_params *p, int
     self->words = rbf_alloc_aligned((size_t)p->payload_bytes);
     if (self->words == NULL) {
         Py_DECREF(self);
-        PyErr_NoMemory();
+        ext_raise_nomem(type);
         return NULL;
     }
     return self;
@@ -72,36 +72,38 @@ static ext_filter *ext_filter_alloc(PyTypeObject *type, const rbf_params *p, int
 
 static void ext_filter_dealloc(PyObject *op) {
     ext_filter *self = (ext_filter *)op;
+    PyTypeObject *type = Py_TYPE(op);
     if (self->file_backed) {
         rbf_file_release(&self->file); /* unlock, close, unmap; nothing at all in a forked child */
     } else {
         rbf_free_aligned(self->words, (size_t)self->params.payload_bytes);
     }
-    Py_TYPE(op)->tp_free(op);
+    type->tp_free(op);
+    Py_DECREF(type); /* an object of a class made at run time holds its class */
 }
 
 static inline uint32_t ext_closed_state(ext_filter *self) { return __atomic_load_n(&self->closed, __ATOMIC_SEQ_CST); }
 static inline int ext_is_closed(ext_filter *self) { return ext_closed_state(self) != 0; }
 
-/* Sets the ValueError for a filter whose closed flag reads `state` (not 0). Returns NULL. */
-static PyObject *ext_closed_error(uint32_t state) {
-    PyErr_SetString(PyExc_ValueError, state == RBF_FORK_FLAG
-                                          ? "a file-backed filter cannot be used in a forked child; open the file again"
-                                          : "filter is closed");
-    return NULL;
+/* Sets the FilterStateError for an object of `type` whose closed flag reads `state` (not 0).
+ * Returns NULL. */
+static PyObject *ext_closed_error(PyTypeObject *type, uint32_t state) {
+    if (state == RBF_FORK_FLAG) {
+        return ext_raise(type, RBF_E_FORKED, "a file-backed filter cannot be used in a forked child; open the file again");
+    }
+    return ext_raise(type, RBF_E_CLOSED, "filter is closed");
 }
 
 static PyObject *ext_raise_closed(ext_filter *self) {
-    return ext_closed_error(__atomic_load_n(&self->closed, __ATOMIC_SEQ_CST));
+    return ext_closed_error(Py_TYPE(self), __atomic_load_n(&self->closed, __ATOMIC_SEQ_CST));
 }
 
-static PyObject *ext_ReadOnlyError, *ext_LockedError; /* created in ext_file.c */
-static PyObject *ext_file_close(ext_filter *self);   /* ext_file.c */
+static PyObject *ext_file_close(ext_filter *self); /* ext_file.c */
 
 /* 1 (with ReadOnlyError set) if the filter may not be changed. */
 static inline int ext_refuse_readonly(ext_filter *self) {
     if (!self->file.readonly) return 0;
-    PyErr_SetString(ext_ReadOnlyError, "filter is read-only");
+    ext_raise(Py_TYPE(self), RBF_E_READONLY, "filter is read-only");
     return 1;
 }
 
@@ -167,7 +169,12 @@ typedef struct {
     int64_t due;    /* when the next pause is due, on the monotonic clock */
 } ext_pacer;
 
-static unsigned long ext_pauses; /* how many there have been: read by a test hook */
+#ifdef RBF_TESTING
+static unsigned long ext_pauses; /* how many there have been: read by a test hook, absent from a release build */
+#define EXT_COUNT_PAUSE() ((void)__atomic_fetch_add(&ext_pauses, 1, __ATOMIC_RELAXED))
+#else
+#define EXT_COUNT_PAUSE() ((void)0)
+#endif
 
 static int64_t ext_now(void) {
     struct timespec t;
@@ -201,7 +208,7 @@ static int ext_pace(ext_pacer *p, PyThreadState **ts) {
     }
     if (ext_now() < p->due) return 0;
     int detached = *ts != NULL;
-    __atomic_fetch_add(&ext_pauses, 1, __ATOMIC_RELAXED);
+    EXT_COUNT_PAUSE();
     if (detached) PyEval_RestoreThread(*ts);
     int rc = PyErr_CheckSignals();
     PyThreadState *saved = PyEval_SaveThread();

@@ -2,11 +2,14 @@
  * A release wheel has none of these; tests/test_wheel.py checks that. */
 #ifdef RBF_TESTING
 
+/* A class of the module `self`, for the functions that need one to raise through. */
+#define EXT_T_STATE(self) ((const ext_state *)PyModule_GetState(self))
+#define EXT_T_TYPE(self) (EXT_T_STATE(self)->types[RBF_KIND_CLASSIC])
+
 /* _t_canonical(key) -> (domain, bytes hashed) */
 static PyObject *ext_t_canonical(PyObject *self, PyObject *key) {
-    (void)self;
     ext_key k;
-    if (ext_key_init(&k, key) < 0) return NULL;
+    if (ext_key_init(EXT_T_TYPE(self), &k, key) < 0) return NULL;
     PyObject *out = Py_BuildValue("(iy#)", (int)k.domain, (const char *)k.data, (Py_ssize_t)k.len);
     ext_key_release(&k);
     return out;
@@ -14,12 +17,11 @@ static PyObject *ext_t_canonical(PyObject *self, PyObject *key) {
 
 /* _t_hash_key(key, seed=0) -> (h1, h2) */
 static PyObject *ext_t_hash_key(PyObject *self, PyObject *args) {
-    (void)self;
     PyObject *key;
     unsigned long long seed = 0;
     rbf_pair pair;
     if (!PyArg_ParseTuple(args, "O|K", &key, &seed)) return NULL;
-    if (ext_key_hash(key, (uint64_t)seed, &pair) < 0) return NULL;
+    if (ext_key_hash(EXT_T_TYPE(self), key, (uint64_t)seed, &pair) < 0) return NULL;
     return Py_BuildValue("(KK)", (unsigned long long)pair.h1, (unsigned long long)pair.h2);
 }
 
@@ -82,9 +84,9 @@ static PyObject *ext_t_fault_disarm(PyObject *self, PyObject *noargs) {
 
 /* The bits of a filter, readable even after close(): how tests see what a closed filter holds. */
 static PyObject *ext_t_payload(PyObject *self, PyObject *filter) {
-    (void)self;
-    if (!Py_IS_TYPE(filter, &ext_filter_type) && !Py_IS_TYPE(filter, &ext_blocked_type) &&
-        !Py_IS_TYPE(filter, &ext_counting_type)) {
+    const ext_state *st = EXT_T_STATE(self);
+    if (!Py_IS_TYPE(filter, st->types[RBF_KIND_CLASSIC]) && !Py_IS_TYPE(filter, st->types[RBF_KIND_BLOCKED]) &&
+        !Py_IS_TYPE(filter, st->types[RBF_KIND_COUNTING])) {
         PyErr_SetString(PyExc_TypeError, "_t_payload() needs a filter");
         return NULL;
     }
@@ -117,8 +119,7 @@ static PyObject *ext_t_fs_type(PyObject *self, PyObject *arg) {
 /* _t_scalable_exhaust(filter): fill the last stage's count and make the next stage too large to
  * exist, so that the next new key finds a filter that cannot grow. Only add and `in` make sense after. */
 static PyObject *ext_t_scalable_exhaust(PyObject *self, PyObject *filter) {
-    (void)self;
-    if (!Py_IS_TYPE(filter, &ext_scalable_type)) {
+    if (!Py_IS_TYPE(filter, EXT_T_STATE(self)->types[RBF_KIND_SCALABLE])) {
         PyErr_SetString(PyExc_TypeError, "_t_scalable_exhaust() needs a ScalableBloomFilter");
         return NULL;
     }

@@ -218,7 +218,7 @@ DEGENERATES = {
                                  ["test_hostile.py::test_a_sealed_snapshot_with_edited_fields_is_refused_or_is_the_one_encoding[classic]",
                                   "test_hostile.py::test_a_sealed_live_file_with_edited_fields_is_refused_or_is_what_"
                                   "create_writes[blocked]"]),
-    "k-field-unchecked": ("core/rbf_format.c", "    if (in[13] != want.k_or_s) return RBF_E_FIELD;\n", "", 1,
+    "k-field-unchecked": ("core/rbf_format.c", "    if (k_or_s != want.k_or_s) return RBF_E_FIELD;\n", "", 1,
                           ["test_hostile.py::test_a_sealed_snapshot_with_edited_fields_is_refused_or_is_the_one_encoding[classic]",
                            "test_hostile.py::test_a_sealed_live_file_with_edited_fields_is_refused_or_is_what_"
                            "create_writes[blocked]"]),
@@ -325,8 +325,8 @@ DEGENERATES = {
                                        ["test_setops.py::test_filters_that_cannot_be_combined_are_refused_and_nothing_"
                                         "changes[classic]"]),
     "in-place-on-a-concurrent-filter": ("ext/ext_stats.c", "    if (self->concurrent) { /* other writers may be in the "
-                                        "middle of a key */\n        PyErr_Format(",
-                                        "    if (0) {\n        PyErr_Format(", 1,
+                                        "middle of a key */\n        return ext_raise(",
+                                        "    if (0) {\n        return ext_raise(", 1,
                                         ["test_setops.py::test_filters_that_cannot_be_combined_are_refused_and_nothing_"
                                          "changes[blocked]"]),
     "pickle-drops-the-mode": ("ext/ext_stats.c",

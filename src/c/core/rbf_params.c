@@ -66,3 +66,13 @@ RBF_INTERNAL rbf_status rbf_params_init(rbf_params *p, uint8_t kind, uint64_t ca
 RBF_INTERNAL rbf_status rbf_params_classic(rbf_params *p, uint64_t capacity, double fpr, uint64_t seed) {
     return rbf_params_init(p, RBF_KIND_CLASSIC, capacity, fpr, seed);
 }
+
+static const char *const rbf_status_names[RBF_STATUS__COUNT] = {
+#define RBF_STATUS_NAME(name, cls) #name,
+    RBF_STATUS_LIST(RBF_STATUS_NAME)
+#undef RBF_STATUS_NAME
+};
+
+RBF_INTERNAL const char *rbf_status_name(rbf_status status) {
+    return (unsigned)status < RBF_STATUS__COUNT ? rbf_status_names[status] : "RBF_E_UNKNOWN";
+}

@@ -8,8 +8,10 @@ __all__ = [
     "WIRE_VERSION",
     "BlockedBloomFilter",
     "BloomFilter",
+    "BufferContractError",
     "CorruptFilterError",
     "CountingBloomFilter",
+    "FilterStateError",
     "LockedError",
     "ReadOnlyError",
     "ScalableBloomFilter",
@@ -23,9 +25,22 @@ _Key: TypeAlias = Buffer | str | int
 _Domain: TypeAlias = Literal["bytes", "int"]
 _Path: TypeAlias = str | bytes | os.PathLike[str] | os.PathLike[bytes]
 
-class CorruptFilterError(ValueError): ...
-class ReadOnlyError(ValueError): ...
-class LockedError(OSError): ...
+# Every exception the library raises has `status`: the name of the reason, such as "RBF_E_CLOSED".
+# The built-in exceptions it raises (TypeError, ValueError, OverflowError, MemoryError, OSError,
+# UnicodeEncodeError) carry the attribute too.
+class CorruptFilterError(ValueError):
+    status: str
+
+class FilterStateError(ValueError, RuntimeError):
+    status: str
+
+class ReadOnlyError(FilterStateError): ...
+
+class BufferContractError(BufferError, TypeError):
+    status: str
+
+class LockedError(OSError):
+    status: str
 
 @final
 class BloomFilter:

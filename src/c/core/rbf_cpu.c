@@ -1,9 +1,10 @@
 /* Runtime CPU dispatch. See rbf_cpu.h. */
 #include "core/rbf_core.h"
 
-static int rbf_cpu_forced = RBF_IMPL_AUTO;
-
 #ifdef RBF_TESTING
+/* Tests force a path or pretend the CPU lacks one. A release build has neither switch: its
+ * path follows from the CPU alone, and it keeps no state of its own. */
+static int rbf_cpu_forced = RBF_IMPL_AUTO;
 static int rbf_cpu_detect_override = -1;
 
 RBF_INTERNAL void rbf_cpu_test_set_detected(int has_avx2) {
@@ -26,17 +27,21 @@ RBF_INTERNAL int rbf_cpu_has_avx2(void) {
 }
 
 RBF_INTERNAL rbf_impl rbf_cpu_impl(void) {
+#ifdef RBF_TESTING
     int forced = __atomic_load_n(&rbf_cpu_forced, __ATOMIC_RELAXED);
     if (forced != RBF_IMPL_AUTO) return (rbf_impl)forced;
+#endif
     return rbf_cpu_has_avx2() ? RBF_IMPL_AVX2 : RBF_IMPL_SCALAR;
 }
 
+#ifdef RBF_TESTING
 RBF_INTERNAL int rbf_cpu_force(int want) {
     if (want != RBF_IMPL_AUTO && want != RBF_IMPL_SCALAR && want != RBF_IMPL_AVX2) return -1;
     if (want == RBF_IMPL_AVX2 && !rbf_cpu_has_avx2()) return -1;
     __atomic_store_n(&rbf_cpu_forced, want, __ATOMIC_RELAXED);
     return 0;
 }
+#endif
 
 RBF_INTERNAL const char *rbf_cpu_impl_name(void) {
     return rbf_cpu_impl() == RBF_IMPL_AVX2 ? "avx2" : "scalar";

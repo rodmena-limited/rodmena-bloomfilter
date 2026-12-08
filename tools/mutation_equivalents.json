@@ -7,7 +7,7 @@
   "line": "return blocks > 0 ? blocks : 1;",
   "why": "'blocks > 0 ? blocks : 1' against 'blocks > 1 ? blocks : 1': the two differ for no value (0 and 1 both give 1)."
  },
- "core/rbf_cpu.c:7:38:1->2": {
+ "core/rbf_cpu.c:8:38:1->2": {
   "line": "static int rbf_cpu_detect_override = -1;",
   "why": "Initial value of the test-only detection override: -1 means 'not overridden'. The only reader tests 'override >= 0', so -2 behaves the same. Test-hook state, not shipped (RBF_TESTING)."
  },
@@ -47,19 +47,19 @@
   "line": "int fd = rbf_sys_open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0);",
   "why": "The mode argument of open(2) for the directory to sync: ignored without O_CREAT or O_TMPFILE."
  },
- "core/rbf_storage.c:197:61:^->&": {
+ "core/rbf_storage.c:198:61:^->&": {
   "line": "unsigned long long salt = (unsigned long long)now.tv_nsec ^ ((unsigned long long)now.tv_sec << 30U);",
   "why": "Salt of a temporary file name. Any value is correct: the name is opened with O_EXCL and another is tried if it exists (the retry is tested with 15 and 16 taken names). Only the chance of a first-try collision changes."
  },
- "core/rbf_storage.c:197:96:<<->>>": {
+ "core/rbf_storage.c:198:96:<<->>>": {
   "line": "unsigned long long salt = (unsigned long long)now.tv_nsec ^ ((unsigned long long)now.tv_sec << 30U);",
   "why": "As above: the salt of a temporary name may be anything."
  },
- "core/rbf_storage.c:197:99:30->31": {
+ "core/rbf_storage.c:198:99:30->31": {
   "line": "unsigned long long salt = (unsigned long long)now.tv_nsec ^ ((unsigned long long)now.tv_sec << 30U);",
   "why": "As above: the salt of a temporary name may be anything."
  },
- "core/rbf_storage.c:298:50:0->1": {
+ "core/rbf_storage.c:299:50:0->1": {
   "line": "uint8_t header[RBF_HEADER_BYTES], file_type = 0;",
   "why": "As in rbf_snapfile.c: read only after rbf_header_decode has returned RBF_OK and stored the real value."
  },

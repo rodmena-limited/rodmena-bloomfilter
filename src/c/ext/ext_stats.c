@@ -31,7 +31,10 @@ static PyObject *ext_filter_estimated_fpr(PyObject *op, PyObject *noargs) {
  * exception set. Only two filters of one class, made with the same arguments, have bits that
  * mean the same thing. */
 static int ext_setop_operands(PyObject *left, PyObject *right) {
-    if (Py_TYPE(left) != Py_TYPE(right) || (!Py_IS_TYPE(left, &ext_filter_type) && !Py_IS_TYPE(left, &ext_blocked_type))) {
+    /* Either operand may be anything at all: `1 | filter` comes here too. */
+    const ext_state *st = ext_state_if_ours(Py_TYPE(left));
+    if (st == NULL || Py_TYPE(left) != Py_TYPE(right) ||
+        (Py_TYPE(left) != st->types[RBF_KIND_CLASSIC] && Py_TYPE(left) != st->types[RBF_KIND_BLOCKED])) {
         return 0;
     }
     ext_filter *a = (ext_filter *)left, *b = (ext_filter *)right;
@@ -40,8 +43,8 @@ static int ext_setop_operands(PyObject *left, PyObject *right) {
         return -1;
     }
     if (a->params.units != b->params.units || a->params.k_or_s != b->params.k_or_s || a->params.seed != b->params.seed) {
-        PyErr_SetString(PyExc_ValueError, "the filters differ in size, number of hashes or seed: only filters made "
-                                          "with the same capacity, fpr and seed can be combined");
+        ext_raise(Py_TYPE(left), RBF_E_MISMATCH, "the filters differ in size, number of hashes or seed: only filters "
+                                                 "made with the same capacity, fpr and seed can be combined");
         return -1;
     }
     return 1;
@@ -74,8 +77,7 @@ static PyObject *ext_setop_inplace(PyObject *left, PyObject *right, int intersec
     ext_filter *self = (ext_filter *)left;
     if (ext_refuse_readonly(self)) return NULL;
     if (self->concurrent) { /* other writers may be in the middle of a key */
-        PyErr_Format(PyExc_ValueError, "%s is not available on a concurrent filter", intersect ? "&=" : "|=");
-        return NULL;
+        return ext_raise(Py_TYPE(left), RBF_E_MODE, "%s is not available on a concurrent filter", intersect ? "&=" : "|=");
     }
     if (!ext_write_enter(self, 0)) return ext_raise_closed(self);
     ext_setop_apply(self->words, self, (ext_filter *)right, intersect);
@@ -88,13 +90,6 @@ static PyObject *ext_filter_or(PyObject *left, PyObject *right) { return ext_set
 static PyObject *ext_filter_and(PyObject *left, PyObject *right) { return ext_setop(left, right, 1); }
 static PyObject *ext_filter_ior(PyObject *left, PyObject *right) { return ext_setop_inplace(left, right, 0); }
 static PyObject *ext_filter_iand(PyObject *left, PyObject *right) { return ext_setop_inplace(left, right, 1); }
-
-static PyNumberMethods ext_filter_as_number = {
-    .nb_or = ext_filter_or,
-    .nb_and = ext_filter_and,
-    .nb_inplace_or = ext_filter_ior,
-    .nb_inplace_and = ext_filter_iand,
-};
 
 /* ---- copy and pickle ------------------------------------------------------------------------- */
 
@@ -113,13 +108,12 @@ static PyObject *ext_filter_copy(PyObject *op, PyObject *ignored) {
 
 /* (function that rebuilds, its arguments) for pickle: the class, a snapshot, the mode. */
 static PyObject *ext_reduce_value(PyObject *op, PyObject *snapshot, int concurrent) {
-    PyObject *module = PyImport_ImportModule("rodmena_bloomfilter._ext");
+    PyObject *module = PyType_GetModule(Py_TYPE(op)); /* borrowed: the module this class belongs to */
     PyObject *rebuild = module == NULL ? NULL : PyObject_GetAttrString(module, "_unpickle");
     PyObject *out = rebuild == NULL ? NULL
                                     : Py_BuildValue("(O(OOO))", rebuild, (PyObject *)Py_TYPE(op), snapshot,
                                                     concurrent ? Py_True : Py_False);
     Py_XDECREF(rebuild);
-    Py_XDECREF(module);
     return out;
 }
 
@@ -127,9 +121,8 @@ static PyObject *ext_filter_reduce(PyObject *op, PyObject *noargs) {
     ext_filter *self = (ext_filter *)op;
     if (ext_is_closed(self)) return ext_raise_closed(self);
     if (self->file_backed) {
-        PyErr_SetString(PyExc_TypeError, "a file-backed filter cannot be pickled: pickle its copy(), or pass the path "
-                                         "and open the file where it is needed");
-        return NULL;
+        return ext_raise(Py_TYPE(op), RBF_E_TYPE, "a file-backed filter cannot be pickled: pickle its copy(), or pass "
+                                                  "the path and open the file where it is needed");
     }
     PyObject *snapshot = ext_filter_to_bytes(op, noargs);
     if (snapshot == NULL) return NULL;

@@ -42,7 +42,7 @@ PLANTED = {
         FORMAT, "if (grid < RBF_GRID_MIN || grid > RBF_GRID_USER_MAX) return RBF_E_FIELD;",
         "if (grid + 1 < RBF_GRID_MIN || grid > RBF_GRID_USER_MAX) return RBF_E_FIELD;", "fields", TABLE_OVERRUN, 60),
     "units-not-compared": (
-        FORMAT, "if (rbf_get64(in + 32) != want.units || rbf_get64(in + 40) != want.payload_bytes)",
+        FORMAT, "if (units != want.units || rbf_get64(in + 40) != want.payload_bytes)",
         "if (rbf_get64(in + 40) != want.payload_bytes)", "sealed", r"ORACLE", 60),
     "reserved-not-checked": (
         FORMAT, "        if (in[i] != 0) return RBF_E_FIELD;\n", "        (void)in;\n", "sealed", r"ORACLE", 60),

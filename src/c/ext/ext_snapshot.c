@@ -11,14 +11,14 @@ static const char *const ext_corrupt_reason[] = {
     [RBF_E_PAYLOAD] = "payload checksum mismatch",
 };
 
-static void ext_raise_snapshot_error(rbf_status status, const uint8_t *data) {
+/* `version`: the format version the decoder read, for a status that says it is not ours. */
+static void ext_raise_snapshot_error(PyTypeObject *type, rbf_status status, unsigned version) {
     if (status == RBF_E_VERSION) {
-        PyErr_Format(PyExc_ValueError, "format version %u is not supported by this release",
-                     rbf_header_version(data));
+        ext_raise(type, status, "format version %u is not supported by this release", version);
     } else if (status == RBF_E_FILETYPE) {
-        PyErr_SetString(PyExc_ValueError, "this is a live filter file, not a snapshot");
+        ext_raise(type, status, "this is a live filter file, not a snapshot");
     } else {
-        PyErr_SetString(ext_CorruptFilterError, ext_corrupt_reason[status]);
+        ext_raise(type, status, "%s", ext_corrupt_reason[status]);
     }
 }
 
@@ -39,25 +39,26 @@ static PyObject *ext_filter_to_bytes(PyObject *op, PyObject *noargs) {
 }
 
 static PyObject *ext_filter_from_bytes(PyObject *cls, PyObject *args, PyObject *kwargs) {
-    static char *names[] = {"data", "concurrent", NULL};
+    static char *const names[] = {"data", "concurrent", NULL};
     PyObject *data, *concurrent_obj = NULL;
     Py_buffer view;
     int concurrent;
     if (!ext_parse(ext_kind_of((PyTypeObject *)cls), args, kwargs, "O|$O:from_bytes", names, &data, &concurrent_obj)) {
         return NULL;
     }
-    if (ext_concurrent_arg(concurrent_obj, &concurrent) < 0) return NULL;
+    if (ext_concurrent_arg((PyTypeObject *)cls, concurrent_obj, &concurrent) < 0) return NULL;
     rbf_params p;
     ext_filter *self = NULL;
-    if (PyObject_GetBuffer(data, &view, PyBUF_SIMPLE) < 0) return NULL;
+    if (ext_get_buffer((PyTypeObject *)cls, data, &view, "data must be a C-contiguous buffer, not %.200s") < 0) return NULL;
     /* Everything is validated on the caller's bytes; memory is requested only for a
      * snapshot that is intact and exactly as long as its header says (P2). */
-    rbf_status status = rbf_snapshot_check(view.buf, (size_t)view.len, &p);
+    unsigned version;
+    rbf_status status = rbf_snapshot_check_seen(view.buf, (size_t)view.len, &p, &version);
     if (status != RBF_OK) {
-        ext_raise_snapshot_error(status, view.buf);
+        ext_raise_snapshot_error((PyTypeObject *)cls, status, version);
     } else if (p.kind != ext_kind_of((PyTypeObject *)cls)) { /* intact, but another class's: not damage */
-        PyErr_Format(PyExc_ValueError, "this snapshot holds a %s; load it with %s.from_bytes()",
-                     ext_classes[p.kind].name, ext_classes[p.kind].name);
+        ext_raise((PyTypeObject *)cls, RBF_E_KIND, "this snapshot holds a %s; load it with %s.from_bytes()",
+                  ext_classes[p.kind].name, ext_classes[p.kind].name);
     } else {
         self = ext_filter_alloc((PyTypeObject *)cls, &p, concurrent);
         if (self != NULL) memcpy(self->words, (const uint8_t *)view.buf + RBF_HEADER_BYTES, (size_t)p.payload_bytes);

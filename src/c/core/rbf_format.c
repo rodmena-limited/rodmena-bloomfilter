@@ -13,6 +13,18 @@
 #define RBF_SCHEME 1
 #define RBF_HEADER_SUM_AT 120
 
+#ifdef RBF_TESTING
+/* A test rewrites the caller's header right after the decoder has taken its copy: the result
+ * must not change. NULL in every other run. */
+static void (*rbf_test_after_header_copy)(const uint8_t *data);
+#define RBF_TEST_AFTER_HEADER_COPY(data) \
+    do {                                 \
+        if (rbf_test_after_header_copy != NULL) rbf_test_after_header_copy(data); \
+    } while (0)
+#else
+#define RBF_TEST_AFTER_HEADER_COPY(data) ((void)0)
+#endif
+
 static const uint8_t rbf_magic[8] = {'R', 'D', 'M', 'N', 'B', 'L', 'M', 0};
 
 /* Little-endian hosts only (rbf_core.h refuses the rest): an integer's bytes in memory
@@ -48,7 +60,8 @@ RBF_INTERNAL void rbf_header_encode(const rbf_params *p, uint8_t file_type, uint
     rbf_put64(out + RBF_HEADER_SUM_AT, rbf_checksum64(out, RBF_HEADER_SUM_AT));
 }
 
-RBF_INTERNAL rbf_status rbf_header_decode(const uint8_t in[RBF_HEADER_BYTES], rbf_params *p, uint8_t *file_type) {
+/* The checks, on a header that nobody else can be changing: the caller's own copy. */
+static rbf_status rbf_header_decode_own(const uint8_t in[RBF_HEADER_BYTES], rbf_params *p, uint8_t *file_type) {
     if (memcmp(in, rbf_magic, sizeof rbf_magic) != 0) return RBF_E_MAGIC;
     if (rbf_get64(in + RBF_HEADER_SUM_AT) != rbf_checksum64(in, RBF_HEADER_SUM_AT)) return RBF_E_CHECKSUM;
     if (rbf_get16(in + 8) != RBF_FORMAT_VERSION) return RBF_E_VERSION;
@@ -67,16 +80,27 @@ RBF_INTERNAL rbf_status rbf_header_decode(const uint8_t in[RBF_HEADER_BYTES], rb
         if (in[i] != 0) return RBF_E_FIELD;
     }
     /* k-or-s and units are recomputed for every kind but Scalable, which is told them here. */
-    rbf_params want = {.kind = in[10], .k_or_s = in[13], .grid = (uint16_t)grid, .seed = rbf_get64(in + 16),
-                       .capacity = capacity, .units = rbf_get64(in + 32)};
+    const uint8_t k_or_s = in[13];
+    const uint64_t units = rbf_get64(in + 32);
+    rbf_params want = {.kind = in[10], .k_or_s = k_or_s, .grid = (uint16_t)grid, .seed = rbf_get64(in + 16),
+                       .capacity = capacity, .units = units};
     if (!rbf_params_derive(&want)) return RBF_E_FIELD;
     if (want.kind == RBF_KIND_SCALABLE && type != RBF_FILE_SNAPSHOT) return RBF_E_FIELD; /* never a live file */
-    if (in[13] != want.k_or_s) return RBF_E_FIELD;
-    if (rbf_get64(in + 32) != want.units || rbf_get64(in + 40) != want.payload_bytes) return RBF_E_FIELD;
+    if (k_or_s != want.k_or_s) return RBF_E_FIELD;
+    if (units != want.units || rbf_get64(in + 40) != want.payload_bytes) return RBF_E_FIELD;
 
     *p = want;
     *file_type = type;
     return RBF_OK;
+}
+
+/* The header may sit in a buffer its owner is rewriting (a bytearray another thread holds). It
+ * is copied once and everything is decided on the copy: no field is read from `in` twice, so a
+ * length that passed the checks cannot change afterwards (REQ-SYS-007 of the lake kernel). */
+RBF_INTERNAL rbf_status rbf_header_decode(const uint8_t in[RBF_HEADER_BYTES], rbf_params *p, uint8_t *file_type) {
+    uint8_t own[RBF_HEADER_BYTES];
+    memcpy(own, in, sizeof own);
+    return rbf_header_decode_own(own, p, file_type);
 }
 
 RBF_INTERNAL unsigned rbf_header_version(const uint8_t in[RBF_HEADER_BYTES]) { return rbf_get16(in + 8); }
@@ -92,11 +116,16 @@ RBF_INTERNAL void rbf_snapshot_write(const rbf_params *p, const void *payload, u
     rbf_put64(body + p->payload_bytes, rbf_checksum64(body, (size_t)p->payload_bytes));
 }
 
-RBF_INTERNAL rbf_status rbf_snapshot_check(const uint8_t *data, size_t len, rbf_params *p) {
+RBF_INTERNAL rbf_status rbf_snapshot_check_seen(const uint8_t *data, size_t len, rbf_params *p, unsigned *version) {
     rbf_params decoded;
     uint8_t file_type;
+    uint8_t own[RBF_HEADER_BYTES];
+    *version = 0;
     if (len < RBF_HEADER_BYTES) return RBF_E_SHORT;
-    rbf_status status = rbf_header_decode(data, &decoded, &file_type);
+    memcpy(own, data, sizeof own); /* the one read of the header: see rbf_header_decode */
+    RBF_TEST_AFTER_HEADER_COPY(data);
+    *version = rbf_get16(own + 8);
+    rbf_status status = rbf_header_decode_own(own, &decoded, &file_type);
     if (status != RBF_OK) return status;
     if (file_type != RBF_FILE_SNAPSHOT) return RBF_E_FILETYPE;
     /* The header's sizes were recomputed from its own capacity and rate, so this
@@ -108,4 +137,9 @@ RBF_INTERNAL rbf_status rbf_snapshot_check(const uint8_t *data, size_t len, rbf_
     }
     *p = decoded;
     return RBF_OK;
+}
+
+RBF_INTERNAL rbf_status rbf_snapshot_check(const uint8_t *data, size_t len, rbf_params *p) {
+    unsigned version;
+    return rbf_snapshot_check_seen(data, len, p, &version);
 }

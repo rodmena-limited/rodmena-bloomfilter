@@ -49,9 +49,11 @@ Each requirement has an ID. Tests name the ID they verify.
   key with an outstanding add shall be reported absent; when a key is added n <= 7 times and
   removed n times with no counter at 15, the payload shall be byte-identical to its prior
   state.
-- **C12** (UNWNT) If a key is of unsupported type or a non-contiguous or multi-byte buffer,
-  then the library shall raise `TypeError`; if a `str` holds a lone surrogate,
-  `UnicodeEncodeError`.
+- **C12** (UNWNT) If a key is of unsupported type or a non-contiguous buffer, then the library
+  shall raise `TypeError`; if a `str` holds a lone surrogate, `UnicodeEncodeError`.
+  *Amended in 1.1.0 (SPEC 17 L8, L9):* a buffer of items wider than a byte is a key, hashed as
+  its raw bytes; 1.0.0 refused it. A non-contiguous buffer raises `BufferContractError`, which
+  is a `TypeError`.
 - **C13** (UNWNT) If constructor arguments are out of range, then the library shall raise
   `ValueError` or `TypeError` before allocating.
 
@@ -86,7 +88,8 @@ Each requirement has an ID. Tests name the ID they verify.
 - **T3** (UBIQ) A key whose `add` has returned shall never be reported absent by a concurrent
   reader (`in`, `contains_many`, `contains_fixed`, `count_fixed`), in either mode.
 - **T4** (EVENT) When `close()` is called, it shall return only after every write in flight
-  has finished; afterwards every method shall raise `ValueError("filter is closed")`, `closed`
+  has finished; afterwards every method shall raise `ValueError("filter is closed")` (from 1.1.0:
+  `FilterStateError("RBF_E_CLOSED: filter is closed")`, a `ValueError` and a `RuntimeError`), `closed`
   shall be `True`, and another `close()` shall do nothing. Parameters (`capacity`, `fpr`, ...)
   stay readable. An `update` or `add_fixed` that is under way when the filter is closed
   raises the same error; the chunks of 256 keys it had applied stay.
@@ -362,7 +365,7 @@ Scenario table (frozen at M0, before any filter code exists):
 | Counting | 4-bit sticky counters, guarded decrement, serialised writers | Unconditional decrement: false negatives (measured 2.4 per illegal remove). Lock-free remove: cannot be made all-or-nothing across words. |
 | Scalable | Growth 2, tightening 2^(-1/4), stage index j0+88+8i | Tightening 0.5: 37 bits/key at 20 stages. First-stage fpr = P: compound 1.86 P (fails). |
 | Blocked sizing (M4) | Per grid point, the smallest bits-per-key whose rate under the exact block-load model meets the target, and the s in {1,2,3} that needs the fewest bits | The Classic formula applied to a block: ignores that blocks hold different numbers of keys, and undersizes. One s for every rate: at 2^-30, s = 1 needs 189.5 bits per key against 81.6 for s = 3; at 2^-7, s = 3 needs 15.7 against 10.6 for s = 1. A correction term for filters of few blocks: not needed, the worst exact rate over 168 small cases is 0.982 of target. |
-| Filter classes in the binding (M4) | One object layout and one method table for every class; the kind in the parameters selects the algorithm in the core; one static type per class | A C file per class: the same 600 lines twice, and every later fix made twice. Subclasses of one base type: the types are final so that the lifetime rules cannot be bypassed. |
+| Filter classes in the binding (M4) | One object layout and one method table for every class; the kind in the parameters selects the algorithm in the core; one static type per class (from 1.1.0 a type made with the module and kept in its state, SPEC 17 L13) | A C file per class: the same 600 lines twice, and every later fix made twice. Subclasses of one base type: the types are final so that the lifetime rules cannot be bypassed. |
 | Header validation (M4) | Recompute s (or k), units and payload size from (kind, capacity, grid) and require the header to match | Range checks per field: a forged header with a valid checksum and in-range but inconsistent sizes would load. |
 | NEON (M4) | Kernels kept compiling for aarch64, included by no build | Wiring them in now: a source build on ARM would run code that has never been executed. |
 | Thread safety | Relaxed atomic word access; writers under GIL / PyMutex; opt-in lock-free | Always atomic: every insert pays, Blocked loses SIMD stores. Single-writer only: unsafe on free-threaded builds. Critical sections: suspended across GIL release, not exclusive. |
@@ -481,6 +484,7 @@ of that rate from one filter to the next, grows from 0.4 % at 2^-4 to 19 % at 2^
 | Header validation (added at M2) | the checksum only proves the bytes are the ones written. `units`, `payload bytes` and `k-or-s` are recomputed from `(kind, capacity, grid index)` and must match, and capacity and grid index must be in range, before the length of the data is compared with the declared size and before anything is allocated |
 | `update` / `contains_many` (added at M2) | take any iterable of keys except one `str`, `bytes`, `bytearray` or `memoryview` (`TypeError`). If a key or the iterable raises, `update` has added the keys before it |
 | Exceptions | `CorruptFilterError(ValueError)`, `ReadOnlyError(ValueError)`, `LockedError(OSError)`; kind or version mismatch -> `ValueError`; closed or dead handle -> `ValueError` |
+| Exceptions from 1.1.0 (SPEC 17 L7, L8) | The row above holds for every `except` clause. Added: `FilterStateError(ValueError, RuntimeError)` for a closed or dead handle and for `clear()`, `\|=`, `&=` on a concurrent filter; `ReadOnlyError(FilterStateError)`; `BufferContractError(BufferError, TypeError)`. Every exception has `status`, and every message but those of `OSError` and `UnicodeEncodeError` starts with it |
 | Arguments | `capacity`: `int`, 1..2^40 (a float raises `TypeError`); `fpr`: `float` in [2^-30, 0.5] (Blocked: <= 2^-4); `seed`: `int` in [0, 2^64), default 0; `concurrent` is per handle, not stored |
 | Returns | `add` -> `bool` (key was definitely absent); `update`, `add_fixed` -> `int` (count of those); `contains_many` -> `list[bool]`; `contains_fixed` -> `bytes` of 0/1; `count_fixed` -> `int` |
 | mmap API | `Cls.create(path, capacity, fpr=0.01, *, seed=0, concurrent=False)` (existing path -> `FileExistsError`); `Cls.open(path, *, readonly=False, concurrent=False)`; the constructor is always heap |

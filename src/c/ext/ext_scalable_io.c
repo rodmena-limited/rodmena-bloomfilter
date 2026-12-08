@@ -8,15 +8,14 @@
 static PyObject *ext_scalable_from_payload(PyTypeObject *type, const rbf_params *outer, const uint8_t *payload) {
     rbf_status status = rbf_scalable_check(outer, payload);
     if (status != RBF_OK) {
-        PyErr_SetString(ext_CorruptFilterError, status == RBF_E_PAYLOAD ? "payload checksum mismatch"
-                                                                        : "the stages are not those of a filter");
-        return NULL;
+        return ext_raise(type, status, "%s",
+                         status == RBF_E_PAYLOAD ? "payload checksum mismatch" : "the stages are not those of a filter");
     }
     ext_scalable *self = (ext_scalable *)type->tp_alloc(type, 0);
     if (self == NULL) return NULL;
     if (rbf_scalable_load(&self->core, outer, payload) != RBF_OK) {
         Py_DECREF(self);
-        return PyErr_NoMemory();
+        return ext_raise_nomem(type);
     }
     return (PyObject *)self;
 }
@@ -25,7 +24,7 @@ static PyObject *ext_scalable_to_bytes(PyObject *op, PyObject *noargs) {
     ext_scalable *self = (ext_scalable *)op;
     (void)noargs;
     for (;;) {
-        if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed();
+        if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed(self);
         /* The size is read, the bytes object made with no lock held (making it may run other
          * code), and the filter written only if it still has that size: a stage may have been
          * opened in between. */
@@ -45,13 +44,14 @@ static PyObject *ext_scalable_from_bytes(PyObject *cls, PyObject *data) {
     Py_buffer view;
     rbf_params p;
     PyObject *out = NULL;
-    if (PyObject_GetBuffer(data, &view, PyBUF_SIMPLE) < 0) return NULL;
-    rbf_status status = rbf_snapshot_check(view.buf, (size_t)view.len, &p);
+    unsigned version;
+    if (ext_get_buffer((PyTypeObject *)cls, data, &view, "data must be a C-contiguous buffer, not %.200s") < 0) return NULL;
+    rbf_status status = rbf_snapshot_check_seen(view.buf, (size_t)view.len, &p, &version);
     if (status != RBF_OK) {
-        ext_raise_snapshot_error(status, view.buf);
+        ext_raise_snapshot_error((PyTypeObject *)cls, status, version);
     } else if (p.kind != RBF_KIND_SCALABLE) { /* intact, but another class's: not damage */
-        PyErr_Format(PyExc_ValueError, "this snapshot holds a %s; load it with %s.from_bytes()",
-                     ext_classes[p.kind].name, ext_classes[p.kind].name);
+        ext_raise((PyTypeObject *)cls, RBF_E_KIND, "this snapshot holds a %s; load it with %s.from_bytes()",
+                  ext_classes[p.kind].name, ext_classes[p.kind].name);
     } else {
         out = ext_scalable_from_payload((PyTypeObject *)cls, &p, (const uint8_t *)view.buf + RBF_HEADER_BYTES);
     }
@@ -66,7 +66,7 @@ static PyObject *ext_scalable_save(PyObject *op, PyObject *arg) {
     PyObject *path = NULL;
     rbf_status status = RBF_E_OS;
     int code = ENOMEM;
-    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed();
+    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed(self);
     if (!PyUnicode_FSConverter(arg, &path)) return NULL;
     ext_scalable_lock(self);
     rbf_params outer = self->core.params;
@@ -79,7 +79,7 @@ static PyObject *ext_scalable_save(PyObject *op, PyObject *arg) {
         Py_END_ALLOW_THREADS
         rbf_scratch_free(copy);
     }
-    if (status != RBF_OK) ext_raise_file_error(status, code, path, NULL, NULL);
+    if (status != RBF_OK) ext_raise_file_error(Py_TYPE(op), status, code, path, NULL, NULL);
     Py_DECREF(path);
     if (status != RBF_OK) return NULL;
     Py_RETURN_NONE;
@@ -107,7 +107,7 @@ static PyObject *ext_scalable_load(PyObject *cls, PyObject *arg) {
     if (status == RBF_OK) {
         out = ext_scalable_from_payload((PyTypeObject *)cls, &snap.params, payload);
     } else {
-        ext_raise_load_error(status, code, path, &snap);
+        ext_raise_load_error((PyTypeObject *)cls, status, code, path, &snap);
     }
     rbf_scratch_free(payload);
     Py_DECREF(path);
@@ -120,7 +120,7 @@ static PyObject *ext_scalable_get_fill_ratio(PyObject *op, void *closure) {
     ext_scalable *self = (ext_scalable *)op;
     uint64_t occupied, positions;
     (void)closure;
-    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed();
+    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed(self);
     rbf_scalable_fill(&self->core, &occupied, &positions);
     return PyFloat_FromDouble((double)occupied / (double)positions);
 }
@@ -130,7 +130,7 @@ static PyObject *ext_scalable_estimate_count(PyObject *op, PyObject *noargs) {
     ext_scalable *self = (ext_scalable *)op;
     uint64_t inserted = 0;
     (void)noargs;
-    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed();
+    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed(self);
     ext_scalable_lock(self);
     for (uint32_t i = 0; i < self->core.count; i++) inserted += self->core.stages[i].inserted;
     ext_scalable_unlock(self);
@@ -140,7 +140,7 @@ static PyObject *ext_scalable_estimate_count(PyObject *op, PyObject *noargs) {
 static PyObject *ext_scalable_estimated_fpr(PyObject *op, PyObject *noargs) {
     ext_scalable *self = (ext_scalable *)op;
     (void)noargs;
-    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed();
+    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed(self);
     return PyFloat_FromDouble(rbf_scalable_estimated_fpr(&self->core));
 }
 
@@ -148,16 +148,16 @@ static PyObject *ext_scalable_estimated_fpr(PyObject *op, PyObject *noargs) {
 static PyObject *ext_scalable_copy(PyObject *op, PyObject *ignored) {
     ext_scalable *self = (ext_scalable *)op;
     (void)ignored; /* nothing for copy() and __copy__(), the memo for __deepcopy__() */
-    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed();
+    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed(self);
     ext_scalable_lock(self);
     rbf_params outer = self->core.params;
     uint64_t *payload = rbf_scalable_payload_copy(&self->core);
     ext_scalable_unlock(self);
-    if (payload == NULL) return PyErr_NoMemory();
+    if (payload == NULL) return ext_raise_nomem(Py_TYPE(op));
     ext_scalable *out = (ext_scalable *)Py_TYPE(op)->tp_alloc(Py_TYPE(op), 0);
     if (out != NULL && rbf_scalable_load(&out->core, &outer, (const uint8_t *)payload) != RBF_OK) {
         Py_CLEAR(out);
-        PyErr_NoMemory();
+        ext_raise_nomem(Py_TYPE(op));
     }
     rbf_scratch_free(payload);
     return (PyObject *)out;

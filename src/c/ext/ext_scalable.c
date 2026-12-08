@@ -15,7 +15,6 @@ typedef struct {
 #endif
 } ext_scalable;
 
-static PyTypeObject ext_scalable_type;
 static const char *const ext_stage_kinds[] = {[RBF_KIND_CLASSIC] = "classic", [RBF_KIND_BLOCKED] = "blocked"};
 
 static inline void ext_scalable_lock(ext_scalable *self) {
@@ -38,41 +37,41 @@ static inline int ext_scalable_is_closed(ext_scalable *self) {
     return __atomic_load_n(&self->closed, __ATOMIC_SEQ_CST) != 0;
 }
 
-static PyObject *ext_scalable_raise_closed(void) {
-    PyErr_SetString(PyExc_ValueError, "filter is closed");
-    return NULL;
+static PyObject *ext_scalable_raise_closed(ext_scalable *self) {
+    return ext_raise(Py_TYPE(self), RBF_E_CLOSED, "filter is closed");
 }
 
 static void ext_scalable_dealloc(PyObject *op) {
+    PyTypeObject *type = Py_TYPE(op);
     rbf_scalable_free(&((ext_scalable *)op)->core); /* nothing to free in an object that was never filled in */
-    Py_TYPE(op)->tp_free(op);
+    type->tp_free(op);
+    Py_DECREF(type);
 }
 
 static PyObject *ext_scalable_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) {
-    static char *names[] = {"initial_capacity", "fpr", "seed", "kind", NULL};
+    static char *const names[] = {"initial_capacity", "fpr", "seed", "kind", NULL};
     PyObject *capacity_obj, *fpr_obj = NULL, *seed_obj = NULL, *kind_obj = NULL;
     uint8_t stage_kind = RBF_KIND_CLASSIC;
     rbf_params p;
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|O$OO:ScalableBloomFilter", names, &capacity_obj, &fpr_obj,
-                                     &seed_obj, &kind_obj)) {
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|O$OO:ScalableBloomFilter", (char **)names, &capacity_obj,
+                                     &fpr_obj, &seed_obj, &kind_obj)) {
         return NULL;
     }
     if (kind_obj != NULL) {
-        if (ext_require(kind_obj, PyUnicode_Check(kind_obj), "kind", "a str") < 0) return NULL;
+        if (ext_require(type, kind_obj, PyUnicode_Check(kind_obj), "kind", "a str") < 0) return NULL;
         if (PyUnicode_CompareWithASCIIString(kind_obj, "blocked") == 0) {
             stage_kind = RBF_KIND_BLOCKED;
         } else if (PyUnicode_CompareWithASCIIString(kind_obj, "classic") != 0) {
-            PyErr_SetString(PyExc_ValueError, "kind must be 'classic' or 'blocked'");
-            return NULL;
+            return ext_raise(type, RBF_E_ARG, "kind must be 'classic' or 'blocked'");
         }
     }
     /* The arguments are those of a first stage of that kind: checked the same way, before any memory is asked for. */
-    if (ext_sizing_args(stage_kind, "initial_capacity", capacity_obj, fpr_obj, seed_obj, &p) < 0) return NULL;
+    if (ext_sizing_args(type, stage_kind, "initial_capacity", capacity_obj, fpr_obj, seed_obj, &p) < 0) return NULL;
     ext_scalable *self = (ext_scalable *)type->tp_alloc(type, 0);
     if (self == NULL) return NULL;
     if (rbf_scalable_init(&self->core, stage_kind, p.capacity, rbf_grid_fpr(p.grid), p.seed) != RBF_OK) {
         Py_DECREF(self);
-        return PyErr_NoMemory(); /* the arguments were checked: memory is all that can be missing */
+        return ext_raise_nomem(type); /* the arguments were checked: memory is all that can be missing */
     }
     return (PyObject *)self;
 }
@@ -95,14 +94,13 @@ static int ext_scalable_apply(ext_scalable *self, const rbf_pair *pairs, size_t 
     return rc;
 }
 
-static PyObject *ext_scalable_raise(int rc, rbf_status why) {
-    if (rc == -1) return ext_scalable_raise_closed();
+static PyObject *ext_scalable_raise(ext_scalable *self, int rc, rbf_status why) {
+    if (rc == -1) return ext_scalable_raise_closed(self);
     if (why == RBF_E_FULL) {
-        PyErr_SetString(PyExc_OverflowError, "the filter cannot grow any further: its last stage is full and it is "
+        return ext_raise(Py_TYPE(self), why, "the filter cannot grow any further: its last stage is full and it is "
                                              "stage 40, or the next would hold more than 2**40 keys");
-        return NULL;
     }
-    return PyErr_NoMemory();
+    return ext_raise_nomem(Py_TYPE(self));
 }
 
 static PyObject *ext_scalable_add(PyObject *op, PyObject *key) {
@@ -110,20 +108,20 @@ static PyObject *ext_scalable_add(PyObject *op, PyObject *key) {
     rbf_pair h;
     rbf_status why = RBF_OK;
     size_t added = 0;
-    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed();
-    if (ext_key_hash(key, self->core.params.seed, &h) < 0) return NULL;
+    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed(self);
+    if (ext_key_hash(Py_TYPE(op), key, self->core.params.seed, &h) < 0) return NULL;
     int rc = ext_scalable_apply(self, &h, 1, &added, &why);
-    return rc != 0 ? ext_scalable_raise(rc, why) : PyBool_FromLong(added != 0);
+    return rc != 0 ? ext_scalable_raise(self, rc, why) : PyBool_FromLong(added != 0);
 }
 
 static int ext_scalable_contains(PyObject *op, PyObject *key) {
     ext_scalable *self = (ext_scalable *)op;
     rbf_pair h;
     if (ext_scalable_is_closed(self)) {
-        ext_scalable_raise_closed();
+        ext_scalable_raise_closed(self);
         return -1;
     }
-    if (ext_key_hash(key, self->core.params.seed, &h) < 0) return -1;
+    if (ext_key_hash(Py_TYPE(op), key, self->core.params.seed, &h) < 0) return -1;
     return rbf_scalable_contains(&self->core, h);
 }
 
@@ -135,18 +133,18 @@ static PyObject *ext_scalable_update(PyObject *op, PyObject *keys) {
     rbf_status why = RBF_OK;
     size_t added = 0;
     int stop = 0, rc = 0;
-    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed();
-    PyObject *it = ext_keys_iter(keys, "update");
+    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed(self);
+    PyObject *it = ext_keys_iter(Py_TYPE(op), keys, "update");
     if (it == NULL) return NULL;
     while (!stop && rc == 0) {
         /* Keys hashed before a failure are still added: update() stops at the key that failed. */
-        int n = ext_hash_chunk(it, self->core.params.seed, pairs, &stop);
+        int n = ext_hash_chunk(Py_TYPE(op), it, self->core.params.seed, pairs, &stop);
         if (n > 0) rc = ext_scalable_apply(self, pairs, (size_t)n, &added, &why);
         if (!stop && rc == 0 && ext_pace(&pacer, &attached) < 0) break;
     }
     Py_DECREF(it);
     if (PyErr_Occurred()) return NULL;
-    return rc != 0 ? ext_scalable_raise(rc, why) : PyLong_FromSize_t(added);
+    return rc != 0 ? ext_scalable_raise(self, rc, why) : PyLong_FromSize_t(added);
 }
 
 static PyObject *ext_scalable_contains_many(PyObject *op, PyObject *keys) {
@@ -155,12 +153,12 @@ static PyObject *ext_scalable_contains_many(PyObject *op, PyObject *keys) {
     PyThreadState *attached = NULL;
     ext_pacer pacer = {0};
     int stop = 0;
-    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed();
-    PyObject *it = ext_keys_iter(keys, "contains_many");
+    if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed(self);
+    PyObject *it = ext_keys_iter(Py_TYPE(op), keys, "contains_many");
     if (it == NULL) return NULL;
     PyObject *out = PyList_New(0);
     while (out != NULL && !stop) {
-        int n = ext_hash_chunk(it, self->core.params.seed, pairs, &stop);
+        int n = ext_hash_chunk(Py_TYPE(op), it, self->core.params.seed, pairs, &stop);
         for (int i = 0; i < n && !PyErr_Occurred(); i++) {
             if (PyList_Append(out, rbf_scalable_contains(&self->core, pairs[i]) ? Py_True : Py_False) < 0) stop = 1;
         }
@@ -186,7 +184,7 @@ static Py_ssize_t ext_scalable_fixed_run(ext_scalable *self, const ext_fixed *fx
         if (writing) {
             int rc = ext_scalable_apply(self, pairs, n, &total, &why);
             if (rc != 0) {
-                ext_scalable_raise(rc, why);
+                ext_scalable_raise(self, rc, why);
                 return -1;
             }
         } else {
@@ -207,7 +205,7 @@ static PyObject *ext_scalable_fixed(PyObject *op, PyObject *args, PyObject *kwar
     ext_scalable *self = (ext_scalable *)op;
     ext_fixed fx;
     PyObject *out = NULL;
-    if (ext_fixed_parse((uint32_t)ext_scalable_is_closed(self), args, kwargs, format, &fx) < 0) return NULL;
+    if (ext_fixed_parse(Py_TYPE(op), (uint32_t)ext_scalable_is_closed(self), args, kwargs, format, &fx) < 0) return NULL;
     if (want_flags) {
         out = PyBytes_FromStringAndSize(NULL, (Py_ssize_t)fx.n);
         if (out != NULL && ext_scalable_fixed_run(self, &fx, 0, (uint8_t *)PyBytes_AS_STRING(out)) < 0) Py_CLEAR(out);
@@ -238,7 +236,7 @@ static PyObject *ext_scalable_clear(PyObject *op, PyObject *noargs) {
     int closed = ext_scalable_is_closed(self);
     if (!closed) rbf_scalable_clear(&self->core);
     ext_scalable_unlock(self);
-    if (closed) return ext_scalable_raise_closed();
+    if (closed) return ext_scalable_raise_closed(self);
     Py_RETURN_NONE;
 }
 
@@ -304,7 +302,7 @@ static PyObject *ext_scalable_repr(PyObject *op) {
 }
 
 #define EXT_WHAT(n) ((void *)(intptr_t)(n))
-static PyGetSetDef ext_scalable_getset[] = {
+static const PyGetSetDef ext_scalable_getset[] = {
     {"initial_capacity", ext_scalable_get_param, NULL, "Number of keys the first stage was sized for.", EXT_WHAT(0)},
     {"seed", ext_scalable_get_param, NULL, "Hash seed.", EXT_WHAT(1)},
     {"fpr", ext_scalable_get_param, NULL,
@@ -321,7 +319,7 @@ static PyGetSetDef ext_scalable_getset[] = {
     {NULL, NULL, NULL, NULL, NULL},
 };
 
-static PyMethodDef ext_scalable_methods[] = {
+static const PyMethodDef ext_scalable_methods[] = {
     {"add", ext_scalable_add, METH_O,
      "add($self, key, /)\n--\n\nAdd a key (bytes-like, str or int).\n\n"
      "Returns True if the key was definitely not in the filter before, False if it may have been\n"
@@ -372,26 +370,23 @@ static PyMethodDef ext_scalable_methods[] = {
     {NULL, NULL, 0, NULL},
 };
 
-static PySequenceMethods ext_scalable_as_sequence = {.sq_contains = ext_scalable_contains};
-
-static PyTypeObject ext_scalable_type = {
-    PyVarObject_HEAD_INIT(NULL, 0).tp_name = "rodmena_bloomfilter.ScalableBloomFilter",
-    .tp_doc = "ScalableBloomFilter(initial_capacity, fpr=0.01, *, seed=0, kind='classic')\n--\n\n"
-              "A Bloom filter that grows: when it has taken the keys it has room for, it opens another\n"
-              "stage of twice the capacity, so `fpr` holds however many keys are added (up to 40\n"
-              "stages). It costs more memory per key than a BloomFilter sized right from the start -\n"
-              "use this one when the number of keys is not known. kind: 'classic' or 'blocked' stages\n"
-              "(see BlockedBloomFilter; fpr at most 2**-4 for 'blocked').\n\n"
-              "Keys are bytes-like objects, str (hashed as UTF-8, so 'abc' and b'abc' are one key)\n"
-              "and int. initial_capacity: 1 .. 2**40. seed: 0 .. 2**64 - 1.\n\n"
-              "Any number of threads may read while one adds; adds are done one at a time. There is\n"
-              "no concurrent mode and no file-backed form.",
-    .tp_basicsize = sizeof(ext_scalable),
-    .tp_flags = Py_TPFLAGS_DEFAULT,
-    .tp_new = ext_scalable_new,
-    .tp_dealloc = ext_scalable_dealloc,
-    .tp_repr = ext_scalable_repr,
-    .tp_methods = ext_scalable_methods,
-    .tp_getset = ext_scalable_getset,
-    .tp_as_sequence = &ext_scalable_as_sequence,
+static const PyType_Slot ext_scalable_slots[] = {
+    {Py_tp_doc,
+     (void *)"ScalableBloomFilter(initial_capacity, fpr=0.01, *, seed=0, kind='classic')\n--\n\n"
+             "A Bloom filter that grows: when it has taken the keys it has room for, it opens another\n"
+             "stage of twice the capacity, so `fpr` holds however many keys are added (up to 40\n"
+             "stages). It costs more memory per key than a BloomFilter sized right from the start -\n"
+             "use this one when the number of keys is not known. kind: 'classic' or 'blocked' stages\n"
+             "(see BlockedBloomFilter; fpr at most 2**-4 for 'blocked').\n\n"
+             "Keys are bytes-like objects, str (hashed as UTF-8, so 'abc' and b'abc' are one key)\n"
+             "and int. initial_capacity: 1 .. 2**40. seed: 0 .. 2**64 - 1.\n\n"
+             "Any number of threads may read while one adds; adds are done one at a time. There is\n"
+             "no concurrent mode and no file-backed form."},
+    {Py_tp_new, ext_scalable_new},
+    {Py_tp_dealloc, ext_scalable_dealloc},
+    {Py_tp_repr, ext_scalable_repr},
+    {Py_tp_methods, (void *)ext_scalable_methods},
+    {Py_tp_getset, (void *)ext_scalable_getset},
+    {Py_sq_contains, ext_scalable_contains},
+    {0, NULL},
 };

@@ -7,36 +7,32 @@ typedef struct {
     rbf_domain domain;
 } ext_fixed;
 
-static int ext_fixed_value_error(const char *message) {
-    PyErr_SetString(PyExc_ValueError, message);
+static int ext_fixed_value_error(PyTypeObject *type, const char *message) {
+    ext_raise(type, RBF_E_ARG, "%s", message);
     return -1;
 }
 
 /* Parses (data, itemsize, *, domain="bytes"). 0 on success: the caller releases fx->view.
  * closed: the filter's closed flag, read by the caller; not 0 raises once the arguments are known to parse. */
-static int ext_fixed_parse(uint32_t closed, PyObject *args, PyObject *kwargs, const char *format, ext_fixed *fx) {
-    static char *names[] = {"data", "itemsize", "domain", NULL};
+static int ext_fixed_parse(PyTypeObject *type, uint32_t closed, PyObject *args, PyObject *kwargs, const char *format,
+                           ext_fixed *fx) {
+    static char *const names[] = {"data", "itemsize", "domain", NULL};
     PyObject *data;
     Py_ssize_t itemsize;
     const char *domain = "bytes";
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, format, names, &data, &itemsize, &domain)) return -1;
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, format, (char **)names, &data, &itemsize, &domain)) return -1;
     if (closed != 0) {
-        ext_closed_error(closed);
+        ext_closed_error(type, closed);
         return -1;
     }
     int as_int = strcmp(domain, "int") == 0;
-    if (!as_int && strcmp(domain, "bytes") != 0) return ext_fixed_value_error("domain must be 'bytes' or 'int'");
-    if (itemsize < 1) return ext_fixed_value_error("itemsize must be at least 1");
-    if (as_int && itemsize != 8) return ext_fixed_value_error("domain 'int' needs itemsize 8");
+    if (!as_int && strcmp(domain, "bytes") != 0) return ext_fixed_value_error(type, "domain must be 'bytes' or 'int'");
+    if (itemsize < 1) return ext_fixed_value_error(type, "itemsize must be at least 1");
+    if (as_int && itemsize != 8) return ext_fixed_value_error(type, "domain 'int' needs itemsize 8");
     /* Any C-contiguous buffer, read as raw bytes whatever its own item type is. */
-    if (!PyObject_CheckBuffer(data) || PyObject_GetBuffer(data, &fx->view, PyBUF_SIMPLE) < 0) {
-        if (!PyErr_Occurred() || PyErr_ExceptionMatches(PyExc_BufferError)) {
-            PyErr_Format(PyExc_TypeError, "data must be a C-contiguous buffer, not %.200s", Py_TYPE(data)->tp_name);
-        }
-        return -1;
-    }
+    if (ext_get_buffer(type, data, &fx->view, "data must be a C-contiguous buffer, not %.200s") < 0) return -1;
     if (fx->view.len % itemsize != 0) {
-        PyErr_Format(PyExc_ValueError, "data length %zd is not a multiple of itemsize %zd", fx->view.len, itemsize);
+        ext_raise(type, RBF_E_ARG, "data length %zd is not a multiple of itemsize %zd", fx->view.len, itemsize);
         PyBuffer_Release(&fx->view);
         return -1;
     }
@@ -84,7 +80,7 @@ static Py_ssize_t ext_fixed_run(ext_filter *self, const ext_fixed *fx, int writi
 static PyObject *ext_filter_add_fixed(PyObject *op, PyObject *args, PyObject *kwargs) {
     ext_filter *self = (ext_filter *)op;
     ext_fixed fx;
-    if (ext_fixed_parse(ext_closed_state(self), args, kwargs, "On|$s:add_fixed", &fx) < 0) return NULL;
+    if (ext_fixed_parse(Py_TYPE(op), ext_closed_state(self), args, kwargs, "On|$s:add_fixed", &fx) < 0) return NULL;
     if (ext_refuse_readonly(self)) {
         PyBuffer_Release(&fx.view);
         return NULL;
@@ -97,7 +93,7 @@ static PyObject *ext_filter_add_fixed(PyObject *op, PyObject *args, PyObject *kw
 static PyObject *ext_filter_contains_fixed(PyObject *op, PyObject *args, PyObject *kwargs) {
     ext_filter *self = (ext_filter *)op;
     ext_fixed fx;
-    if (ext_fixed_parse(ext_closed_state(self), args, kwargs, "On|$s:contains_fixed", &fx) < 0) return NULL;
+    if (ext_fixed_parse(Py_TYPE(op), ext_closed_state(self), args, kwargs, "On|$s:contains_fixed", &fx) < 0) return NULL;
     PyObject *out = PyBytes_FromStringAndSize(NULL, (Py_ssize_t)fx.n);
     if (out != NULL && ext_fixed_run(self, &fx, 0, (uint8_t *)PyBytes_AS_STRING(out)) < 0) Py_CLEAR(out);
     PyBuffer_Release(&fx.view);
@@ -107,7 +103,7 @@ static PyObject *ext_filter_contains_fixed(PyObject *op, PyObject *args, PyObjec
 static PyObject *ext_filter_count_fixed(PyObject *op, PyObject *args, PyObject *kwargs) {
     ext_filter *self = (ext_filter *)op;
     ext_fixed fx;
-    if (ext_fixed_parse(ext_closed_state(self), args, kwargs, "On|$s:count_fixed", &fx) < 0) return NULL;
+    if (ext_fixed_parse(Py_TYPE(op), ext_closed_state(self), args, kwargs, "On|$s:count_fixed", &fx) < 0) return NULL;
     Py_ssize_t present = ext_fixed_run(self, &fx, 0, NULL);
     PyBuffer_Release(&fx.view);
     return present < 0 ? NULL : PyLong_FromSsize_t(present);

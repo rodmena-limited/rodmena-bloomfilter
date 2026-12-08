@@ -5,11 +5,15 @@
  *   int          in [-2^63, 2^63): 8 little-endian bytes                  INT
  *                otherwise: minimal signed little-endian (>= 9 bytes)     BIGINT
  *
- * Anything else is a TypeError. Nothing here may run under a filter's lock:
- * it calls back into Python (buffer exporters, int.to_bytes). */
+ * A buffer is read as its raw bytes whatever its item type is: array('i', [1]) is the key of its
+ * four bytes. Anything else is a TypeError. Nothing here may run under a filter's lock: it calls
+ * back into Python (buffer exporters, int.to_bytes).
+ *
+ * `type` in every function: the class of the object the call was made on, which is how an error
+ * finds the module's exception classes (ext_error.c). */
 
 #define EXT_KEY_STACK 512
-#define EXT_BAD_BUFFER "buffer keys must be C-contiguous with one-byte items"
+#define EXT_BAD_BUFFER "buffer keys must be C-contiguous"
 
 typedef struct {
     const uint8_t *data;
@@ -34,16 +38,14 @@ static void ext_key_release(ext_key *k) {
 static int ext_surrogate_error(PyObject *text, Py_ssize_t pos) {
     PyObject *exc = PyObject_CallFunction(PyExc_UnicodeEncodeError, "sOnns", "utf-8", text, pos, pos + 1,
                                           "surrogates not allowed");
-    if (exc != NULL) {
-        PyErr_SetObject(PyExc_UnicodeEncodeError, exc);
-        Py_DECREF(exc);
-    }
+    if (exc != NULL && ext_set_status(exc, RBF_E_ENCODING) == 0) PyErr_SetObject(PyExc_UnicodeEncodeError, exc);
+    Py_XDECREF(exc);
     return -1;
 }
 
 /* Our own encoder: PyUnicode_AsUTF8AndSize would cache a second copy of every
  * non-ASCII key inside the str object, which is a write to a shared object. */
-static int ext_key_from_str(ext_key *k, PyObject *text) {
+static int ext_key_from_str(PyTypeObject *type, ext_key *k, PyObject *text) {
 #if PY_VERSION_HEX < 0x030C0000
     if (PyUnicode_READY(text) < 0) return -1;
 #endif
@@ -61,7 +63,7 @@ static int ext_key_from_str(ext_key *k, PyObject *text) {
     if (worst > EXT_KEY_STACK) {
         out = k->heap = rbf_scratch_alloc(worst);
         if (out == NULL) {
-            PyErr_NoMemory();
+            ext_raise_nomem(type);
             return -1;
         }
     }
@@ -133,24 +135,19 @@ static int ext_key_from_int(ext_key *k, PyObject *number) {
     return 0;
 }
 
-static int ext_key_from_buffer(ext_key *k, PyObject *obj) {
+static int ext_key_from_buffer(PyTypeObject *type, ext_key *k, PyObject *obj) {
     if (!PyObject_CheckBuffer(obj)) {
-        PyErr_Format(PyExc_TypeError, "unsupported key type: %.200s (use bytes-like, str or int)",
-                     Py_TYPE(obj)->tp_name);
+        ext_raise(type, RBF_E_TYPE, "unsupported key type: %.200s (use bytes-like, str or int)", Py_TYPE(obj)->tp_name);
         return -1;
     }
-    if (PyObject_GetBuffer(obj, &k->view, PyBUF_C_CONTIGUOUS) < 0) {
+    if (PyObject_GetBuffer(obj, &k->view, PyBUF_SIMPLE) < 0) {
         if (PyErr_ExceptionMatches(PyExc_BufferError)) {
             PyErr_Clear();
-            PyErr_SetString(PyExc_TypeError, EXT_BAD_BUFFER);
+            ext_raise(type, RBF_E_BUFFER, EXT_BAD_BUFFER);
         }
         return -1;
     }
     k->has_view = 1;
-    if (k->view.itemsize != 1) {
-        PyErr_SetString(PyExc_TypeError, EXT_BAD_BUFFER);
-        return -1;
-    }
     k->data = k->view.buf;
     k->len = (size_t)k->view.len;
     k->domain = RBF_DOMAIN_BYTES;
@@ -159,7 +156,7 @@ static int ext_key_from_buffer(ext_key *k, PyObject *obj) {
 
 /* 0 on success: the caller must call ext_key_release() when done with k->data.
  * -1 with an exception set: nothing is left to release. */
-static int ext_key_init(ext_key *k, PyObject *obj) {
+static int ext_key_init(PyTypeObject *type, ext_key *k, PyObject *obj) {
     int rc;
     k->has_view = 0;
     k->owned = NULL;
@@ -171,20 +168,20 @@ static int ext_key_init(ext_key *k, PyObject *obj) {
         return 0;
     }
     if (PyUnicode_Check(obj)) {
-        rc = ext_key_from_str(k, obj);
+        rc = ext_key_from_str(type, k, obj);
     } else if (PyLong_Check(obj)) {
         rc = ext_key_from_int(k, obj);
     } else {
-        rc = ext_key_from_buffer(k, obj);
+        rc = ext_key_from_buffer(type, k, obj);
     }
     if (rc < 0) ext_key_release(k);
     return rc;
 }
 
 /* (h1, h2) of a key for a filter seed. 0 on success, -1 with an exception set. */
-static int ext_key_hash(PyObject *obj, uint64_t seed, rbf_pair *out) {
+static int ext_key_hash(PyTypeObject *type, PyObject *obj, uint64_t seed, rbf_pair *out) {
     ext_key k;
-    if (ext_key_init(&k, obj) < 0) return -1;
+    if (ext_key_init(type, &k, obj) < 0) return -1;
     *out = rbf_hash_key(k.data, k.len, seed, k.domain);
     ext_key_release(&k);
     return 0;

@@ -9,51 +9,51 @@ one means and what to do about it. The second half answers questions that come u
 
 | Message | Meaning | What to do |
 |---|---|---|
-| `ValueError: capacity must be between 1 and 2**40` | the capacity is zero, negative or too large | pass the number of keys you expect, at least 1 |
-| `TypeError: capacity must be an int, not float` | the capacity is not a whole number | convert it: `int(n)` |
-| `ValueError: fpr must be between 2**-30 and 0.5` | the rate is outside the supported range | choose a rate such as `0.01` or `0.001` |
-| `ValueError: fpr must be between 2**-30 and 2**-4` | a blocked filter was asked for a rate above 0.0625 | lower the rate, or use `BloomFilter` |
-| `TypeError: fpr must be a float, not int` | the rate was given as an integer | write `0.01`, not a whole number |
-| `ValueError: seed must be between 0 and 2**64 - 1` | the seed is negative or too large | use a non-negative 64-bit integer |
-| `TypeError: concurrent must be a bool, not int` | `concurrent` was given `1` or `0` | pass `True` or `False` |
-| `ValueError: kind must be 'classic' or 'blocked'` | unknown stage kind for a scalable filter | use one of the two |
+| `ValueError: RBF_E_CAPACITY: capacity must be between 1 and 2**40` | the capacity is zero, negative or too large | pass the number of keys you expect, at least 1 |
+| `TypeError: RBF_E_TYPE: capacity must be an int, not float` | the capacity is not a whole number | convert it: `int(n)` |
+| `ValueError: RBF_E_FPR: fpr must be between 2**-30 and 0.5` | the rate is outside the supported range | choose a rate such as `0.01` or `0.001` |
+| `ValueError: RBF_E_FPR: fpr must be between 2**-30 and 2**-4` | a blocked filter was asked for a rate above 0.0625 | lower the rate, or use `BloomFilter` |
+| `TypeError: RBF_E_TYPE: fpr must be a float, not int` | the rate was given as an integer | write `0.01`, not a whole number |
+| `ValueError: RBF_E_ARG: seed must be between 0 and 2**64 - 1` | the seed is negative or too large | use a non-negative 64-bit integer |
+| `TypeError: RBF_E_TYPE: concurrent must be a bool, not int` | `concurrent` was given `1` or `0` | pass `True` or `False` |
+| `ValueError: RBF_E_ARG: kind must be 'classic' or 'blocked'` | unknown stage kind for a scalable filter | use one of the two |
 | `MemoryError` | the bit array does not fit in memory | lower the capacity, raise the rate, or use a file-backed filter |
 
 ### When adding or testing keys
 
 | Message | Meaning | What to do |
 |---|---|---|
-| `TypeError: unsupported key type: float (use bytes-like, str or int)` | the key is not `bytes`, `str` or `int` | convert the key, for example with `str(key)` |
-| `TypeError: buffer keys must be C-contiguous with one-byte items` | a buffer such as `array('q')` was passed as one key | pass `bytes(buffer)`, or use `add_fixed` for many keys |
+| `TypeError: RBF_E_TYPE: unsupported key type: float (use bytes-like, str or int)` | the key is not `bytes`, `str` or `int` | convert the key, for example with `str(key)` |
+| `BufferContractError: RBF_E_BUFFER: buffer keys must be C-contiguous` | the key is a buffer whose bytes are not next to each other, such as a `memoryview` sliced with a step | pass `bytes(buffer)` |
 | `UnicodeEncodeError` | a `str` key contains a lone surrogate | clean the text, or encode it yourself and pass `bytes` |
-| `TypeError: update() takes an iterable of keys, not one key (str); use a list` | a single string was passed to `update` or `contains_many` | wrap it: `f.update([key])`, or call `f.add(key)` |
-| `ValueError: data length 4000 is not a multiple of itemsize 3` | the buffer does not hold a whole number of items | check `itemsize` |
-| `ValueError: domain 'int' needs itemsize 8` | `domain="int"` reads 8-byte integers only | pass `itemsize=8`, or use `domain="bytes"` |
+| `TypeError: RBF_E_TYPE: update() takes an iterable of keys, not one key (str); use a list` | a single string was passed to `update` or `contains_many` | wrap it: `f.update([key])`, or call `f.add(key)` |
+| `ValueError: RBF_E_ARG: data length 4000 is not a multiple of itemsize 3` | the buffer does not hold a whole number of items | check `itemsize` |
+| `ValueError: RBF_E_ARG: domain 'int' needs itemsize 8` | `domain="int"` reads 8-byte integers only | pass `itemsize=8`, or use `domain="bytes"` |
 | `OverflowError` from a scalable filter | it has reached 40 stages, or the next stage would be too large | start a new filter with a larger `initial_capacity` |
 
 ### When using a filter that is closed, read-only or shared
 
 | Message | Meaning | What to do |
 |---|---|---|
-| `ValueError: filter is closed` | `close()` was called on this object | create or open a filter again |
-| `ReadOnlyError: filter is read-only` | a change was attempted on a filter opened with `readonly=True` | open it without `readonly=True` in the process that writes |
+| `FilterStateError: RBF_E_CLOSED: filter is closed` | `close()` was called on this object | create or open a filter again |
+| `ReadOnlyError: RBF_E_READONLY: filter is read-only` | a change was attempted on a filter opened with `readonly=True` | open it without `readonly=True` in the process that writes |
 | `LockedError: another writer has the filter open` | another process or object holds the file for writing | close the other writer, open with `readonly=True`, or use `concurrent=True` for all writers |
-| `ValueError: a file-backed filter cannot be used in a forked child; open the file again` | the filter was opened before `fork` | call `open` in the child process |
-| `ValueError: clear() is not available on a concurrent filter` | `clear()`, `\|=` and `&=` need a single writer | create the filter without `concurrent=True`, or build a new one |
+| `FilterStateError: RBF_E_FORKED: a file-backed filter cannot be used in a forked child; open the file again` | the filter was opened before `fork` | call `open` in the child process |
+| `FilterStateError: RBF_E_MODE: clear() is not available on a concurrent filter` | `clear()`, `\|=` and `&=` need a single writer | create the filter without `concurrent=True`, or build a new one |
 
 ### When loading, opening or combining
 
 | Message | Meaning | What to do |
 |---|---|---|
-| `CorruptFilterError: snapshot is truncated or has extra bytes` | the data is not the length its header declares | the file was cut short or appended to; restore it |
-| `CorruptFilterError: snapshot is shorter than a header` | the data is not a snapshot at all | check what you are loading |
-| `CorruptFilterError: header checksum mismatch` | the first 128 bytes are damaged | restore from a backup |
-| `ValueError: this file is a live filter file, not a snapshot; open it with open()` | `load` was given a file made by `create` | use `open` |
-| `ValueError: this file is a snapshot, not a live filter file; read it with load()` | `open` was given a file made by `save` | use `load` |
-| `ValueError: this snapshot holds a BloomFilter; load it with BloomFilter.load()` | the snapshot belongs to another class | use the class the message names |
-| `ValueError: the filters differ in size, number of hashes or seed` | `\|` or `&` on filters made with different arguments | create both with the same capacity, rate and seed |
+| `CorruptFilterError: RBF_E_LENGTH: snapshot is truncated or has extra bytes` | the data is not the length its header declares | the file was cut short or appended to; restore it |
+| `CorruptFilterError: RBF_E_SHORT: snapshot is shorter than a header` | the data is not a snapshot at all | check what you are loading |
+| `CorruptFilterError: RBF_E_CHECKSUM: header checksum mismatch` | the first 128 bytes are damaged | restore from a backup |
+| `ValueError: RBF_E_FILETYPE: this file is a live filter file, not a snapshot; open it with open()` | `load` was given a file made by `create` | use `open` |
+| `ValueError: RBF_E_FILETYPE: this file is a snapshot, not a live filter file; read it with load()` | `open` was given a file made by `save` | use `load` |
+| `ValueError: RBF_E_KIND: this snapshot holds a BloomFilter; load it with BloomFilter.load()` | the snapshot belongs to another class | use the class the message names |
+| `ValueError: RBF_E_MISMATCH: the filters differ in size, number of hashes or seed` | `\|` or `&` on filters made with different arguments | create both with the same capacity, rate and seed |
 | `TypeError: unsupported operand type(s) for \|` | the two filters are of different classes, or of a class without set operations | combine only two `BloomFilter` or two `BlockedBloomFilter` objects |
-| `TypeError: a file-backed filter cannot be pickled` | a filter that lives in a file was pickled or sent to another process | send the path and open it there, or send `f.copy()` |
+| `TypeError: RBF_E_TYPE: a file-backed filter cannot be pickled` | a filter that lives in a file was pickled or sent to another process | send the path and open it there, or send `f.copy()` |
 | `FileExistsError` from `create` | the path already exists | use `open`, or choose another path |
 
 ## Frequently asked questions

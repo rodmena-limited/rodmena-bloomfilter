@@ -190,12 +190,13 @@ static void rbf_path_dir(const char *path, char *dir) {
 
 /* A fresh name for a temporary file in `dir`; the caller opens it with O_EXCL and asks again
  * if it exists. */
+static unsigned rbf_temp_counter; /* one of the two pieces of process-wide state (tools/check_globals.py) */
+
 static void rbf_temp_name(const char *dir, char *name, size_t size) {
-    static unsigned counter;
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     unsigned long long salt = (unsigned long long)now.tv_nsec ^ ((unsigned long long)now.tv_sec << 30U);
-    salt += __atomic_fetch_add(&counter, 1, __ATOMIC_RELAXED);
+    salt += __atomic_fetch_add(&rbf_temp_counter, 1, __ATOMIC_RELAXED);
     snprintf(name, size, "%s/.rbf-%ld-%llx.tmp", dir, (long)getpid(), salt);
 }
 #define RBF_TEMP_ROOM 64 /* what rbf_temp_name adds to the directory's length */

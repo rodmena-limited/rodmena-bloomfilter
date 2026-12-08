@@ -49,7 +49,7 @@ before allocating memory for the bits, and a damaged header cannot make them ask
 >>> BloomFilter.from_bytes(data[:-1])
 Traceback (most recent call last):
     ...
-rodmena_bloomfilter.CorruptFilterError: snapshot is truncated or has extra bytes
+rodmena_bloomfilter.CorruptFilterError: RBF_E_LENGTH: snapshot is truncated or has extra bytes
 ```
 
 A snapshot remembers which class wrote it. Loading it with another class raises `ValueError`
@@ -110,7 +110,7 @@ rodmena_bloomfilter.LockedError: [Errno 11] another writer has the filter open: 
 >>> BloomFilter.open(path, readonly=True).add("x")
 Traceback (most recent call last):
     ...
-rodmena_bloomfilter.ReadOnlyError: filter is read-only
+rodmena_bloomfilter.ReadOnlyError: RBF_E_READONLY: filter is read-only
 ```
 
 A writer holds its lock until `close()` or until the object is destroyed. `open` never waits for a

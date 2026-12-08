@@ -15,25 +15,49 @@
 #define RBF_FILE_LIVE 2
 #define RBF_CAPACITY_MAX (UINT64_C(1) << 40)
 
+/* Every status of the library, with the kind of Python exception the binding raises for it
+ * (ext_error.c). The enum, the names and the mapping all come from this one list: a status
+ * cannot be added without a name and a class. 0 is success. The first block is what the core
+ * returns; the second is raised by the binding itself. Numbers are not stable across releases:
+ * callers see the name. */
+#define RBF_STATUS_LIST(X)                                                                           \
+    X(RBF_OK, NONE)                                                                                  \
+    X(RBF_E_CAPACITY, VALUE)  /* capacity outside 1 .. 2^40 */                                       \
+    X(RBF_E_FPR, VALUE)       /* fpr outside [2^-30, 0.5], or not a number */                        \
+    X(RBF_E_MAGIC, CORRUPT)   /* not one of our files */                                             \
+    X(RBF_E_VERSION, VALUE)   /* a format version this build does not read */                        \
+    X(RBF_E_CHECKSUM, CORRUPT) /* header checksum mismatch */                                        \
+    X(RBF_E_FIELD, CORRUPT)   /* checksum fine, but a field is out of range or inconsistent */       \
+    X(RBF_E_SHORT, CORRUPT)   /* fewer bytes than a header */                                        \
+    X(RBF_E_FILETYPE, VALUE)  /* a live file where a snapshot is expected, or the reverse */         \
+    X(RBF_E_LENGTH, CORRUPT)  /* the length differs from what the header declares */                 \
+    X(RBF_E_PAYLOAD, CORRUPT) /* payload checksum mismatch */                                        \
+    X(RBF_E_OS, OS)           /* a system call failed: errno says which way (M5) */                  \
+    X(RBF_E_LOCKED, LOCKED)   /* another writer holds the file */                                    \
+    X(RBF_E_NFS, OS)          /* writers are not allowed on NFS: its locks cannot be relied on */    \
+    X(RBF_E_KIND, VALUE)      /* a valid file of another filter kind */                              \
+    X(RBF_E_OWNFILE, VALUE)   /* save() onto the live file the filter itself lives in */             \
+    X(RBF_E_FULL, OVERFLOW)   /* a Scalable filter that cannot open another stage (M8) */            \
+    X(RBF_E_NOMEM, MEMORY)    /* memory could not be had */                                          \
+    X(RBF_E_TYPE, TYPE)       /* an argument of a type the call does not take */                     \
+    X(RBF_E_ARG, VALUE)       /* an argument value outside what the call takes */                    \
+    X(RBF_E_BUFFER, BUFFER)   /* a buffer that is not C-contiguous */                                \
+    X(RBF_E_CLOSED, STATE)    /* the filter was closed */                                            \
+    X(RBF_E_FORKED, STATE)    /* a file-backed filter in a forked child */                           \
+    X(RBF_E_READONLY, READONLY) /* a change to a filter opened read-only, or to a view */            \
+    X(RBF_E_MODE, STATE)      /* an operation this filter's mode does not have */                    \
+    X(RBF_E_MISMATCH, VALUE)  /* two filters that were not made with the same arguments */           \
+    X(RBF_E_ENCODING, UNICODE) /* a str key that has no UTF-8 encoding */
+
 typedef enum {
-    RBF_OK = 0,
-    RBF_E_CAPACITY, /* capacity outside 1 .. 2^40 */
-    RBF_E_FPR,      /* fpr outside [2^-30, 0.5], or not a number */
-    RBF_E_MAGIC,    /* not one of our files */
-    RBF_E_VERSION,  /* a format version this build does not read */
-    RBF_E_CHECKSUM, /* header checksum mismatch */
-    RBF_E_FIELD,    /* checksum fine, but a field is out of range or inconsistent */
-    RBF_E_SHORT,    /* fewer bytes than a header */
-    RBF_E_FILETYPE, /* a live file where a snapshot is expected, or the reverse */
-    RBF_E_LENGTH,   /* the length differs from what the header declares */
-    RBF_E_PAYLOAD,  /* payload checksum mismatch */
-    RBF_E_OS,       /* a system call failed: errno says which way (M5) */
-    RBF_E_LOCKED,   /* another writer holds the file */
-    RBF_E_NFS,      /* writers are not allowed on NFS: its locks cannot be relied on */
-    RBF_E_KIND,     /* a valid file of another filter kind */
-    RBF_E_OWNFILE,  /* save() onto the live file the filter itself lives in */
-    RBF_E_FULL      /* a Scalable filter that cannot open another stage (M8) */
+#define RBF_STATUS_MEMBER(name, cls) name,
+    RBF_STATUS_LIST(RBF_STATUS_MEMBER)
+#undef RBF_STATUS_MEMBER
+    RBF_STATUS__COUNT
 } rbf_status;
+
+/* "RBF_E_FIELD" for RBF_E_FIELD; "RBF_E_UNKNOWN" for a number that is no status. */
+RBF_INTERNAL const char *rbf_status_name(rbf_status status);
 
 typedef struct {
     uint8_t kind;   /* RBF_KIND_* */
@@ -71,6 +95,9 @@ RBF_INTERNAL void rbf_snapshot_write(const rbf_params *p, const void *payload, u
 /* Validate a complete snapshot image without allocating anything. On RBF_OK *p is filled and
  * the payload is the p->payload_bytes bytes at data + RBF_HEADER_BYTES; otherwise *p is untouched. */
 RBF_INTERNAL rbf_status rbf_snapshot_check(const uint8_t *data, size_t len, rbf_params *p);
+/* The same, and *version is the format version the header declares (0 if there is no header):
+ * what to say when the status is RBF_E_VERSION. Every header field is read from `data` once. */
+RBF_INTERNAL rbf_status rbf_snapshot_check_seen(const uint8_t *data, size_t len, rbf_params *p, unsigned *version);
 
 /* Probe i of a key in a Classic filter of `units` bits. */
 /* Fills k_or_s, units and payload_bytes from kind, capacity and grid (capacity and grid

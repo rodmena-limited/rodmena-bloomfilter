@@ -209,15 +209,63 @@ scalable filter has no file-backed form, no `concurrent` mode, no `flush` and no
 | Exception | Base | Raised when |
 |---|---|---|
 | `CorruptFilterError` | `ValueError` | bytes or a file are not an intact filter: damaged, truncated, or not one of ours |
-| `ReadOnlyError` | `ValueError` | a change was attempted on a filter opened with `readonly=True` |
+| `FilterStateError` | `ValueError` and `RuntimeError` | the filter is closed, was left behind by a `fork`, or is in a mode that does not have the operation |
+| `ReadOnlyError` | `FilterStateError` | a change was attempted on a filter opened with `readonly=True` |
+| `BufferContractError` | `BufferError` and `TypeError` | a buffer is not C-contiguous |
 | `LockedError` | `OSError` | another writer has the filter's file open |
+
+`FilterStateError` and `BufferContractError` are new in 1.1.0. Each has two base classes, and code
+written for 1.0.0 that catches `ValueError` for a closed filter or `TypeError` for a buffer still
+catches them.
+
+Every exception the library raises has a `status` attribute, a string such as `"RBF_E_CLOSED"`
+that names the reason. The message starts with the same name:
+
+```python
+from rodmena_bloomfilter import BloomFilter, FilterStateError
+
+f = BloomFilter(100)
+f.close()
+try:
+    f.add("key")
+except FilterStateError as error:
+    assert error.status == "RBF_E_CLOSED"
+    assert str(error) == "RBF_E_CLOSED: filter is closed"
+```
+
+`OSError` and `UnicodeEncodeError` keep the message Python gives them and carry the name in
+`status` only. An exception that Python raises before the library runs, such as the `TypeError`
+for a missing argument, has no `status`.
+
+| `status` | Exception | Raised when |
+|---|---|---|
+| `RBF_E_CAPACITY` | `ValueError` | the capacity is outside 1 to 2**40 |
+| `RBF_E_FPR` | `ValueError` | the rate is outside the range the class supports |
+| `RBF_E_ARG` | `ValueError` | another argument has a value the call does not take |
+| `RBF_E_TYPE` | `TypeError` | a key, an argument or an operand has the wrong type |
+| `RBF_E_BUFFER` | `BufferContractError` | a buffer is not C-contiguous |
+| `RBF_E_ENCODING` | `UnicodeEncodeError` | a `str` key has no UTF-8 encoding |
+| `RBF_E_CLOSED` | `FilterStateError` | the filter was closed |
+| `RBF_E_FORKED` | `FilterStateError` | a file-backed filter is used in a forked child |
+| `RBF_E_MODE` | `FilterStateError` | `clear()`, `\|=` or `&=` on a concurrent filter |
+| `RBF_E_READONLY` | `ReadOnlyError` | a change to a filter opened with `readonly=True` |
+| `RBF_E_MISMATCH` | `ValueError` | two filters made with different arguments are combined |
+| `RBF_E_FULL` | `OverflowError` | a scalable filter cannot grow |
+| `RBF_E_NOMEM` | `MemoryError` | memory could not be allocated |
+| `RBF_E_MAGIC`, `RBF_E_CHECKSUM`, `RBF_E_FIELD`, `RBF_E_SHORT`, `RBF_E_LENGTH`, `RBF_E_PAYLOAD` | `CorruptFilterError` | a snapshot or a file is damaged, truncated or not one of ours |
+| `RBF_E_VERSION` | `ValueError` | the data has a format version this release does not read |
+| `RBF_E_FILETYPE` | `ValueError` | a live file was given where a snapshot is expected, or the reverse |
+| `RBF_E_KIND` | `ValueError` | the data belongs to another filter class |
+| `RBF_E_OWNFILE` | `ValueError` | `save()` was given the path of the file the filter lives in |
+| `RBF_E_OS`, `RBF_E_NFS` | `OSError` or a subclass | a file could not be created, opened, written or synced |
+| `RBF_E_LOCKED` | `LockedError` | another writer has the file open |
 
 The library also raises the built-in exceptions in their usual meaning:
 
 | Exception | Raised when |
 |---|---|
 | `TypeError` | a key, an argument or an operand has the wrong type |
-| `ValueError` | an argument is out of range; the filter is closed; a file is of the other form or class; two filters cannot be combined |
+| `ValueError` | an argument is out of range; a file is of the other form or class; two filters cannot be combined |
 | `UnicodeEncodeError` | a `str` key has no UTF-8 encoding |
 | `OverflowError` | a scalable filter cannot grow |
 | `MemoryError` | the bit array could not be allocated |

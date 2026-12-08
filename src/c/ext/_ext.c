@@ -11,8 +11,10 @@
 #define EXT_TESTING Py_False
 #endif
 
+#include "ext/ext_error.c"
 #include "ext/ext_key.c"
 #include "ext/ext_filter.c"
+#include "ext/ext_module.c"
 #include "ext/ext_testhooks.c"
 
 static PyObject *ext_build_info(PyObject *self, PyObject *noargs) {
@@ -22,7 +24,7 @@ static PyObject *ext_build_info(PyObject *self, PyObject *noargs) {
                          "testing", EXT_TESTING);
 }
 
-static PyMethodDef ext_methods[] = {
+static const PyMethodDef ext_methods[] = {
     {"build_info", ext_build_info, METH_NOARGS,
      "build_info() -> dict\n\nScheme id, active SIMD path and whether test hooks are compiled in."},
     {"_unpickle", ext_unpickle, METH_VARARGS,
@@ -34,13 +36,13 @@ static PyMethodDef ext_methods[] = {
 static int ext_exec(PyObject *module) {
     /* The version of the snapshot layout: bytes 8-9 of every header (REQ-SYS-011 of the lake kernel). */
     if (PyModule_AddIntConstant(module, "WIRE_VERSION", RBF_FORMAT_VERSION) < 0) return -1;
-    return ext_filter_register(module);
+    return ext_module_register(module, (ext_state *)PyModule_GetState(module));
 }
 
-static PyModuleDef_Slot ext_slots[] = {
+static const PyModuleDef_Slot ext_slots[] = {
     {Py_mod_exec, ext_exec},
 #if PY_VERSION_HEX >= 0x030C0000
-    /* Process-wide state (fd registry, fork generation) is not per-interpreter. */
+    /* The file API's registry of open descriptors belongs to the process, not to an interpreter. */
     {Py_mod_multiple_interpreters, Py_MOD_MULTIPLE_INTERPRETERS_NOT_SUPPORTED},
 #endif
 #if PY_VERSION_HEX >= 0x030D0000
@@ -51,13 +53,18 @@ static PyModuleDef_Slot ext_slots[] = {
     {0, NULL},
 };
 
+/* The one object CPython itself writes to (its reference count and module index). The classes and
+ * exception types are in the module's state, ext_state (ext_error.c). */
 static struct PyModuleDef ext_def = {
     PyModuleDef_HEAD_INIT,
     .m_name = "rodmena_bloomfilter._ext",
     .m_doc = "C core of rodmena_bloomfilter.",
-    .m_size = 0,
-    .m_methods = ext_methods,
-    .m_slots = ext_slots,
+    .m_size = sizeof(ext_state),
+    .m_methods = (PyMethodDef *)ext_methods, /* CPython only reads the tables */
+    .m_slots = (PyModuleDef_Slot *)ext_slots,
+    .m_traverse = ext_state_traverse,
+    .m_clear = ext_state_clear,
+    .m_free = ext_state_free,
 };
 
 PyMODINIT_FUNC PyInit__ext(void) { return PyModuleDef_Init(&ext_def); }

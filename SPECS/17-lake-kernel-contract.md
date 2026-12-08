@@ -172,4 +172,44 @@ changed the design:
 
 ## 5. Verification
 
-Kept current as work packages close.
+Kept current as work packages close. Each line says what ran; what did not run is in section 4
+or named here.
+
+### W1 (ticket #20): L2 in part, L12
+
+- `tests/test_golden.py`: the four committed snapshots are rebuilt and compared byte for byte
+  with no optional package. Control: another seed gives other bytes.
+- `tests/test_wire.py`: `WIRE_VERSION == 1` and equals bytes 8-9 of a fresh snapshot of each
+  class. The compiler switches are read from the built file (`.GCC.command.line`). Control: a
+  file compiled without `-frecord-gcc-switches` has no such section and the reader says so.
+- `tests/test_mustrun.py`: a session with `RBF_REQUIRE` set fails when a listed test is skipped,
+  deselected or absent.
+- Not run yet: the wheel containers (W14), where the `wheel` tier of the list applies.
+
+### W3 and W4 (tickets #21, #22): L7, L8, L9, L13
+
+- `tests/test_status.py` reads `RBF_STATUS_LIST` from `rbf_filter.h` and raises each of the 26
+  statuses: class, `status`, message prefix. A status with no way to raise it fails the test.
+  Three statuses (`RBF_E_NFS`, `RBF_E_FULL`, `RBF_E_NOMEM`) need the test hooks and run on the
+  dev build only.
+- The enum, the names and the class of each status come from the one list, so a status
+  without a name or a class does not compile.
+- `tests/test_typed_keys.py`: a buffer of wider items is the key of its raw bytes, in all four
+  classes, through `add`, `in`, `update` and `contains_many`.
+- `tools/check_globals.py` reads symbols by ELF section. Green on the release build of this
+  tree: 7 writable symbols, all on the allow-list (`ext_def`, `rbf_registry`,
+  `rbf_temp_counter`, four from the toolchain). Red on the published 1.0.0 wheel for CPython
+  3.13 from PyPI: 27 symbols outside the list. Red on a file with a counter, exit 2 on a
+  stripped file, red on the dev build for its test hooks.
+- 133 pinned messages in 16 test files were amended in a test-only commit (`604b7eb`), red
+  against the previous sources with 182 failures and 2 collection errors.
+- Fast checks on the implementation, 8 December: C harness 124 tests and 2977 checks; `clang
+  --analyze` and clang-tidy report nothing; dev build on CPython 3.13 with the `dev` tier of the
+  must-run list, 1367 passed and 32 skipped; dev builds made by CPython 3.10 and 3.14t, 1364
+  and 1365 passed. The ASan and UBSan build ran 1331 tests with one failure, in the dev-build
+  control of the globals gate: clang names the members of a small struct one by one
+  (`rbf_fault_state.0`), and the control looked for the whole name. The control was corrected
+  in commit `769bde6` and passes on a sanitizer build.
+- Not run in this package: mutation testing and the full planted-defect table (W13). The
+  three planted defects whose source text moved were re-run and are found
+  (`k-field-unchecked`, `in-place-on-a-concurrent-filter`, fuzz control `units-not-compared`).

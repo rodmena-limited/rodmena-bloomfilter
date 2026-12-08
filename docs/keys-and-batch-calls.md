@@ -6,7 +6,7 @@ A key is a `bytes`-like object, a `str` or an `int`, and any other object raises
 
 | You pass | What is hashed | Notes |
 |---|---|---|
-| `bytes`, `bytearray`, `memoryview` | the bytes | the buffer must be contiguous with one-byte items |
+| `bytes`, `bytearray`, `memoryview`, `array` | the bytes | the buffer must be C-contiguous; items wider than a byte are read as their raw bytes |
 | `str` | its UTF-8 encoding | `"abc"` and `b"abc"` are the same key |
 | `int` from -2**63 to 2**63 - 1 | 8 bytes, little-endian | `True` is the key `1` |
 | any larger `int` | its shortest signed little-endian form | |
@@ -37,7 +37,7 @@ cannot occur inside a part.
 >>> f.add(1.5)
 Traceback (most recent call last):
     ...
-TypeError: unsupported key type: float (use bytes-like, str or int)
+TypeError: RBF_E_TYPE: unsupported key type: float (use bytes-like, str or int)
 >>> user, item = "u-1841", "sku-77"
 >>> f.add(f"{user}\x00{item}")
 True
@@ -86,7 +86,7 @@ A single `str` or `bytes` is refused, because iterating it would add its charact
 >>> BloomFilter(100).update("abc")
 Traceback (most recent call last):
     ...
-TypeError: update() takes an iterable of keys, not one key (str); use a list
+TypeError: RBF_E_TYPE: update() takes an iterable of keys, not one key (str); use a list
 ```
 
 If a key in the middle is of the wrong type, or the iterable itself raises, the exception reaches
