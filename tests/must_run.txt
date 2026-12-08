@@ -21,3 +21,12 @@ wheel,dev tests/test_view.py::test_the_buffer_stays_exported_until_the_view_is_d
 wheel,dev tests/test_view.py::test_what_from_bytes_refuses_a_view_refuses_in_the_same_words_and_holds_no_buffer
 dev       tests/test_view.py::test_a_header_rewritten_after_it_was_read_changes_nothing
 dev       tests/test_view.py::test_an_atomic_load_written_into_the_views_lookups_does_not_compile
+wheel,dev tests/test_fork.py::test_a_child_forked_while_other_threads_write_can_add_snapshot_and_close
+wheel,dev tests/test_gate4.py::test_sixteen_threads_leave_the_bytes_one_thread_would
+wheel,dev tests/test_gate4.py::test_a_scalable_filter_under_sixteen_threads_holds_every_key_and_counts_every_add
+wheel,dev tests/test_gate4.py::test_sixteen_threads_get_from_shared_views_what_one_thread_gets
+wheel,dev tests/test_gate4.py::test_every_operation_at_once_raises_nothing_but_the_documented_refusals
+dev       tests/test_detach.py::test_lookups_over_more_than_4096_bytes_of_keys_release_the_thread_state
+dev       tests/test_detach.py::test_adds_of_more_than_4096_bytes_release_it_where_a_lock_of_the_filters_own_keeps_writers_apart
+dev       tests/test_detach.py::test_one_key_longer_than_4096_bytes_is_hashed_with_the_thread_state_released
+dev       tests/test_detach.py::test_from_bytes_checks_and_copies_a_long_snapshot_with_the_thread_state_released

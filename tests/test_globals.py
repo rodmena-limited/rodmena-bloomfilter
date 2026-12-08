@@ -69,9 +69,10 @@ def test_the_dev_build_fails_the_gate_for_its_test_hooks():
         pytest.skip("NOT RUN: this is a release build; the dev build is the control")
     # clang keeps a small struct as one symbol per member, "rbf_fault_state.0" and so on
     names = {name.split(".")[0] for name, _, _ in check_globals.offenders(_ext.__file__)}
-    assert {"ext_pauses", "rbf_cpu_forced", "rbf_fault_state"} <= names
+    assert {"ext_pauses", "ext_detaches", "rbf_cpu_forced", "rbf_fault_state"} <= names
     # and nothing but test state: the classes, tables and exception types are not globals
-    assert not [name for name in names if name.startswith(("ext_", "names")) and name != "ext_pauses"]
+    counters = {"ext_pauses", "ext_detaches"}
+    assert not [name for name in names if name.startswith(("ext_", "names")) and name not in counters]
 
 
 @pytest.mark.wheel

@@ -1,8 +1,9 @@
 """Threads and lifetime through the public API (SPEC T1-T4, T6-T8).
 
 Where the parallelism is real: on a build with the GIL, only calls that release it run at the
-same time as others - add_fixed on a concurrent filter and contains_fixed / count_fixed, for
-4096 items or more. On a free-threaded build every call does.
+same time as others - contains_fixed, count_fixed and add_fixed over more than 4096 bytes of
+keys (add_fixed on a filter without concurrent=True from CPython 3.13 on: tests/test_detach.py).
+On a free-threaded build every call does.
 """
 import array
 import os
