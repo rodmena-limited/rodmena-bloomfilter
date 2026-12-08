@@ -1,0 +1,175 @@
+# 17 - Release 1.1.0: the lake kernel's contract
+
+Ticket #17 (epic) and its work packages. Requested by the owner on 2026-12-07: close the ten gaps
+the lake kernel team listed against commit `70d67ae`, run the plan through falsification, release.
+
+The contract is `spec/COMMON-CONTRACT.md` v1.0 of `rodmena-limited/lake-kernel`, read at commit
+`963149c`. Its section 5 obliges the Bloom filter to hash the canonical bytes of section 4, to
+travel under payload type `0x09`, and to meet REQ-SYS-001 to REQ-SYS-011 at its Python boundary.
+
+Owner's decisions (2026-12-07): aarch64 is not in 1.1.0 and follows in 1.2.0 once hardware is
+arranged (ticket #19); questions about the contract go to `lake-kernel-team-a906d3` over AgentBus.
+
+## 1. EARS requirements
+
+- **L1** (UBIQ) Release 1.1.0 shall consist of one sdist and 16 wheels for Linux x86_64: glibc
+  and musl 1.2+, CPython 3.10 to 3.15 and the free-threaded 3.14t and 3.15t.
+- **L2** (UBIQ) In every wheel container, `to_bytes()` shall equal each of the five committed
+  golden fixtures byte for byte, tested by fixture-only tests that cannot be skipped. The XXH3
+  vectors of contract section 3 shall pass in the C harness.
+- **L3** (UBIQ) For each of the 12 logical types of contract section 4, the canonical hash bytes
+  added through `add` and through `add_fixed` shall give the snapshot recorded in
+  `tests/fixtures/canonical_golden.json`, which the pure-Python model writes. The values shall
+  include `-0.0`, three NaN payloads, both infinities, `INT32_MIN`, `UINT64_MAX`, the empty string
+  and a non-ASCII string. A filter built from the canonical bytes of INT32 values shall answer the
+  canonical bytes of the same values as INT64.
+- **L4** (EVENT) When `FilterView(data)` is given a valid snapshot of any of the four kinds in a
+  C-contiguous buffer, at any of the 8 byte alignments, the view shall answer `in`,
+  `contains_many`, `contains_fixed`, `count_fixed`, `contains_var` and `count_var` exactly as the
+  filter that wrote the snapshot. It shall copy no payload byte: flipping a payload bit in `data`
+  afterwards changes the view's answer, and the `tracemalloc` peak of construction stays under
+  4 KiB for a snapshot of any size.
+- **L5** (UNWNT) If `data` is not a valid snapshot, then `FilterView` shall raise what `from_bytes`
+  raises for the same bytes and shall hold no buffer export afterwards. Every decoder shall read
+  each length, count, offset and flag once into a local and use only the local. While another
+  thread rewrites the buffer, no byte outside `[0, len)` shall be read.
+- **L6** (STATE) While a `FilterView` exists, the buffer it was given shall stay exported.
+  Destroying the view shall release it. `close()` shall only disable the view's methods.
+- **L7** (UBIQ) Every exception the library raises shall carry `.status`, the name of one member
+  of the C status enum, and its message shall start with that name. The exceptions are `OSError`
+  and `UnicodeEncodeError`, whose text CPython builds, and which still carry `.status`. Errors
+  from CPython's argument parsing, from a caller's iterator and from a signal handler shall pass
+  through unchanged. One status shall map to one exception class.
+- **L8** (UNWNT) If a buffer is not C-contiguous, then the library shall raise
+  `BufferContractError`, a subclass of both `BufferError` and `TypeError`. If a filter is closed,
+  is used in a forked child where that is refused, or is asked for an operation its mode refuses,
+  then the library shall raise `FilterStateError`, a subclass of both `ValueError` and
+  `RuntimeError`. `ReadOnlyError` shall be a subclass of `FilterStateError`.
+- **L9** (EVENT) When one key is given as a buffer whose items are wider than one byte, the
+  library shall hash its raw bytes.
+- **L10** (STATE) While a C computation runs over more than 4096 input bytes, the library shall
+  have the thread state released and every input pinned by a `Py_buffer` or by an owned reference
+  to an immutable `bytes` or `str`. This covers `*_fixed`, `*_var`, `from_bytes`, `FilterView`
+  and a single `add` or `in` of one long key. For adds to a filter without `concurrent=True` it
+  holds on CPython 3.13 and later. `update` and `contains_many` stay attached per key and pause
+  as T6a says.
+- **L11** (UBIQ) With 16 threads for 10 s over shared views and over shared filters of each class
+  (add, query, snapshot, `clear`, `remove`, set operations, `close`), no add that returned shall
+  later be reported absent. Classic and Blocked shall end byte-equal to the serial result, and
+  so shall Counting on a workload in which no counter reaches 15 (a saturated counter stays).
+  Scalable shall end with every key present and a snapshot that loads. No thread shall
+  still run 30 s after the deadline. This shall hold on CPython 3.13 and 3.14t, and on a
+  TSAN-built 3.14t with zero reports under CPython's own suppression file only.
+- **L12** (UBIQ) The module shall expose `WIRE_VERSION == 1`, equal to bytes 8-9 of a fresh
+  snapshot. Every build shall compile with `-ffp-contract=off` and without `-ffast-math`.
+- **L13** (UBIQ) A release extension shall keep its symbol table and shall have no symbol in
+  `.data`, `.bss`, `.tdata` or `.tbss` outside a committed allow-list.
+- **L14** (STATE) While a process exercises only the in-memory API of every class, it shall make
+  no file, network or process system call outside a path-exact allow-list of the interpreter's
+  own calls and shall start no thread. The extension shall import no socket and no
+  thread-creation symbol.
+- **L15** (EVENT) When `add_var(offsets, data, *, offset_width=4)`, `contains_var` or
+  `count_var` is called, the result shall equal `update` or `contains_many` over the same
+  values. `offsets` holds n+1 little-endian unsigned integers of 4 or 8 bytes. If its length is
+  wrong, it is empty, it decreases or it passes `len(data)`, then the call shall raise
+  `ValueError` and add nothing.
+- **L16** (UBIQ) Each of the five decode entry points (snapshot raw, sealed and fields, view,
+  `*_var` offsets) shall be fuzzed under ASan and UBSan for 60 s on each push and 3600 s nightly
+  from the committed corpus, with no report and at least the measured input floor per harness.
+- **L17** (UBIQ) At least 10,000 executed randomised cases, counted by the test, shall compare
+  the extension with the pure-Python model. They shall include empty and 1-byte keys and the
+  canonical bytes of NaN, -0.0, the infinities and `UINT64_MAX`.
+- **L18** (UNWNT) If a process forks while another thread is writing or saving a filter, then in
+  the child that filter shall still accept `add`, `to_bytes` and `close` within 5 s. (Ticket #18:
+  in 1.0.0 `close()` in the child hangs for a `concurrent=True` filter.)
+- **L19** (UBIQ) Every promise of 1.0.0 shall still hold. A live file, a snapshot and a pickle
+  written by 1.0.0 installed from PyPI shall be read by 1.1.0. A test that must change is changed
+  in a test-only commit and shown red first.
+- **L20** (UBIQ) Measured on the CPython 3.13 wheel against 1.0.0 in the same session: no
+  must-win row of the rival gate shall become a LOSS; `add` on a filter without
+  `concurrent=True` shall cost at most 10 % more instructions; rows that move more than 2 % shall
+  be listed with their cause.
+
+## 2. Synthesis
+
+### 2.1 Technical problems (priority order is build order)
+
+1. One mapping from C status to Python exception, with the status visible to the caller (L7-L9).
+2. No mutable process-wide state at the Python boundary (L13).
+3. Reading a filter in place from memory we do not own, at any alignment, when the owner may be
+   rewriting it (L4-L6).
+4. Writers that run without the interpreter lock on every build, and survive `fork` (L10, L11,
+   L18).
+5. A batch of variable-length keys in one call (L15).
+6. Showing absence: no I/O, no thread, no copy, no race (L14, L4, L11).
+7. Canonical bytes agreed with a second implementation (L3, L17).
+8. Fuzzing that keeps what it learns (L16).
+
+### 2.2 Solution domains
+
+- CPython extension practice: multi-phase init with module state and heap types (PEP 489, 573,
+  630); `Py_buffer` for pinning; `PyMutex` (public from 3.13, usable without an attached thread
+  state); exception classes with two bases.
+- Lock-free bit sets: relaxed atomic word loads and `fetch_or` (already here, SPEC 1 T1-T6).
+- Unaligned access in C: `memcpy` loads, which compilers turn into one move on x86-64.
+- POSIX `pthread_atfork` for state inherited across `fork`.
+- Arrow's variable-length layout: n+1 offsets and one data buffer.
+- libFuzzer with a persistent corpus and `-merge=1`.
+- `strace` for system calls, ELF section tables (`readelf`) for writable data.
+
+### 2.3 Alternatives
+
+| Concept | Chosen | Rejected, and why |
+|---|---|---|
+| Zero-copy loader | A new read-only class `FilterView(data)` for all four kinds | A read-only mode inside the four classes: ownership and alignment branches in every method. A `verify=False` switch on `from_bytes`: skips the checksum and still copies. |
+| Probe code for owned and borrowed memory | One template `.c` file included twice: atomic aligned load for owned filters, `memcpy` load for views. `rbf_word_load` is poisoned in the view instantiation. | `memcpy` loads everywhere: a data race on owned memory with a lock-free writer. Two hand-written copies: they drift. |
+| View lifetime | The buffer is released at destruction only; `close()` disables the methods | Release at `close()`: a reader in another thread would touch freed memory (SPEC 1, 2.3 "Lifetime"). |
+| Exception classes | `BufferContractError(BufferError, TypeError)`, `FilterStateError(ValueError, RuntimeError)` | Raising plain `BufferError` and `RuntimeError`: breaks every 1.0.0 caller that catches `TypeError` or `ValueError`. Keeping 1.0.0's classes: fails REQ-SYS-002 and 006. |
+| Writer lock | Readers stay lock-free. Writers without `concurrent=True` take a per-object `PyMutex` per 256-key chunk on CPython 3.13+, on default and free-threaded builds alike. On 3.10-3.12 the GIL stays the lock and those adds do not detach. | REQ-SYS-009 as written (one mutex for the whole of every method): serialises readers and removes `concurrent=True`; put to the kernel as a question. A heap lock for 3.10-3.12: the kernel needs 3.13+. Holding the mutex across a whole bulk call: changes `close()` (SPEC 1 T4). |
+| State after `fork` | One process-wide epoch raised in the existing atfork child handler; a filter that sees a new epoch resets its mutex and in-flight count once | Per-filter atfork handlers: unbounded registrations. Refusing writes in every child: breaks 1.0.0. |
+| Global state | Heap types and exceptions in module state; counters only in test builds; the rest on an allow-list | Static types: mutable `PyTypeObject` in `.data`. |
+| File API and REQ-SYS-001 | Keep it; ask for an exemption scoped to it; prove the in-memory subset clean | Remove it: breaks 1.0.0. A second distribution without it: two packages to keep equal. |
+| TSAN findings | Fix them (word-wise atomic copy and clear) | Suppressions: hides real reports. |
+| Fuzz corpus | Committed under `tests/fuzz/corpus/`, grown by merge | Kept only in `out/`: lost with the directory. |
+| CI | House CI, `.rodmena/ci.yml` | GitHub Actions: prohibited. |
+
+## 3. Falsification record
+
+Three passes: the kernel's message against our code, the message against the contract text, and
+the draft plan attacked by two independent reviewers. 29 findings were folded in. Those that
+changed the design:
+
+1. The contract binds the loader to REQ-SYS-007 and 008 as well. Our decoder read `units`,
+   `payload bytes`, `k`, the version and Scalable's `inserted` twice from the caller's buffer.
+2. `PyMutex` is public only from 3.13.
+3. A mutex held with the thread state released is inherited locked by a forked child. 1.0.0
+   already has a smaller form of this (ticket #18).
+4. TSAN cannot see a missing mutex here, because every word access is atomic. Clang's TSAN does
+   not instrument 256-bit AVX2 accesses. Both planned controls could not have failed and were
+   replaced: the no-mutex build must fail payload equality, and the TSAN control is a planted
+   plain store.
+5. TSAN does report `memcpy` and `memset` next to atomic access: `to_bytes`, `copy`, `save`,
+   `clear`, and three plain fields in Scalable.
+6. The contract wants `RuntimeError` for invalid object state.
+7. CPython 3.14t itself opens `/proc/self/status`; "no file call at all" is false for a process.
+8. In every wheel container of 1.0.0 the Blocked golden test was skipped for want of `xxhash`.
+9. xxHash enables its NEON path by itself on aarch64 (recorded for 1.2.0).
+10. `nm` cannot tell writable data from data that is read-only after relocation.
+11. A template file would drop out of mutation testing unless the tool is taught about it.
+12. The draft uploaded before part of the evidence existed.
+
+## 4. Not in 1.1.0
+
+- aarch64: no wheels, nothing run there (kernel item 1; gates 1 and 4 for aarch64). Ticket #19.
+- What TSAN cannot see: lost updates (covered by payload-equality tests) and the AVX2 kernels.
+- `from_bytes` still copies. A buffer changed during `from_bytes` gives an unspecified,
+  memory-safe result. A view over an `mmap` of a file truncated later can raise SIGBUS.
+- REQ-SYS-003 for adds without `concurrent=True` on CPython 3.10 to 3.12.
+- Sub-interpreters. An output-buffer API.
+- Integration scenario I-5 (the integrator's).
+- House CI running: the pipeline is written and runs once the operator enables the repository.
+- Conformance with REQ-SYS-001 and REQ-SYS-009 as written, while the two questions are open.
+
+## 5. Verification
+
+Kept current as work packages close.
