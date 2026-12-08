@@ -10,47 +10,96 @@
  "reps": 7,
  "rows": {
   "add": {
-   "cycles": 129.2,
-   "cycles_min": 125.5,
-   "cycles_max": 139.7,
+   "cycles": 130.1,
+   "cycles_min": 121.2,
+   "cycles_max": 198.9,
    "instructions": 432.0,
-   "clean": 1.0
+   "clean": 0.98,
+   "of_rounds": [
+    130.2,
+    131.1,
+    129.0,
+    128.9,
+    130.1,
+    132.2
+   ]
   },
   "add blocked": {
-   "cycles": 82.6,
-   "cycles_min": 78.2,
-   "cycles_max": 84.3,
+   "cycles": 83.8,
+   "cycles_min": 73.8,
+   "cycles_max": 179.3,
    "instructions": 284.0,
-   "clean": 1.0
+   "clean": 0.99,
+   "of_rounds": [
+    82.9,
+    84.8,
+    84.0,
+    83.4,
+    83.6,
+    87.7
+   ]
   },
   "add counting": {
-   "cycles": 177.1,
-   "cycles_min": 166.5,
-   "cycles_max": 182.5,
+   "cycles": 180.6,
+   "cycles_min": 165.7,
+   "cycles_max": 228.8,
    "instructions": 435.0,
-   "clean": 1.0
+   "clean": 0.99,
+   "of_rounds": [
+    181.5,
+    181.7,
+    179.7,
+    176.9,
+    177.1,
+    183.7
+   ]
   },
   "add scalable": {
-   "cycles": 197.1,
-   "cycles_min": 188.8,
-   "cycles_max": 214.6,
+   "cycles": 197.8,
+   "cycles_min": 191.3,
+   "cycles_max": 251.5,
    "instructions": 494.2,
-   "clean": 1.0
+   "clean": 0.98,
+   "of_rounds": [
+    196.2,
+    198.0,
+    196.7,
+    199.0,
+    197.7,
+    200.5
+   ]
   },
   "add concurrent": {
-   "cycles": 284.6,
-   "cycles_min": 273.4,
-   "cycles_max": 288.8,
+   "cycles": 280.8,
+   "cycles_min": 272.1,
+   "cycles_max": 401.0,
    "instructions": 464.5,
-   "clean": 0.99
+   "clean": 0.99,
+   "of_rounds": [
+    282.8,
+    285.5,
+    277.8,
+    277.7,
+    278.7,
+    284.0
+   ]
   },
   "hit": {
-   "cycles": 146.6,
-   "cycles_min": 142.6,
-   "cycles_max": 153.3,
+   "cycles": 152.1,
+   "cycles_min": 143.4,
+   "cycles_max": 189.8,
    "instructions": 471.0,
-   "clean": 0.99
+   "clean": 1.0,
+   "of_rounds": [
+    157.2,
+    151.5,
+    153.5,
+    151.0,
+    152.6,
+    148.4
+   ]
   }
  },
- "label": "F3"
+ "label": "1.1.0",
+ "rounds": 6
 }

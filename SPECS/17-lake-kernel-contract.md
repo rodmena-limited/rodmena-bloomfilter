@@ -1027,3 +1027,81 @@ What happened and what was run:
   corpus and this record, and `git diff aab7bb2..HEAD -- src` is empty.
   The full table of planted defects ran on `9d906f2` and only the re-pointed entry after
   that.
+
+### The release build, and a crash in CPython 3.11 that the scenario tool walked into (8 December, ticket #32)
+
+- The first build of the release files, from `0ef3dce`, stopped at the tenth wheel. Nine had
+  passed the suite in their containers: the eight manylinux wheels (1479 passed and 340
+  skipped, 1480 and 339 on the two free-threaded ones) and the musllinux wheel for CPython
+  3.10 (1478 and 341). In the musllinux container for CPython 3.11 the suite died with
+  signal 11 in `tests/test_gate4.py`, in the test of a round that outlives its deadline.
+- Where it died, from the core (48214) opened with gdb in the same image. The faulting
+  thread was in CPython's getter of `f_back`, in the function that makes the frame object of
+  a caller, at the first read after that object had been allocated. The frame it read lay in
+  another thread's stack memory, and that memory was no longer mapped. No frame of the
+  library is on the stack. The Python line is the one in `tools/gate4.py` where a crew notes
+  the calls of its threads that are still running after the deadline.
+- The cause is in CPython 3.11. A frame object is made when it is first asked for, and the
+  getter holds a pointer into the other thread's stack while it allocates one. In 3.11 a
+  collection can begin inside an allocation. It runs finalizers, a finalizer can give up the
+  GIL, and the other thread can then return from its calls and end before the getter goes
+  on. 40 lines of Python with no extension loaded do this on purpose
+  (`out/ci/fix3/fback_repro.py`): CPython 3.11.18 dies at `frame.f_back` every time, and
+  3.10.22, 3.12.16, 3.13.18 and 3.14.10 do not. 3.10 has every frame object already, and
+  from 3.12 on a collection waits for the next instruction.
+- How often: once. The file alone ran 47 times in the same image without it, and the first
+  half of the suite 10 times under gdb.
+- Two other explanations were tried first and not borne out. Walking the frames of 16
+  running threads with nothing else going on survived 1.8 million walks in the image. The
+  128 KiB thread stack of musl has no part in it: the fault is a read through a pointer
+  into another thread's memory, in a thread only a few calls deep.
+- The fix is in the tool. `noted()` in `tools/gate4_crew.py` takes the frames with the
+  collector off, which also keeps a collection out of `sys._current_frames()`, where CPython
+  allocates under a lock that an ending thread needs. Red first: the new test's script died
+  with signal 11 on CPython 3.11 and passed on 3.10, 3.12 and 3.13, which the fault does not
+  touch. `tools/gate4.py` stood at the 500 lines of the cap, so the crews moved to a file of
+  their own in a commit that changes nothing else.
+- What this does not show is a defect in the library, and what it did show is a gap: ASan
+  and UBSan had run on CPython 3.13 only. They now ran over the whole suite on 3.11 and on
+  3.10, the versions on which the GIL is the writers' lock and no mutex exists. 1729 passed
+  and 59 skipped on each, with no report. The first of these runs failed one test, which
+  asked for three counters of the dev build that nothing adds to before 3.13 and that clang
+  leaves out. The test now asks for them where a GIL and a mutex meet. The sanitizers have
+  not run on 3.12.
+- After the fixes, on `702c807`: the suite on CPython 3.13 with the must-run list, 1797
+  passed and 32 skipped; `tests/test_gate4.py` on 3.10, 3.11, 3.12 and 3.13, 18 passed each;
+  `ruff` and `mypy.stubtest` clean; assertion density 5.15 over 632 tests; no file over 500
+  lines.
+- Pipeline 8918 on `702c807` passed in its five jobs. The sanitizer job ran on
+  `runflow-08-pl`.
+- A second build, from `702c807`, passed in all 16 containers: 1480 passed and 340 skipped
+  in the manylinux containers and 1479 and 341 in the musllinux ones, with one test more on
+  the four free-threaded builds. Each of the 16 wheels has one extension module, the stubs
+  and `py.typed`, no source file and none of the dev build's hooks, and `twine check`
+  passes on the 17 files.
+- L20 on the release build. The extension module of the CPython 3.13 manylinux wheel is the
+  file that was measured for L22, byte for byte (SHA-256
+  `64f590dd51ef5968fc83220b64fac2e60511ad2e3df9545542271fee9be0af52`). Its 16 instruction rows are within 2 % of the m12 baseline. The single calls were measured again
+  with `bench/single_call.py`, six rounds of 1.0.0 and 1.1.0 in turn under CPython 3.13.18
+  at a load of 0.6, and the medians of the six are now the recorded result (`--merge`):
+
+  | Call, 16-byte keys | Cycles, 1.0.0 | Cycles, 1.1.0 | Change | Single rounds |
+  |---|---|---|---|---|
+  | `add` | 127.1 | 130.1 | +2.4 % | +0.7 to +4.3 % |
+  | `add`, Blocked | 79.0 | 83.8 | +6.1 % | +3.8 to +9.1 % |
+  | `add`, Counting | 166.7 | 180.6 | +8.3 % | +5.1 to +10.4 % |
+  | `add`, Scalable | 203.7 | 197.8 | -2.9 % | -19.5 to +2.5 % |
+  | `add`, `concurrent=True` | 282.8 | 280.8 | -0.7 % | -2.4 to +0.6 % |
+  | `in`, key present | 151.2 | 152.1 | +0.6 % | -2.7 to +4.9 % |
+
+  The medians keep to the 10 % of L20. One round of six read +10.4 % for the Counting
+  filter. The three rounds recorded before read lower, +0.5 %, +5.6 % and +5.7 % for the
+  first three rows, and the documentation had said about 5 % for the Blocked and the
+  Counting filter. It now gives the figures of the table.
+- Three rounds made just before those six, under CPython 3.13.7 at a load of 1.4 to 2.4,
+  are not in the result. They read +11.3 %, +11.4 % and +40.2 % for the Blocked filter, and
+  the third of them read +21 % for a lookup, which runs the same 510 instructions in both
+  releases.
+- The release files are built once more, from the commit that carries this record.
+  `RELEASE.md` has their sizes and hashes and what ran on them. It is written after the
+  build and is not in the source distribution.

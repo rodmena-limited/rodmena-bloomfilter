@@ -52,11 +52,10 @@ that 1.0.0 wrote, and the same arguments and keys give the same bits.
   unaffected. Code that compares the whole message text needs the new text.
 - A closed filter raises `FilterStateError` where 1.0.0 raised a plain `ValueError`, and a
   non-contiguous buffer raises `BufferContractError` where 1.0.0 raised a plain `TypeError`.
-- `add` of one key takes 3 to 6 % more machine instructions than in 1.0.0 and about the same
-  time. Measured in CPU cycles on the CPython 3.13 wheel, an `add` of a 16-byte key moved by
-  under 1 % on a default filter and rose by 5 to 6 % on a Blocked and on a Counting filter.
-  `update` takes 0.5 to 2 % more instructions, and the buffer adds take 7 to 25 % fewer
-  ([Performance](performance.md)).
+- `add` of one key takes longer than in 1.0.0. Measured in CPU cycles on the CPython 3.13 wheel,
+  an `add` of a 16-byte key took 2 % longer on a default filter, 6 % longer on a Blocked filter
+  and 8 % longer on a Counting filter. `update` takes 0.5 to 2 % more machine instructions, and
+  the buffer adds take 7 to 25 % fewer ([Performance](performance.md)).
 - With CPython 3.13 or later the default filter has a lock of its own, which a buffer add takes
   while it works without the GIL. A call made with the GIL held takes it only while such a
   buffer add is at work on the same filter

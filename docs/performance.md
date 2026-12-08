@@ -121,20 +121,22 @@ Against the other libraries the result is that of 1.0.0. Of the 60 planned rows,
 measured and all 48 were wins. The closest was `rbloom` on lookups of absent `int` keys, at
 1.41 with an interval of 1.38 to 1.44.
 
-One call with a 16-byte `bytes` key, in CPU cycles with the cost of the loop taken off:
+One call with a 16-byte `bytes` key, in CPU cycles with the cost of the loop taken off. The two
+wheels were measured in turn six times, and each figure is the median of the six rounds:
 
 | Call | Cycles, 1.0.0 | Cycles, 1.1.0 | Change | Instructions, 1.0.0 / 1.1.0 |
 |---|---|---|---|---|
-| `add(key)` | 129 | 129 | +0.5 % | 409 / 432 |
-| `add(key)`, `BlockedBloomFilter` | 78 | 83 | +5.9 % | 260 / 284 |
-| `add(key)`, `CountingBloomFilter` | 169 | 177 | +5.0 % | 364 / 435 |
-| `add(key)`, `ScalableBloomFilter` | 201 | 197 | -1.9 % | 464 / 494 |
-| `add(key)`, `concurrent=True` | 287 | 285 | -0.9 % | 444 / 464 |
-| `key in f`, key present | 151 | 147 | -3.0 % | 471 / 471 |
+| `add(key)` | 127 | 130 | +2.4 % | 409 / 432 |
+| `add(key)`, `BlockedBloomFilter` | 79 | 84 | +6.1 % | 260 / 284 |
+| `add(key)`, `CountingBloomFilter` | 167 | 181 | +8.3 % | 364 / 435 |
+| `add(key)`, `ScalableBloomFilter` | 204 | 198 | -2.9 % | 464 / 494 |
+| `add(key)`, `concurrent=True` | 283 | 281 | -0.7 % | 444 / 464 |
+| `key in f`, key present | 151 | 152 | +0.6 % | 471 / 471 |
 
-A single `add` takes more instructions than it did and about the same time on a `BloomFilter`.
-On a `BlockedBloomFilter` and a `CountingBloomFilter` it takes about 5 % longer. The cycle counts
-of two runs of the same wheel differ by up to 3 % on this laptop.
+A single `add` takes more instructions than it did. It takes 2 % longer on a `BloomFilter`, 6 %
+longer on a `BlockedBloomFilter` and 8 % longer on a `CountingBloomFilter`. On this laptop the
+six rounds read between +3.8 % and +9.1 % for the Blocked filter and between +5.1 % and +10.4 %
+for the Counting filter.
 
 Machine instructions per key, which do not vary between runs:
 
