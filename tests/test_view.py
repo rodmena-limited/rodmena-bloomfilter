@@ -242,8 +242,8 @@ def test_a_closed_view_refuses_lookups_and_keeps_its_parameters(kind):
 def test_a_view_has_nothing_that_changes_a_filter_and_does_not_travel():
     view = FilterView(BloomFilter(100).to_bytes())
     public = sorted(name for name in dir(view) if not name.startswith("_"))
-    assert public == ["capacity", "close", "closed", "contains_fixed", "contains_many", "count_fixed", "fpr", "kind",
-                      "num_bits", "seed", "size_in_bytes"]
+    assert public == ["capacity", "close", "closed", "contains_fixed", "contains_many", "contains_var", "count_fixed",
+                      "count_var", "fpr", "kind", "num_bits", "seed", "size_in_bytes"]
     import copy
     for travel in (lambda: pickle.dumps(view), lambda: copy.copy(view), lambda: copy.deepcopy(view)):
         with pytest.raises(TypeError, match=r"^RBF_E_TYPE: a FilterView cannot be copied or pickled"):

@@ -409,6 +409,21 @@ def test_a_fuzz_run_counts_only_if_it_ran_enough_and_reached_the_accepting_side(
         assert fuzz.judge_run("raw", 0, none, [], 100000).startswith("no Scalable snapshot had its stages accepted")
 
 
+def test_a_fuzz_run_over_offsets_counts_only_if_every_side_of_their_checks_was_reached():
+    import fuzz
+    log = ("stat::number_of_executed_units: 90000\n"
+           "fuzz: 90000 inputs, 5 sets of offsets accepted, 2 changed sets refused\n"
+           "fuzz: 3 changed sets were hashed\n")
+    assert fuzz.stats(log) == (90000, 5, 2)
+    assert fuzz.judge_run("var", 0, log, [], 1000) is None
+    assert fuzz.judge_run("var", 0, log, [], 90001) == "only 90000 inputs executed (need 90001)"
+    for unreached in (log.replace("5 sets", "0 sets"), log.replace("2 changed sets refused", "0 changed sets refused"),
+                      log.replace("fuzz: 3 changed", "fuzz: 0 changed"), log.split("fuzz: 3 changed")[0]):
+        assert fuzz.judge_run("var", 0, unreached, [], 1000).endswith("a side of the offsets' checks was not reached")
+    seeds = list(fuzz.var_seeds())
+    assert len(seeds) == len(set(seeds)) == 32 and {seed[0] & 1 for seed in seeds} == {0, 1}
+
+
 def test_every_planted_fuzz_defect_still_names_one_place_in_the_source():
     import fuzz
     found = {name: (ROOT / "src" / "c" / rel).read_text().count(old) for name, (rel, old, *_) in fuzz.PLANTED.items()}

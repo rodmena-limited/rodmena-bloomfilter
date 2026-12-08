@@ -118,9 +118,9 @@ def test_the_reference_names_every_public_member():
     assert all(f"## {name}" in page for name in ("BloomFilter", "BlockedBloomFilter", "CountingBloomFilter",
                                                  "ScalableBloomFilter", "FilterView"))
     # what the page says a view does not have: nothing that changes a filter, saves one or makes another
-    assert public(FilterView) & (public(BloomFilter) - {"contains_many", "contains_fixed", "count_fixed", "close",
-                                                        "closed", "capacity", "fpr", "seed", "num_bits",
-                                                        "size_in_bytes"}) == set()
+    assert public(FilterView) & (public(BloomFilter) - {"contains_many", "contains_fixed", "count_fixed",
+                                                        "contains_var", "count_var", "close", "closed", "capacity",
+                                                        "fpr", "seed", "num_bits", "size_in_bytes"}) == set()
     assert public(FilterView) - public(ScalableBloomFilter) == set()   # and nothing a filter does not have
 
 

@@ -23,6 +23,7 @@
 #include "test_stats.c"
 #include "test_view.c"
 #include "test_gate.c"
+#include "test_var.c"
 
 int main(int argc, char **argv) {
     rbf_t_filter = argc > 1 ? argv[1] : NULL;
@@ -43,6 +44,7 @@ int main(int argc, char **argv) {
     run_stats_tests();
     run_view_tests();
     run_gate_tests();
+    run_var_tests();
     printf("%d tests, %d checks, %d failures\n", rbf_t_tests, rbf_t_checks, rbf_t_fail);
     return rbf_t_fail ? 1 : 0;
 }

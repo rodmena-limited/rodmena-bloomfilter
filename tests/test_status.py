@@ -163,6 +163,7 @@ RAISES = {
     "RBF_E_OWNFILE": (own_file, False),
     "RBF_E_FULL": (full, True),
     "RBF_E_NOMEM": (without_memory, True),
+    "RBF_E_OFFSETS": (lambda box: BloomFilter(10).add_var(b"\2\0\0\0\1\0\0\0", b"abc"), False),
     "RBF_E_TYPE": (lambda box: BloomFilter(10).add(1.5), False),
     "RBF_E_ARG": (lambda box: BloomFilter(10, seed=-1), False),
     "RBF_E_BUFFER": (lambda box: BloomFilter(10).add(memoryview(b"abcdef")[::2]), False),

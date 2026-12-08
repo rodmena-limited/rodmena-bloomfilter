@@ -30,3 +30,9 @@ dev       tests/test_detach.py::test_lookups_over_more_than_4096_bytes_of_keys_r
 dev       tests/test_detach.py::test_adds_of_more_than_4096_bytes_release_it_where_a_lock_of_the_filters_own_keeps_writers_apart
 dev       tests/test_detach.py::test_one_key_longer_than_4096_bytes_is_hashed_with_the_thread_state_released
 dev       tests/test_detach.py::test_from_bytes_checks_and_copies_a_long_snapshot_with_the_thread_state_released
+wheel,dev tests/test_var.py::test_add_var_leaves_the_bytes_and_returns_the_count_update_does
+wheel,dev tests/test_var.py::test_contains_var_and_count_var_answer_as_contains_many
+wheel,dev tests/test_var.py::test_offsets_that_do_not_describe_keys_inside_the_data_are_refused_and_nothing_is_added
+wheel,dev tests/test_var.py::test_a_bad_offset_after_three_thousand_good_ones_still_adds_nothing
+wheel,dev tests/test_var.py::test_both_buffers_are_free_again_after_a_call_and_after_a_refusal
+dev       tests/test_var.py::test_more_than_4096_bytes_of_offsets_and_keys_are_worked_through_with_the_thread_state_released
