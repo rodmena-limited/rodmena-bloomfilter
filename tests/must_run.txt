@@ -36,3 +36,8 @@ wheel,dev tests/test_var.py::test_offsets_that_do_not_describe_keys_inside_the_d
 wheel,dev tests/test_var.py::test_a_bad_offset_after_three_thousand_good_ones_still_adds_nothing
 wheel,dev tests/test_var.py::test_both_buffers_are_free_again_after_a_call_and_after_a_refusal
 dev       tests/test_var.py::test_more_than_4096_bytes_of_offsets_and_keys_are_worked_through_with_the_thread_state_released
+dev       tests/test_purity.py::test_the_in_memory_api_of_every_class_makes_no_call_that_leaves_the_process
+dev       tests/test_purity.py::test_the_check_reports_what_it_is_there_to_report[a file is written]
+dev       tests/test_purity.py::test_the_check_reports_what_it_is_there_to_report[a socket is opened]
+dev       tests/test_purity.py::test_the_check_reports_what_it_is_there_to_report[a thread is started]
+wheel,dev tests/test_purity.py::test_the_extension_imports_no_socket_and_nothing_that_starts_a_thread_or_a_process

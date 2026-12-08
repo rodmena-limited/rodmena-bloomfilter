@@ -391,3 +391,37 @@ or named here.
   harness a floor of its own, measured.
 - Not shown here: the cost of the `*_var` calls was not measured. Mutation testing over
   `rbf_var.c` belongs to the heavy round (W13).
+
+### W8 (ticket #26): L14
+
+- `tests/test_purity.py` runs a program under `strace -f`. Between two markers (an `os.stat` of
+  a path that does not exist, before and after) the program makes filters of every class,
+  concurrent ones among them, and uses the whole in-memory API on each: `add` of `bytes`, `str`,
+  `int` and one key of 10,000 bytes, `update`, `contains_many`, the `*_fixed` and `*_var`
+  calls on 160,000 bytes, `to_bytes`, `from_bytes`, `copy`, pickling, `FilterView` with its
+  lookups, the estimates, `remove`, `|`, `&`, `clear` and `close`.
+- What the test allows between the markers: anonymous `mmap`, `munmap`, `mremap`, `brk`,
+  `madvise`, `mprotect`, `futex`, `sched_yield`, `clock_gettime`, `rt_sigprocmask`,
+  `rt_sigaction`, `getpid` and `gettid`. Every other call fails it, and so does an `mmap` of a
+  file. The list of files the interpreter itself may read there is empty: none was needed on
+  CPython 3.10, 3.13 or free-threaded 3.14, although the plan expected `/proc/self/status` on
+  3.14t. A unit test shows that such a file would have to be listed by its exact path and
+  could only be read.
+- The trace is of the work and not of an idle stretch: the test requires at least four
+  anonymous mappings of 2,000,000 bytes or more between the markers, which are the filters.
+- Three controls, each a test: a `save()` to a file is reported by its `pwrite64`, a socket by
+  `socket`, and a thread by `clone` or `clone3`.
+- The second half reads what the extension imports (`readelf --dyn-syms`). It imports no
+  socket call, no name lookup, `pthread_create`, `clone`, `fork`, `vfork`, `posix_spawn`,
+  `exec*`, `system`, `popen` or `dlopen`. The control reads the interpreter's own files the
+  same way and must find `socket`, `pthread_create` and a `fork` or `exec` there.
+- Planted defect `copy-looks-at-the-file-system` (one `access()` in `copy()`): detected, the purity test fails by assertion.
+- Where it runs: the four strace tests are on the must-run list for the `dev` tier only,
+  because neither wheel image has `strace`. The symbol test is on it for wheels too: both
+  images have `readelf`, and its control finds the forbidden names there.
+- Run on 8 December: all six tests pass, none skipped, on dev builds made by CPython 3.13.18,
+  3.10.22 and free-threaded 3.14.10 (GIL off) on the development host.
+- Not shown: any system other than this x86-64 Linux host and these three interpreters. The
+  file API (`create`, `open`, `save`, `load`, `flush`) is outside this requirement and does
+  file I/O. The extension imports `mmap` for it. The answer to REQ-SYS-001 is still open with
+  the kernel team.
