@@ -425,3 +425,46 @@ or named here.
   file API (`create`, `open`, `save`, `load`, `flush`) is outside this requirement and does
   file I/O. The extension imports `mmap` for it. The answer to REQ-SYS-001 is still open with
   the kernel team.
+
+### W9 (ticket #27): L3, L17, and what L2 gains
+
+- The canonical hash bytes of contract section 4 are written down once, in
+  `tests/reference/canonical.py`: 12 logical types, each with its stored width and the bytes
+  hashed. BOOL is one byte. INT32 and DATE are sign-extended and UINT32 zero-extended to 8
+  bytes, little-endian. FLOAT32 is widened to float64. Both float types hash -0.0 as +0.0 and
+  every NaN as `0x7FF8000000000000`. INT64, UINT64, TIMESTAMP and DECIMAL hash their 8 bytes,
+  STRING and BINARY their bytes. The bytes are given to the filter as a `bytes` key, never
+  with `domain="int"`.
+- `tests/fixtures/canonical_golden.json` is written by `tools/gen_golden.py` from the model in
+  `tests/reference/` and holds 88 values over the 12 types, each with its stored and its hashed
+  bytes, and per type the snapshot of a Classic and of a Blocked filter (capacity 64, rate
+  0.01, seed 0x1122334455667788) that were given the hashed bytes. Among the values: -0.0,
+  three NaN payloads, both infinities, `INT32_MIN`, `UINT64_MAX`, the empty string and strings
+  outside ASCII. `gen_golden.py --check` fails if the file is not what the model writes.
+- `tests/test_canonical.py`, 37 tests. 34 rows of hashed bytes are typed by hand from the
+  contract and compared with the fixture, so that the model is not its own witness. Each type
+  and kind gives the fixture's snapshot through `add`, `update`, `add_var` and, where the
+  width is fixed, `add_fixed`, and a `FilterView` over that snapshot finds every value. A
+  Python `int` is another key than its 8 bytes. A filter built from an INT32, DATE or UINT32
+  column answers for the same values stored 8 bytes wide, and one built from FLOAT32 answers
+  for them as FLOAT64, which is the local half of integration scenario I-5.
+- `tests/test_differential.py`: 12,000 seeded random cases compare the extension with the
+  pure-Python model, by snapshot bytes and by every answer. A case picks one of 5 kinds
+  (Classic, Blocked, Counting, Scalable of each stage kind) and one of 5 ways in (`add`,
+  `update`, `add_fixed`, `add_fixed` with `domain="int"`, `add_var`). The test counts what it
+  ran and fails below 12,000 cases, below 400 in any of the 25 cells, below 1,000 uses of any
+  special key (the empty key, one byte, the canonical bytes of NaN, -0.0, both infinities and
+  `UINT64_MAX`), below 100,000 keys given or 200,000 asked. Measured: 118,704 given and
+  251,603 asked, in about 15 s. A second test replaces the model's hash and requires the
+  comparison to fail with the case number.
+- Planted defects in `tools/degenerate_contract.py`, each failed by assertion: 4 of 4.
+  They are 8-byte items hashed as integers, one-byte items all hashed as the first, the empty
+  key of a column hashed under another seed, and the last probe left out for 20 hashes or more.
+- The fixture and the model need nothing of this library, and the 10 tests named on the
+  must-run list run in every wheel container (`xxhash` is in the wheel test requirements
+  since W1).
+- Run on 8 December: the 39 tests of the two files pass, none skipped, on dev builds made by
+  CPython 3.13.18, 3.10.22 and free-threaded 3.14.10. `gen_golden.py --check` reports a
+  mismatch when one digit of the fixture is changed.
+- Not shown: integration scenario I-5 itself, which is the integrator's. DECIMAL is covered as
+  its unscaled 8 bytes only, as the contract defines it.

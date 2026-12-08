@@ -41,3 +41,13 @@ dev       tests/test_purity.py::test_the_check_reports_what_it_is_there_to_repor
 dev       tests/test_purity.py::test_the_check_reports_what_it_is_there_to_report[a socket is opened]
 dev       tests/test_purity.py::test_the_check_reports_what_it_is_there_to_report[a thread is started]
 wheel,dev tests/test_purity.py::test_the_extension_imports_no_socket_and_nothing_that_starts_a_thread_or_a_process
+wheel,dev tests/test_canonical.py::test_the_fixture_has_the_twelve_types_and_the_values_the_contract_names
+wheel,dev tests/test_canonical.py::test_the_bytes_hashed_are_those_of_the_contract_typed_here_by_hand
+wheel,dev tests/test_canonical.py::test_the_bytes_of_a_type_give_the_fixtures_snapshot_through_every_way_in[INT32-classic]
+wheel,dev tests/test_canonical.py::test_the_bytes_of_a_type_give_the_fixtures_snapshot_through_every_way_in[FLOAT64-blocked]
+wheel,dev tests/test_canonical.py::test_the_bytes_of_a_type_give_the_fixtures_snapshot_through_every_way_in[STRING-classic]
+wheel,dev tests/test_canonical.py::test_a_filter_built_for_a_four_byte_column_answers_once_the_column_is_eight_bytes_wide[INT32-classic]
+wheel,dev tests/test_canonical.py::test_a_filter_built_for_a_float32_column_answers_the_same_values_as_float64[blocked]
+wheel,dev tests/test_canonical.py::test_the_model_writes_the_fixture_and_the_encoder_refuses_what_is_no_value
+wheel,dev tests/test_differential.py::test_twelve_thousand_random_cases_agree_with_the_model_and_are_counted
+wheel,dev tests/test_differential.py::test_the_comparison_fails_when_the_two_sides_differ
