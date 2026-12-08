@@ -45,8 +45,11 @@ def test_every_class_has_a_row_and_a_lock_free_filter_costs_more_cycles_than_a_p
     for name, row in rows.items():
         assert 20 < row["cycles"] < 5000 and 50 < row["instructions"] < 5000, (name, row)
         assert row["clean"] > 0.5, (name, row)
-    # the atomic OR of a concurrent filter is a locked instruction for every bit: the tool can see a lock
-    assert rows["add concurrent"]["cycles"] > rows["add"]["cycles"] * 1.2, rows
+    # The atomic OR of a concurrent filter is a locked instruction for every bit, and a default filter
+    # sets seven: the tool can see a lock. Until 8 December this asked for 1.2 times the cycles of a
+    # plain add, which holds for an optimised build. The coverage build is not one: a plain add cost
+    # 1,012 cycles there and the seven locks 151 more.
+    assert rows["add concurrent"]["cycles"] > rows["add"]["cycles"] + 60, rows
 
 
 def test_single_adds_beside_a_bulk_add_are_counted_and_no_thread_is_left():

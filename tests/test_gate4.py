@@ -7,6 +7,9 @@ tools/degenerate.py have something to fail: a filter whose writers are not kept 
 with other bytes than the one a single thread makes.
 """
 import importlib.util
+import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -17,6 +20,7 @@ spec = importlib.util.spec_from_file_location("gate4", Path(__file__).parent.par
 gate4 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate4)
 
+USUAL = sys.getswitchinterval()        # read before any test has run
 WRITERS = {"classic": (BloomFilter, False), "classic-concurrent": (BloomFilter, True),
            "blocked": (BlockedBloomFilter, False), "blocked-concurrent": (BlockedBloomFilter, True),
            "counting": (CountingBloomFilter, False)}
@@ -139,3 +143,38 @@ def test_a_round_whose_writers_outlive_the_deadline_says_how_far_they_got(monkey
     assert gate4.views_scenario(seconds=0.2, threads=4)["ok"] is True
     assert "gate4: " not in capfd.readouterr().err  # a scenario that passed prints nothing
 
+
+
+def crews_at_work():
+    return [t for t in threading.enumerate() if t.daemon]
+
+
+def wait_for_the_crews():
+    deadline = time.monotonic() + 120
+    while crews_at_work() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert crews_at_work() == []
+
+
+def test_a_round_that_outlives_its_deadline_leaves_the_switch_interval_as_it_found_it(monkeypatch, capfd):
+    """A scenario runs with a switch interval of 0.5 ms. A round of writers is a crew started by a
+    thread of another crew, and each crew put back the interval it had found. When the outer crew
+    gave up at the deadline it put back the usual 5 ms. The round ended later and put back the
+    0.5 ms it had found, for every test that came after. In the heavy round of 8 December a pacing
+    test then measured an update against Python code that changed threads ten times as often."""
+    wait_for_the_crews()                            # the test above leaves writers at work
+    assert sys.getswitchinterval() == USUAL
+    real = gate4.add_range
+
+    def slow(f, method, start, n):
+        time.sleep(0.05)
+        return real(f, method, start, n)
+
+    monkeypatch.setattr(gate4, "add_range", slow)
+    monkeypatch.setattr(gate4, "GRACE", -3.5)
+    out = gate4.writers_scenario(CountingBloomFilter, False, seconds=2.0, threads=16)
+    assert out["hung"] >= 1, out
+    assert crews_at_work() != []                    # the round goes on after its scenario has answered
+    wait_for_the_crews()
+    assert sys.getswitchinterval() == USUAL
+    capfd.readouterr()

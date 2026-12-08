@@ -107,9 +107,19 @@ def test_the_pace_stays_within_half_a_millisecond_and_a_tenth_of_a_second(switch
 
 @needs_hooks
 def test_a_short_call_does_not_pause():
+    """A call pauses when it has had the GIL for one and a half switch intervals, 7.5 ms as a rule.
+    Until 8 December this asserted that 200 calls of 2,000 keys made no pause at all. Under ASan on a
+    CI node three of them were kept off the processor for longer than that and paused, as they should
+    (pipeline 8863). So every call is timed, and the ones that were over in time must not have paused."""
     f = BloomFilter(100_000)
-    pauses, _ = pauses_of(lambda: [f.update(range(2000)) for _ in range(200)])
-    assert pauses == 0
+    pace, short = 1.5 * sys.getswitchinterval(), 0
+    for _ in range(200):
+        before, start = _ext._t_pauses(), time.perf_counter()
+        f.update(range(2000))
+        if time.perf_counter() - start < pace:
+            short += 1
+            assert _ext._t_pauses() == before
+    assert short >= 100, f"only {short} of 200 calls of 2,000 keys were over within {pace * 1000:.1f} ms"
 
 
 @needs_hooks
