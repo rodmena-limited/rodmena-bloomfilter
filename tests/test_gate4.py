@@ -16,6 +16,7 @@ import pytest
 
 from rodmena_bloomfilter import BlockedBloomFilter, BloomFilter, CountingBloomFilter, ScalableBloomFilter
 
+sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))     # gate4 imports gate4_crew from there
 spec = importlib.util.spec_from_file_location("gate4", Path(__file__).parent.parent / "tools" / "gate4.py")
 gate4 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate4)

@@ -38,6 +38,8 @@ import tempfile
 import threading
 import time
 
+from gate4_crew import Crew, take_stuck
+
 from rodmena_bloomfilter import (
     BlockedBloomFilter,
     BloomFilter,
@@ -50,71 +52,13 @@ from rodmena_bloomfilter import (
 GRACE = 30          # seconds a thread may outlive its deadline
 PIECE = 16_384      # keys per add_fixed call of a "fixed" writer: 128 KiB, far above the 4096 bytes that detach
 SMALL = 512         # keys per call of a "small" writer: 4096 bytes exactly, which do not
-SWITCH = 0.0005     # the interpreter's switch interval while a scenario runs: ten times the usual hand-overs
 METHODS = ("fixed", "fixed", "fixed", "small", "update", "add")
-STUCK = []          # the threads that outlived their deadline, and where they were (Crew.run, take_stuck)
 HAS_F_NIBBLE = bytes(1 if (b & 15) == 15 or (b >> 4) == 15 else 0 for b in range(256))
 
 
 def int_block(start, n):
     """n consecutive ints as 8-byte little-endian items: the input of *_fixed(domain='int')."""
     return array.array("q", range(start, start + n)).tobytes()
-
-
-AT_WORK, AT_WORK_LOCK = [], threading.Lock()    # the interval each crew at work found, the first one's at 0
-
-
-class Crew:
-    """Threads that start together; what they raise and whether they stopped in time is kept."""
-
-    def __init__(self):
-        self.threads, self.errors, self.barrier = [], [], None
-
-    def add(self, job, *args):
-        name = getattr(job, "__name__", "job")
-        self.threads.append(threading.Thread(target=self._run, args=(job, args), daemon=True, name=name))
-
-    def _run(self, job, args):
-        try:
-            self.barrier.wait(60)
-            job(*args)
-        except BaseException as exc:  # reported by the scenario, in its own thread
-            self.errors.append(f"{type(exc).__name__}: {exc}")
-
-    def run(self, deadline, grace=None):
-        """Start every thread and wait for them. Returns how many were still running `grace`
-        (GRACE) seconds after the deadline, and notes for each the calls it was in."""
-        grace = GRACE if grace is None else grace
-        self.barrier = threading.Barrier(len(self.threads))
-        with AT_WORK_LOCK:  # a crew inside another's thread can end after it: the last one puts the interval back
-            AT_WORK.append(sys.getswitchinterval())
-            sys.setswitchinterval(SWITCH)
-        try:
-            for t in self.threads:
-                t.start()
-            for t in self.threads:
-                t.join(max(0.0, deadline + grace - time.monotonic()))
-        finally:
-            with AT_WORK_LOCK:
-                usual = AT_WORK.pop()  # of the last crew to end this is the first one's: what was usual
-                if not AT_WORK:
-                    sys.setswitchinterval(usual)
-        alive = [t for t in self.threads if t.is_alive()]
-        frames = sys._current_frames()
-        for t in alive:
-            frame, calls = frames.get(t.ident), []
-            while frame is not None and len(calls) < 6:
-                calls.append(f"{frame.f_code.co_name}:{frame.f_lineno}")
-                frame = frame.f_back
-            STUCK.append(f"{t.name}: " + " < ".join(calls))
-        return len(alive)
-
-
-def take_stuck():
-    """The threads noted by Crew.run since the last call, each as 'job: innermost call:line < its caller ...'."""
-    noted = STUCK[:]
-    STUCK.clear()
-    return noted
 
 
 def told(out):
@@ -213,7 +157,7 @@ def writers_scenario(cls, concurrent, seconds, threads, per_writer=2 * PIECE):
                 out["bad_snapshots"] += bad
 
         def writers_then_stop(crew_of_writers, stop=stop, done=done, written=written):
-            hung = crew_of_writers.run(deadline + seconds)  # a round that began is finished
+            hung = crew_of_writers.run(deadline + seconds, GRACE)  # a round that began is finished
             if hung:  # slow or stopped: the pieces finished and the keys written now, and two seconds on
                 first = len(done), sum(written)
                 time.sleep(2.0)
@@ -230,7 +174,7 @@ def writers_scenario(cls, concurrent, seconds, threads, per_writer=2 * PIECE):
         for _ in range(n_snappers):
             crew.add(snapper)
         crew.add(writers_then_stop, inner)
-        out["hung"] += crew.run(deadline + seconds)
+        out["hung"] += crew.run(deadline + seconds, GRACE)
         if out["hung"]:  # writers_then_stop gave up at the same moment: what it found is in `out` before that is read
             crew.threads[-1].join(5)
         out["errors"] += crew.errors
@@ -290,7 +234,7 @@ def scalable_scenario(seconds, threads, kind="classic", cap=1_500_000):
             out["bad_snapshots"] += bad
 
     def writers_then_stop(inner):
-        out["hung"] += inner.run(deadline)
+        out["hung"] += inner.run(deadline, GRACE)
         stop.set()
         out["errors"] += inner.errors
 
@@ -302,7 +246,7 @@ def scalable_scenario(seconds, threads, kind="classic", cap=1_500_000):
     for _ in range(n_snappers):
         crew.add(snapper)
     crew.add(writers_then_stop, inner)
-    out["hung"] += crew.run(deadline)
+    out["hung"] += crew.run(deadline, GRACE)
     out["errors"] += crew.errors
     if not out["hung"]:
         out["keys"] = sum(n for _, n in done)
@@ -350,7 +294,7 @@ def views_scenario(seconds, threads, keys=50_000):
     crew = Crew()
     for i in range(threads):
         crew.add(asker, i)
-    out["hung"] = crew.run(deadline)
+    out["hung"] = crew.run(deadline, GRACE)
     out["errors"] = crew.errors
     out["stuck"] = take_stuck()
     out["ok"] = out["calls"] > 0 and out["wrong"] == out["hung"] == 0 and not out["errors"]
@@ -435,7 +379,7 @@ def churn_scenario(cls, concurrent, seconds, threads, keys=20_000):
     for i in range(threads - 1):
         crew.add(worker, i)
     crew.add(closer)
-    out["hung"] = crew.run(deadline)
+    out["hung"] = crew.run(deadline, GRACE)
     out["errors"] = crew.errors
     for name in os.listdir(scratch):
         os.unlink(os.path.join(scratch, name))
