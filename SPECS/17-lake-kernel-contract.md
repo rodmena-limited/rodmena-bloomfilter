@@ -494,3 +494,42 @@ or named here.
   the hash check and each test that reads the Blocked files.
 - Not shown: files written by 1.0.0 on musl or by another Python version. The format has no
   field that depends on either.
+
+### W11 (ticket #29): L16, and the pipeline for the house CI
+
+- The corpus is committed: `tests/fuzz/corpus/<harness>/` for the five harnesses (raw 45,
+  sealed 86, fields 185, view 230 and var 133 inputs: 679 files, 49,904 bytes). A run starts
+  from the seeds `tools/fuzz.py` builds and from these files. With `--keep`, libFuzzer's
+  `-merge=1` reduces what the run found to the inputs that add coverage and writes them back
+  as `kept-*` files, which a person then commits. The input behind the correction of the var
+  harness (W7) is among them.
+- Each harness has a floor of inputs per second, a quarter of what was measured on 8 December
+  with the five harnesses together on four loaded cores (raw 1,980, sealed 1,940, fields 730,
+  view 1,420, var 35,900 per second). A run that executes fewer inputs than its floor times
+  its seconds fails, so a harness that stalls or exits at once is not counted as a clean run.
+- `make fuzz-pr`: one planted defect per harness is found first (`control
+  --one-per-harness`), then 60 s. `make fuzz-nightly`: every planted defect, then 3,600 s with
+  `--keep`. `make fuzz-pr` on the dev machine, 8 December: 5 of 5 planted defects found, then
+  raw 150,924, sealed 144,403, fields 57,009, view 105,441 and var 2,298,636 inputs in 60 s
+  with nothing reported. A run given a floor it cannot reach is reported as failed.
+- `.rodmena/ci.yml` is the definition for the house CI, written from its guide at
+  `https://ci.rodmena.co.uk/llms.txt`: the suite on CPython 3.12, 3.13 (with gate 4 for 10 s)
+  and 3.14, each on a dev build with the wheel tier of the must-run list, the sanitizer build,
+  and `fuzz-pr` on each push; `fuzz-nightly` and the ThreadSanitizer run of the binding on a
+  schedule, 01:30 UTC on `main`, with the corpus and logs as artifacts. `tools/ci_tools.sh`
+  installs the packages a job names, since the CI images have neither make nor clang. No job publishes or
+  deploys.
+- `tests/test_ci.py`: every `make` target and tool the definition names exists; it uses only
+  the keys the guide lists; nothing in it uploads or publishes; and there is no
+  `.github/workflows`. `tests/test_tools.py` checks that every harness has a corpus directory
+  with inputs and a floor.
+- The sdist now carries the `Makefile`, the corpus and `.rodmena/ci.yml`. A trial sdist has
+  965 entries, the 679 corpus files among them.
+- **Not shown, and this is the larger part:** the definition has run nowhere. Onboarding a
+  repository and validating a definition are done by an operator on the conductor host. The
+  request goes to `ci-conductor-dd94c8` over AgentBus once this is pushed, and its thread and
+  the answer are recorded on ticket #29. The file parses as YAML and passes `tests/test_ci.py`,
+  which is this repository's reading of the guide and not the conductor's validator. Until the
+  repository is enabled, a push builds nothing there, and the 60 s and 3,600 s runs happen
+  only when someone runs the two make targets. The 3,600 s run for this release is part of
+  the heavy round (W13). The nightly corpus is merged back by hand.

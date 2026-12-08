@@ -1,0 +1,139 @@
+version: 1
+
+# rodmena-bloomfilter on the house CI (https://ci.rodmena.co.uk). Tests only: a release is made by
+# hand from RELEASE.md and nothing here builds or uploads one.
+#
+# Every job calls the Makefile, which is what a developer runs. The images have no make and no
+# clang, so tools/ci_tools.sh installs them first.
+#
+# Each push and pull request: the suite on three interpreters, the sanitizer build, and 60 s of
+# fuzzing per harness from the committed corpus (SPEC 17 L16; contract gate 3).
+# Each night on main: 3600 s of fuzzing per harness, and gate 4 under ThreadSanitizer (L11).
+# The nightly corpus is stored as an artifact. A person commits it: a job has no write access.
+#
+# Not here: the wheels (podman on a release machine, RELEASE.md), the mutation and planted-defect
+# rounds (hours; run before a release), anything on aarch64.
+
+concurrency:
+  group: "rodmena-bloomfilter-${{ ref }}"
+  cancel_in_progress: true
+
+schedules:
+  - {cron: "30 1 * * *", branch: main}
+
+jobs:
+  suite-312:
+    name: "Suite, CPython 3.12"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.12
+    timeout_minutes: 30
+    resources: {cpu: 2, memory_mb: 2048}
+    steps:
+      - name: "Tools"
+        run: sh tools/ci_tools.sh make
+      - name: "Environment"
+        run: sh tools/ci_tools.sh --venv
+      - name: "C harness"
+        run: make test-c
+      - name: "Lint"
+        run: uv tool run ruff check .
+      - name: "Line cap and assertion density"
+        run: make gates
+      - name: "Suite on the dev build"
+        run: RBF_REQUIRE=wheel make test-py
+      - name: "Stubs"
+        run: PYTHONPATH=src .venv/bin/python -m mypy.stubtest rodmena_bloomfilter
+
+  suite-313:
+    name: "Suite, CPython 3.13"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.13
+    timeout_minutes: 30
+    resources: {cpu: 2, memory_mb: 2048}
+    steps:
+      - name: "Tools"
+        run: sh tools/ci_tools.sh make
+      - name: "Environment"
+        run: sh tools/ci_tools.sh --venv
+      - name: "C harness"
+        run: make test-c
+      - name: "Suite on the dev build"
+        run: RBF_REQUIRE=wheel make test-py
+      - name: "Gate 4 for 10 s a scenario"
+        run: make gate4 GATE4_SECONDS=10
+
+  suite-314:
+    name: "Suite, CPython 3.14"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 30
+    resources: {cpu: 2, memory_mb: 2048}
+    steps:
+      - name: "Tools"
+        run: sh tools/ci_tools.sh make
+      - name: "Environment"
+        run: sh tools/ci_tools.sh --venv
+      - name: "C harness"
+        run: make test-c
+      - name: "Suite on the dev build"
+        run: RBF_REQUIRE=wheel make test-py
+
+  sanitize:
+    name: "ASan and UBSan"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.13
+    timeout_minutes: 40
+    resources: {cpu: 2, memory_mb: 4096}
+    steps:
+      - name: "Tools"
+        run: sh tools/ci_tools.sh make clang libclang-rt-dev binutils
+      - name: "Environment"
+        run: sh tools/ci_tools.sh --venv
+      - name: "C harness and suite under the sanitizers"
+        run: make sanitize
+
+  fuzz-pr:
+    name: "Fuzz, 60 s a harness"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.13
+    timeout_minutes: 30
+    resources: {cpu: 4, memory_mb: 4096}
+    steps:
+      - name: "Tools"
+        run: sh tools/ci_tools.sh make clang libclang-rt-dev
+      - name: "Environment"
+        run: sh tools/ci_tools.sh --venv
+      - name: "A planted defect per harness, then 60 s each"
+        run: make fuzz-pr
+
+  fuzz-nightly:
+    name: "Fuzz, 3600 s a harness"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.13
+    when: {events: [schedule]}
+    timeout_minutes: 90
+    resources: {cpu: 4, memory_mb: 4096}
+    artifacts:
+      - tests/fuzz/corpus
+      - out/fuzz/raw.log
+      - out/fuzz/sealed.log
+      - out/fuzz/fields.log
+      - out/fuzz/view.log
+      - out/fuzz/var.log
+    steps:
+      - name: "Tools"
+        run: sh tools/ci_tools.sh make clang libclang-rt-dev
+      - name: "Environment"
+        run: sh tools/ci_tools.sh --venv
+      - name: "A planted defect per harness, then 3600 s each"
+        run: make fuzz-nightly
+
+  tsan-nightly:
+    name: "Gate 4 under ThreadSanitizer"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.13
+    when: {events: [schedule]}
+    timeout_minutes: 90
+    resources: {cpu: 4, memory_mb: 6144}
+    steps:
+      - name: "Tools"
+        run: sh tools/ci_tools.sh make clang libclang-rt-dev xz-utils zlib1g-dev libffi-dev
+      - name: "Environment"
+        run: sh tools/ci_tools.sh --venv
+      - name: "A free-threaded CPython built with ThreadSanitizer"
+        run: .venv/bin/python tools/tsan_python.py build
+      - name: "Two planted races, then gate 4 for 10 s a scenario"
+        run: make tsan-py GATE4_SECONDS=10

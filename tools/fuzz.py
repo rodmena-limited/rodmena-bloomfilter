@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
 """Fuzz the decoders (H7) and show that the fuzzing can find something (H8).
 
-usage: fuzz.py run [--seconds N] [--min-inputs N]
+usage: fuzz.py run [--seconds N] [--min-inputs N] [--keep]
        fuzz.py control [name ...]         (no names: every planted defect)
+       fuzz.py control --one-per-harness  (the first planted defect of each harness: five)
 
 run      builds the three harnesses of tests/fuzz/fuzz_decode.c (raw, sealed, fields), the one of
          tests/fuzz/fuzz_view.c (view) and the one of tests/fuzz/fuzz_var.c (var) and runs each for
-         N seconds on a fresh copy of the seed corpus plus tests/fuzz/regressions/. It passes only
-         if libFuzzer exits 0, no artifact was written, at least --min-inputs inputs were executed
-         and the harness reports that its accepting side was reached (a snapshot, a live image and
-         a Scalable snapshot; for view: a view, and one over a Scalable snapshot; for var: offsets
-         accepted, and offsets changed afterwards both refused and hashed): a run that reached
-         nothing proves nothing.
+         N seconds on a working copy of the corpus: the generated seeds, tests/fuzz/regressions/
+         and the committed corpus tests/fuzz/corpus/<harness>/. It passes only if libFuzzer exits
+         0, no artifact was written, at least the floor of inputs was executed (--min-inputs, or
+         FLOOR_PER_SECOND of the harness times N) and the harness reports that its accepting side
+         was reached (a snapshot, a live image and a Scalable snapshot; for view: a view, and one
+         over a Scalable snapshot; for var: offsets accepted, and offsets changed afterwards both
+         refused and hashed): a run that reached nothing proves nothing.
+         --keep: after a clean run, the inputs that reach code the committed corpus does not are
+         added to tests/fuzz/corpus/<harness>/ (libFuzzer -merge=1). Commit them: the next run
+         starts from what this one learned.
 control  breaks one line of a copy of the core under out/fuzz/planted/, builds the named harness
          from the copy and runs it: the defect must be reported within its budget, with the kind
          of report named here. The working tree is not touched.
+
+`make fuzz-pr` is control --one-per-harness, then run --seconds 60. `make fuzz-nightly` is the same
+control, then run --seconds 3600 --keep.
 """
 import argparse
 import pathlib
@@ -27,8 +35,14 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "out" / "fuzz"
 REGRESSIONS = ROOT / "tests" / "fuzz" / "regressions"
+CORPUS = ROOT / "tests" / "fuzz" / "corpus"          # committed, one directory a harness, grown by run --keep
 HARNESSES = ("raw", "sealed", "fields", "view", "var")
 RECIPE_FED = ("fields", "view")  # read a recipe (fz_build), not an image
+# Inputs a second a harness must at least execute for its run to count. A quarter of what the five
+# together did on four loaded cores of the development machine (FLOOR_MEASURED), so that a slower
+# host passes and a harness that stalls does not.
+FLOOR_MEASURED = {"raw": 1980, "sealed": 1940, "fields": 730, "view": 1420, "var": 35900}    # 8 December 2026
+FLOOR_PER_SECOND = {name: rate // 4 for name, rate in FLOOR_MEASURED.items()}
 VAR = "core/rbf_var.c"
 FORMAT, SNAPFILE = "core/rbf_format.c", "core/rbf_snapfile.c"
 # A read outside the image (near: a red zone; far: unmapped memory), and an index outside a table.
@@ -142,7 +156,7 @@ def var_seeds():
 
 
 def corpus(directory, harness):
-    """A fresh corpus: the generated seeds and the committed regression inputs."""
+    """A working corpus: the generated seeds, the committed regression inputs and the committed corpus."""
     fresh(directory)
     if harness == "var":
         for n, seed in enumerate(var_seeds()):
@@ -157,7 +171,23 @@ def corpus(directory, harness):
     if REGRESSIONS.is_dir():
         for item in sorted(REGRESSIONS.iterdir()):
             shutil.copy(item, directory / f"regression-{item.name}")
+    if (CORPUS / harness).is_dir():
+        for item in sorted(CORPUS.joinpath(harness).iterdir()):
+            shutil.copy(item, directory / f"kept-{item.name}")
     return directory
+
+
+def keep(name, working):
+    """Add to the committed corpus of a harness what `working` reaches and it does not. Returns
+    (files added, files there now); raises SystemExit if libFuzzer's merge fails."""
+    kept = CORPUS / name
+    kept.mkdir(parents=True, exist_ok=True)
+    before = {path.name for path in kept.iterdir()}
+    merged = sh([str(OUT / f"fuzz_{name}"), "-merge=1", f"-max_len={MAX_LEN[name]}", str(kept), str(working)])
+    if merged.returncode != 0:
+        raise SystemExit(f"{name}: the corpus could not be merged\n{merged.stderr[-1500:]}")
+    after = {path.name for path in kept.iterdir()}
+    return len(after - before), len(after)
 
 
 # The longest input each harness is given. A recipe is 6 bytes and up to three edits of 10: what
@@ -210,7 +240,12 @@ def judge_run(name, code, text, artifacts, min_inputs):
     return None
 
 
-def run(seconds, min_inputs):
+def floor(name, seconds, min_inputs):
+    """The inputs a harness must execute in a run of `seconds`."""
+    return FLOOR_PER_SECOND[name] * seconds if min_inputs is None else min_inputs
+
+
+def run(seconds, min_inputs, keeping=False):
     built = sh(["make", "-s", *(f"out/fuzz/fuzz_{name}" for name in HARNESSES), "out/fuzz/seeds"])
     if built.returncode != 0:
         raise SystemExit(f"the fuzz harnesses do not build\n{built.stderr[-1500:]}")
@@ -224,7 +259,7 @@ def run(seconds, min_inputs):
     for name, (process, artifacts, log) in jobs.items():
         code = process.wait()
         text = log.read_text(errors="replace")
-        why = judge_run(name, code, text, sorted(p.name for p in artifacts.iterdir()), min_inputs)
+        why = judge_run(name, code, text, sorted(p.name for p in artifacts.iterdir()), floor(name, seconds, min_inputs))
         inputs, snapshots, lives = stats(text)
         reached = (f"{snapshots} views accepted, {lives} of them over Scalable snapshots" if name == "view"
                    else f"{snapshots} sets of offsets accepted, {lives} changed sets refused" if name == "var"
@@ -233,7 +268,16 @@ def run(seconds, min_inputs):
               + (f" - {why}; see {log.relative_to(ROOT)}" if why else ""))
         failed = failed or why is not None
     print(f"fuzz: {'FINDINGS' if failed else 'nothing reported'} ({seconds} s per harness)")
+    if keeping and not failed:
+        for name in HARNESSES:
+            added, total = keep(name, OUT / f"corpus-{name}")
+            print(f"kept {name}: {added} new input(s), {total} in {(CORPUS / name).relative_to(ROOT)}")
     return 1 if failed else 0
+
+
+def one_per_harness():
+    """The first planted defect of each harness, in the order of HARNESSES."""
+    return [next(name for name, entry in PLANTED.items() if entry[3] == harness) for harness in HARNESSES]
 
 
 def control(name, commands):
@@ -267,13 +311,17 @@ def main(argv):
     sub = ap.add_subparsers(dest="mode", required=True)
     one = sub.add_parser("run")
     one.add_argument("--seconds", type=int, default=120)
-    one.add_argument("--min-inputs", type=int, default=100000)
+    one.add_argument("--min-inputs", type=int, default=None)
+    one.add_argument("--keep", action="store_true")
     two = sub.add_parser("control")
     two.add_argument("names", nargs="*")
+    two.add_argument("--one-per-harness", action="store_true")
     a = ap.parse_args(argv[1:])
     if a.mode == "run":
-        return run(a.seconds, a.min_inputs)
-    names = a.names or list(PLANTED)
+        return run(a.seconds, a.min_inputs, a.keep)
+    if a.one_per_harness and a.names:
+        raise SystemExit("control: give names or --one-per-harness, not both")
+    names = one_per_harness() if a.one_per_harness else a.names or list(PLANTED)
     unknown = [n for n in names if n not in PLANTED]
     if unknown:
         raise SystemExit(f"unknown defect(s): {unknown}; known: {list(PLANTED)}")

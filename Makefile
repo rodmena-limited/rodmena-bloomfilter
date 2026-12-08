@@ -17,7 +17,7 @@ TMP      := --basetemp=out/pytest-tmp
 PYINC    := -isystem $(shell $(PY) -c "import sysconfig; print(sysconfig.get_paths()['include'])")
 CSOURCES := $(shell find src/c tests/c tests/fuzz -name '*.[ch]' -o -name '*.inc')
 
-.PHONY: dev test test-c test-py gates lint coverage sanitize tsan gate4 tsan-py analyze valgrind mutate degenerate degenerate-c fuzz fuzz-control sdist wheels
+.PHONY: dev test test-c test-py gates lint coverage sanitize tsan gate4 tsan-py analyze valgrind mutate degenerate degenerate-c fuzz fuzz-control fuzz-pr fuzz-nightly sdist wheels
 
 # The dev build always recompiles: the same output file is shared with the
 # coverage and sanitizer flavours, so a stale object would go unnoticed.
@@ -165,6 +165,17 @@ fuzz:
 # H8: planted decoder defects must be found, each by its harness, within its budget.
 fuzz-control:
 	$(PY) tools/fuzz.py control $(FUZZARGS)
+
+# SPEC 17 L16, as CI runs it. Each first shows that planted defects are found: one per harness
+# before the 60 s of fuzz-pr, all of them before the 3600 s of fuzz-nightly. Both start from the
+# committed corpus. fuzz-nightly adds what the run learned to tests/fuzz/corpus/ for a person to commit.
+fuzz-pr:
+	$(PY) tools/fuzz.py control --one-per-harness
+	$(PY) tools/fuzz.py run --seconds 60
+
+fuzz-nightly:
+	$(PY) tools/fuzz.py control
+	$(PY) tools/fuzz.py run --seconds 3600 --keep
 
 # Release artifacts. Wheels are built FROM THE SDIST, never from the working
 # tree: the tree may hold stale build output, and this proves the sdist is complete.
