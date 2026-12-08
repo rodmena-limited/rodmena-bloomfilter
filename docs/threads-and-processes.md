@@ -59,7 +59,16 @@ was worked through there with the GIL held.
 
 Before CPython 3.13 the GIL is what keeps two adds to a default filter apart, which is why
 `add_fixed` and `add_var` on such a filter keep it there. From 3.13 the filter has a lock of its
-own for its writers, and they take it for 256 keys at a time.
+own, and a buffer add that works without the GIL takes it for 256 keys at a time. A call made
+with the GIL held takes no lock while no buffer add is at work on the same filter.
+
+When another thread writes to a default filter that a buffer add is working on, the buffer add
+takes the GIL back within 256 keys and goes on under it. The two threads then share the GIL as
+they did in 1.0.0. After four of its pauses the buffer add leaves the GIL again. Each further
+time it is called back within the same call it stays twice as long, up to 64 pauses. Measured
+with the CPython 3.13 wheel on a 4-core laptop, one thread adding single keys beside a thread
+adding a million keys at a time managed 1.58 million adds a second, and 1.79 million with 1.0.0.
+Writers that should add on several cores at the same time need a `concurrent=True` filter.
 
 The other calls keep the GIL while they run. A long `update` or `contains_many` pauses about
 every 1.5 switch intervals, which is 7.5 ms with Python's default setting, to let waiting threads

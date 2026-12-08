@@ -837,10 +837,24 @@ What happened and what was run:
   built, it takes the 432 instructions and 130.5 cycles of the table. `rbf_filter_add_pairs`
   is now marked `noinline`, which keeps the third. Why the second was slower with fewer
   instructions was not found out.
-- Not measured: the wheel with `noinline` in a quiet session. Its functions have the sizes
-  and its rows the instruction counts of the wheel in the table. Its cycle run was spoiled
-  by another job on the laptop: one row ranged from 93 to 251 cycles within a run. The
-  release wheel is measured again with `bench/single_call.py` in W13.
+- The trial wheel with `noinline` has functions of the same sizes and rows with the same
+  instruction counts as the wheel in the table. Its first cycle run was spoiled by another
+  job on the laptop, in which one row ranged from 93 to 251 cycles within a run. Measured
+  again with `bench/single_call.py` after that job had ended, in three rounds against
+  1.0.0, the medians were `add` 128.6 and 129.2 cycles (+0.5 %), Blocked 78.2 and 82.6
+  (+5.6 %), Counting 167.6 and 177.1 (+5.7 %), Scalable 201.0 and 196.4 (-2.3 %),
+  `concurrent=True` 287.1 and 281.4 (-2.0 %) and a lookup 151.1 and 146.6 (-3.0 %). The
+  single rounds of the Blocked row read +5.9 %, +12.3 % and -5.4 %, so one round of three
+  was over the bound and the median is under it. The release wheel is measured again in
+  W13.
+- Single adds beside a bulk add on that trial wheel against the 1.0.0 wheel, with
+  `bench/beside_bulk.py`, two runs of 3 s each in turn. Classic with one thread: 1,797,095
+  and 1,776,715 adds a second with 1.0.0, 1,593,339 and 1,565,227 with the trial, which is
+  88 %. Classic with four threads: 2,675,701 and 2,392,236 against 2,540,376 and 2,676,658.
+  Counting with one thread: 1,311,580 and 1,330,916 against 1,264,881 and 1,248,136, which
+  is 95 %. Counting with four: 1,967,801 and 1,787,522 against 1,868,425 and 1,681,229.
+  The first build of 1.1.0, run in the same session, managed 34,225 for Classic and 6,794
+  for Counting with one thread. L22 asks for 70 %.
 - Not under test: that the pauses a called-back bulk add sits through double from 4 to 64,
   and that a called-back bulk add calls no other bulk add back. Both are in the code and
   were read, and no test fails without them.
