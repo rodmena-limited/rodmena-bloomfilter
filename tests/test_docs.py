@@ -14,7 +14,13 @@ import sys
 import pytest
 
 import rodmena_bloomfilter
-from rodmena_bloomfilter import BlockedBloomFilter, BloomFilter, CountingBloomFilter, ScalableBloomFilter
+from rodmena_bloomfilter import (
+    BlockedBloomFilter,
+    BloomFilter,
+    CountingBloomFilter,
+    FilterView,
+    ScalableBloomFilter,
+)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
@@ -89,7 +95,7 @@ def section(page, heading):
 
 def test_the_reference_names_every_public_member():
     page = PAGES["api-reference"]
-    for cls in (BloomFilter, ScalableBloomFilter):
+    for cls in (BloomFilter, ScalableBloomFilter, FilterView):
         text = section(page, cls.__name__)
         missing = sorted(name for name in public(cls) if not re.search(rf"\b{name}\b", text))
         assert missing == [], (cls.__name__, missing)
@@ -108,9 +114,14 @@ def test_the_reference_names_every_public_member():
     assert set(rodmena_bloomfilter.__all__) - {"__version__"} == {
         "BloomFilter", "BlockedBloomFilter", "CountingBloomFilter", "ScalableBloomFilter",
         "CorruptFilterError", "ReadOnlyError", "LockedError", "BufferContractError", "FilterStateError",
-        "WIRE_VERSION"}
+        "WIRE_VERSION", "FilterView"}
     assert all(f"## {name}" in page for name in ("BloomFilter", "BlockedBloomFilter", "CountingBloomFilter",
-                                                 "ScalableBloomFilter"))
+                                                 "ScalableBloomFilter", "FilterView"))
+    # what the page says a view does not have: nothing that changes a filter, saves one or makes another
+    assert public(FilterView) & (public(BloomFilter) - {"contains_many", "contains_fixed", "count_fixed", "close",
+                                                        "closed", "capacity", "fpr", "seed", "num_bits",
+                                                        "size_in_bytes"}) == set()
+    assert public(FilterView) - public(ScalableBloomFilter) == set()   # and nothing a filter does not have
 
 
 def message_of(call):

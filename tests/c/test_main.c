@@ -21,6 +21,7 @@
 #include "test_counting.c"
 #include "test_scalable.c"
 #include "test_stats.c"
+#include "test_view.c"
 
 int main(int argc, char **argv) {
     rbf_t_filter = argc > 1 ? argv[1] : NULL;
@@ -39,6 +40,7 @@ int main(int argc, char **argv) {
     run_counting_tests();
     run_scalable_tests();
     run_stats_tests();
+    run_view_tests();
     printf("%d tests, %d checks, %d failures\n", rbf_t_tests, rbf_t_checks, rbf_t_fail);
     return rbf_t_fail ? 1 : 0;
 }
