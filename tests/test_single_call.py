@@ -34,7 +34,7 @@ def test_every_class_has_a_row_and_a_lock_free_filter_costs_more_cycles_than_a_p
     try:
         with perfcount.Counters():
             pass
-    except OSError as e:
+    except perfcount.Unavailable as e:              # a container without the counters, as on the house CI
         pytest.skip(f"NOT RUN: {e}")
     out = tmp_path / "now.json"
     assert single_call.main(["single_call.py", "--reps", "1", "--label", "here", "--out", str(out)]) == 0
