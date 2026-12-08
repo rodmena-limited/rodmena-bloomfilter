@@ -460,9 +460,9 @@ or named here.
 - Planted defects in `tools/degenerate_contract.py`, each failed by assertion: 4 of 4.
   They are 8-byte items hashed as integers, one-byte items all hashed as the first, the empty
   key of a column hashed under another seed, and the last probe left out for 20 hashes or more.
-- The fixture and the model need nothing of this library, and the 10 tests named on the
-  must-run list run in every wheel container (`xxhash` is in the wheel test requirements
-  since W1).
+- The fixture and the model need nothing of this library. Eight of the tests are on the
+  must-run list with every one of their parametrizations, and they run in every wheel
+  container (`xxhash` is in the wheel test requirements since W1).
 - Run on 8 December: the 39 tests of the two files pass, none skipped, on dev builds made by
   CPython 3.13.18, 3.10.22 and free-threaded 3.14.10. `gen_golden.py --check` reports a
   mismatch when one digit of the fixture is changed.
@@ -483,8 +483,8 @@ or named here.
 - `tests/test_compat_1_0.py`: the fixture files have the hashes of the manifest; each
   snapshot loads, holds its keys and is written back byte for byte; this build makes the same
   bytes from the same keys; each saved file loads; each pickle loads; each live file is opened
-  read-only, then for writing, takes a key and shows it on reopening. 7 of the tests are on
-  the must-run list for wheels.
+  read-only, then for writing, takes a key and shows it on reopening. All six tests are on
+  the must-run list for wheels, with every one of their parametrizations.
 - The other direction was checked once by hand and is not a test: 1.0.0 read 22 objects
   written by this build (snapshots, saved files, pickles and live files).
 - `MANIFEST.in` now names the fixture files, which have extensions the earlier patterns
@@ -533,3 +533,16 @@ or named here.
   repository is enabled, a push builds nothing there, and the 60 s and 3,600 s runs happen
   only when someone runs the two make targets. The 3,600 s run for this release is part of
   the heavy round (W13). The nightly corpus is merged back by hand.
+
+### W8 to W11 together: the fast round
+
+- After W8 to W11 were committed, the fast round ran on all of them together, and one test
+  failed on every interpreter: `tests/test_mustrun.py` requires each entry of the must-run list
+  to name a test function, and 14 of the new entries named one parametrization. The entries
+  now name the whole test, which binds every parametrization. Nothing else failed: ASan and
+  UBSan 1698 passed, CPython 3.10 1732, free-threaded 3.14 1733, each with that one failure.
+  The C harness (140 tests, 4466 checks), the analyzers, `ruff`, `mypy.stubtest`, the line
+  cap, the assertion density (5.17 over 605 tests) and the writable-globals check (7, all on
+  the allow-list) passed.
+  Run again on CPython 3.13 after the correction: 1736 passed and 32 skipped, and the must-run list
+  of the `dev` tier reports no problem.
