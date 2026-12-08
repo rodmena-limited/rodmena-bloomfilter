@@ -106,9 +106,11 @@ def test_a_thread_that_outlives_its_deadline_is_named_with_the_place_it_is_at():
     assert out["stuck"] == [] and out["ok"] is True, out
 
 
-def test_a_round_whose_writers_outlive_the_deadline_says_how_far_they_got(monkeypatch):
+def test_a_round_whose_writers_outlive_the_deadline_says_how_far_they_got(monkeypatch, capfd):
     """Slow writers and stopped writers both count as hung. The pieces finished at the deadline
-    and two seconds later tell them apart."""
+    and two seconds later tell them apart. A failed scenario prints its whole result: pytest
+    shows the first 240 characters of a value in an assertion (pipeline 8840 of the house CI)."""
+    import json
     import time
     real = gate4.add_range
 
@@ -123,4 +125,11 @@ def test_a_round_whose_writers_outlive_the_deadline_says_how_far_they_got(monkey
     assert any(line.startswith("writer: ") for line in out["stuck"]), out
     first, later = out["pieces"]
     assert 0 <= first < later, out                  # these writers were slow, and say so
+    printed = [line for line in capfd.readouterr().err.splitlines() if line.startswith("gate4: ")]
+    assert len(printed) == 1
+    shown = json.loads(printed[0][7:])              # the threads still running count on after it
+    assert (shown["pieces"], shown["stuck"], shown["hung"]) == (out["pieces"], out["stuck"], out["hung"])
+    monkeypatch.setattr(gate4, "GRACE", 30)
+    assert gate4.views_scenario(seconds=0.2, threads=4)["ok"] is True
+    assert "gate4: " not in capfd.readouterr().err  # a scenario that passed prints nothing
 
