@@ -179,3 +179,71 @@ def test_a_round_that_outlives_its_deadline_leaves_the_switch_interval_as_it_fou
     wait_for_the_crews()
     assert sys.getswitchinterval() == USUAL
     capfd.readouterr()
+
+
+HELD = r'''
+import gc, importlib.util, sys, threading
+sys.path.insert(0, sys.argv[1])
+import gate4_crew
+
+
+class Garbage:
+    """A cycle whose finalizer lets the held thread return and waits until it has ended."""
+    def __init__(self, go, thread):
+        self.me, self.go, self.thread = self, go, thread
+
+    def __del__(self):
+        self.go.set()
+        self.thread.join()
+
+
+def leaf(go, there):
+    there.set()
+    go.wait()
+
+
+def middle(go, there):
+    leaf(go, there)
+
+
+def outer(go, there):
+    middle(go, there)
+
+
+for after in range(24, 0, -1):           # the collection begins at a later allocation first
+    go, there = threading.Event(), threading.Event()
+    held = threading.Thread(target=outer, args=(go, there), name="held", daemon=True)
+    held.start()
+    there.wait()
+    gc.disable()
+    gc.collect()
+    Garbage(go, held)
+    crew = [held]
+    gc.enable()
+    gc.set_threshold(after)
+    notes = gate4_crew.noted(crew)
+    gc.set_threshold(700)
+    go.set()
+    held.join()
+    print(after, notes[0], flush=True)
+'''
+
+
+def test_the_note_of_a_stuck_thread_is_taken_with_no_collection_under_way():
+    """CPython 3.11 makes the frame object of a caller when f_back is first read. A collection that
+    begins in that allocation runs finalizers, a finalizer can give up the GIL, and the thread whose
+    frames are being read can then return and end. The getter goes on with memory that is gone. The
+    suite died of it once, in the musllinux container for CPython 3.11 on 8 December (SPEC 17, W14).
+    Here a finalizer does exactly that, with the collection begun at each allocation in turn.
+    Without the guard CPython 3.11 dies of a segmentation fault. The other versions pass with or
+    without it: 3.10 has every frame object already, and from 3.12 on a collection waits for the
+    next instruction."""
+    import re
+    import subprocess
+    tools = str(Path(__file__).parent.parent / "tools")
+    done = subprocess.run([sys.executable, "-c", HELD, tools], capture_output=True, text=True, timeout=300, check=False)
+    assert done.returncode == 0, f"exit {done.returncode}: {done.stderr[-600:]}"
+    notes = done.stdout.splitlines()
+    assert len(notes) == 24
+    whole = [n for n in notes if re.search(r"held: .*leaf:\d+ < middle:\d+ < outer:\d+", n)]
+    assert len(whole) == 24, notes
