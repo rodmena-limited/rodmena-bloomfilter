@@ -1,0 +1,126 @@
+{
+ "written_by": "rodmena-bloomfilter 1.0.0 from PyPI",
+ "extension": {
+  "file": "_ext.cpython-313-x86_64-linux-gnu.so",
+  "record_hash": "sha256=RgZcoOEc1Kwy12x7ju_WLyUcN9G3iDcFrSsBc02LcZ4"
+ },
+ "python": "3.13.18",
+ "machine": "x86_64",
+ "pickle_default_protocol": 4,
+ "keys": 200,
+ "keys_sha256": "c5128b27939a82128916dca702e34f73cb88e5e548239a425e4cefb6269c6929",
+ "files": {
+  "blocked.live": {
+   "bytes": 1152,
+   "sha256": "23240d917163685611d8f98d7d9fb4635c741d88a6a0d6d48c3907177c9451b1"
+  },
+  "blocked.pickle": {
+   "bytes": 1269,
+   "sha256": "7fb090e0198af1c9174f5cdb4b54abf1cf333a4b3292c5dfb05d761122ddb7c7"
+  },
+  "blocked.pickle2": {
+   "bytes": 1479,
+   "sha256": "0bab0f26a0034cf172e00c2c45fe62432ec0d64d436c4ad961201f08bbe34574"
+  },
+  "blocked.saved": {
+   "bytes": 1160,
+   "sha256": "3b91ba5416283c83b8bbc2c4cda1e4c4b65ab16ca120ce699df4b1610857dbcf"
+  },
+  "blocked.snapshot": {
+   "bytes": 1160,
+   "sha256": "3b91ba5416283c83b8bbc2c4cda1e4c4b65ab16ca120ce699df4b1610857dbcf"
+  },
+  "classic-concurrent.live": {
+   "bytes": 736,
+   "sha256": "9d99109e6da9dbaf38988efd604a5d5f0ef19dd7c67afa93438d5d8cc02953df"
+  },
+  "classic-concurrent.pickle": {
+   "bytes": 846,
+   "sha256": "10e4935b80b454e285cc676ab2707da58623d23c62f2523d4c2f51ebab4f2728"
+  },
+  "classic-concurrent.pickle2": {
+   "bytes": 1026,
+   "sha256": "16aff28ec7da4eaf877fbe9de9b2dbbe09d113d0aff7a5292298d7b5cae02916"
+  },
+  "classic-concurrent.saved": {
+   "bytes": 744,
+   "sha256": "0e83d873532ad2c4cff2c615536366c9cd510b10ea70be427c2d54ef6b7d07dc"
+  },
+  "classic-concurrent.snapshot": {
+   "bytes": 744,
+   "sha256": "0e83d873532ad2c4cff2c615536366c9cd510b10ea70be427c2d54ef6b7d07dc"
+  },
+  "classic.live": {
+   "bytes": 736,
+   "sha256": "9d99109e6da9dbaf38988efd604a5d5f0ef19dd7c67afa93438d5d8cc02953df"
+  },
+  "classic.pickle": {
+   "bytes": 846,
+   "sha256": "9a3da3c66cabec6144867f007a14cebd25b07655100fbc73886d2ee11364fb85"
+  },
+  "classic.pickle2": {
+   "bytes": 1026,
+   "sha256": "220365454a0aeaa3db7253964861616c70cd0756a934110b43ad4b43784aa042"
+  },
+  "classic.saved": {
+   "bytes": 744,
+   "sha256": "0e83d873532ad2c4cff2c615536366c9cd510b10ea70be427c2d54ef6b7d07dc"
+  },
+  "classic.snapshot": {
+   "bytes": 744,
+   "sha256": "0e83d873532ad2c4cff2c615536366c9cd510b10ea70be427c2d54ef6b7d07dc"
+  },
+  "counting.live": {
+   "bytes": 2536,
+   "sha256": "0ff5395a7b52d383861dd128b7cc19f19cd5da7ce35dedc35d1700dc25dd5734"
+  },
+  "counting.pickle": {
+   "bytes": 2654,
+   "sha256": "da6eccfae7ee1df21e6fea2c2bd4fe85a5e888651c16e55fe61b503b13f97e54"
+  },
+  "counting.pickle2": {
+   "bytes": 2687,
+   "sha256": "3838599ca83103b3c421e1958353e39d85ff24626436f36cc43e5977327900ec"
+  },
+  "counting.saved": {
+   "bytes": 2544,
+   "sha256": "48a44ce3e68d9ecd15cb535315c08e25f60d0741d55dfd292065fc63fff4e2cf"
+  },
+  "counting.snapshot": {
+   "bytes": 2544,
+   "sha256": "48a44ce3e68d9ecd15cb535315c08e25f60d0741d55dfd292065fc63fff4e2cf"
+  },
+  "scalable-blocked.pickle": {
+   "bytes": 1590,
+   "sha256": "c887f90c4ece214a1fa53812c040f0a4fc202fa3b72e3e370d231188ccc9f715"
+  },
+  "scalable-blocked.pickle2": {
+   "bytes": 1820,
+   "sha256": "ebbcb6da1866201c152714d2834932e849bf944060d21e1c54a1e8d6a9899222"
+  },
+  "scalable-blocked.saved": {
+   "bytes": 1480,
+   "sha256": "71eab8b6ae5649298390e9a3d167572241f04e26dd966190d3b66312f3bca196"
+  },
+  "scalable-blocked.snapshot": {
+   "bytes": 1480,
+   "sha256": "71eab8b6ae5649298390e9a3d167572241f04e26dd966190d3b66312f3bca196"
+  },
+  "scalable-classic.pickle": {
+   "bytes": 1382,
+   "sha256": "44aa395a9200452b275ff5601de00868a384708867af39ee50833a3c1590205d"
+  },
+  "scalable-classic.pickle2": {
+   "bytes": 1658,
+   "sha256": "e305c4df4a3ccf2a3d4bfb44927e8fd18a44d375561ec1f98f4d96c0b7087cba"
+  },
+  "scalable-classic.saved": {
+   "bytes": 1272,
+   "sha256": "f5a6d23ce79947d43c4ff8d9fe0f1269eb0df47c5001f696f2303f6e538941a0"
+  },
+  "scalable-classic.snapshot": {
+   "bytes": 1272,
+   "sha256": "f5a6d23ce79947d43c4ff8d9fe0f1269eb0df47c5001f696f2303f6e538941a0"
+  }
+ }
+}

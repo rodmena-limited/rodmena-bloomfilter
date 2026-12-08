@@ -468,3 +468,29 @@ or named here.
   mismatch when one digit of the fixture is changed.
 - Not shown: integration scenario I-5 itself, which is the integrator's. DECIMAL is covered as
   its unscaled 8 bytes only, as the contract defines it.
+
+### W10 (ticket #28): L19, the files of 1.0.0
+
+- `tests/fixtures/compat_1_0_0/` holds 28 files written by rodmena-bloomfilter 1.0.0 installed
+  from PyPI into a fresh environment (CPython 3.13.18), and a manifest with the SHA-256 of
+  each, of the 200 keys and the RECORD hash of the extension that wrote them.
+  `tools/gen_compat.py` wrote them. It refuses to run under any version but 1.0.0 and under a
+  library imported from this checkout.
+- Six filters: Classic, Classic with `concurrent=True`, Blocked, Counting, and Scalable of each
+  stage kind. For each a snapshot (`to_bytes`), a saved file (`save`), and a pickle at the
+  default protocol and at protocol 2. For the four that have a file-backed form, a live file
+  (`create`). Twenty of the 200 keys were removed from the Counting filter.
+- `tests/test_compat_1_0.py`: the fixture files have the hashes of the manifest; each
+  snapshot loads, holds its keys and is written back byte for byte; this build makes the same
+  bytes from the same keys; each saved file loads; each pickle loads; each live file is opened
+  read-only, then for writing, takes a key and shows it on reopening. 7 of the tests are on
+  the must-run list for wheels.
+- The other direction was checked once by hand and is not a test: 1.0.0 read 22 objects
+  written by this build (snapshots, saved files, pickles and live files).
+- `MANIFEST.in` now names the fixture files, which have extensions the earlier patterns
+  missed. A trial sdist contains them.
+- Run on 8 December: the 35 tests pass, none skipped, on dev builds made by CPython 3.13.18,
+  3.10.22 and free-threaded 3.14.10. With one bit of `blocked.snapshot` flipped, 7 tests fail:
+  the hash check and each test that reads the Blocked files.
+- Not shown: files written by 1.0.0 on musl or by another Python version. The format has no
+  field that depends on either.

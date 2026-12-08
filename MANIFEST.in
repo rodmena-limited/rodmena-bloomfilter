@@ -6,4 +6,5 @@ recursive-include tools *.py *.sh *.txt *.json
 recursive-include SPECS *.md
 recursive-include docs *.md
 recursive-include bench *.py *.json
+recursive-include tests/fixtures/compat_1_0_0 *
 global-exclude *.so *.o *.gcno *.gcda __pycache__/*
