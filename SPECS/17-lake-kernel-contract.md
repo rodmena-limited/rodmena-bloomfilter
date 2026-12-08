@@ -871,9 +871,10 @@ What happened and what was run:
   is 95 %. Counting with four: 1,967,801 and 1,787,522 against 1,868,425 and 1,681,229.
   The first build of 1.1.0, run in the same session, managed 34,225 for Classic and 6,794
   for Counting with one thread. L22 asks for 70 %.
-- Not under test: that the pauses a called-back bulk add sits through double from 4 to 64,
-  and that a called-back bulk add calls no other bulk add back. Both are in the code and
-  were read, and no test fails without them.
+- Not under test: that the pauses a called-back bulk add sits through double from 4 to 64.
+  It is in the code and was read, and no test fails without it. That a called-back bulk add
+  calls no other bulk add back was in the same state until the heavy round, which gave it a
+  test (below).
 - Not shown yet: the sanitize job on `runflow-08-pl` with this change.
 
 ### A fork during a change of a Scalable filter (8 December, ticket #34): L21
@@ -936,3 +937,93 @@ What happened and what was run:
 - Not shown: the wait under a load of many forking threads; a fork from a signal handler that
   interrupts a thread inside a hold, which would wait for itself. Python runs its signal
   handlers between two calls and never inside one.
+
+### The heavy round (8 December, ticket #31)
+
+- The round ran once, on `aab7bb2`, a commit that says 1.1.0. The laptop has 4 processors and
+  carried other jobs for the whole of it, at a load of 6 to 9.
+- Passed on `aab7bb2`:
+  - ASan and UBSan: 1754 passed, 28 skipped.
+  - The C harness under TSan and under valgrind: 140 tests, 4447 checks, no failure, in each.
+    Two of the harness's 142 tests are left out of both by design.
+  - `clang --analyze` and clang-tidy report nothing. `ruff` and `mypy.stubtest` are clean.
+    Assertion density 5.14 over 628 tests.
+  - Planted defects through the C harness: 43 of 43 detected. Planted decoder defects found
+    by the fuzzers: 17 of 17.
+  - Gate 4, 13 scenarios of 13, on CPython 3.13 and on free-threaded 3.14. The planted thread
+    defects on free-threaded 3.14: 7 of 7 detected.
+  - The Python suite of L11 on the CPython built with TSan: 0 reports.
+  - Mutation: 248 killed, 10 timed out, 34 survived, 1 did not compile, 7 identical, 4
+    justified as equivalent. Kill rate 0.896 against a threshold of 0.80.
+  - A wheel built here from the sdist for each of the eight interpreters, installed into a
+    new environment, the suite run against the installed copy with the wheel tier of the
+    must-run list: 1500 passed and 314 skipped on CPython 3.10 to 3.15, 1501 and 313 on
+    free-threaded 3.14 and 3.15. These are not the release wheels, which W14 builds in the
+    manylinux and musllinux images.
+  - Fuzzing, 3600 s for each of the five harnesses under ASan and UBSan, nothing reported:
+    5,458,694 inputs for `raw`, 4,664,484 for `sealed`, 1,946,640 for `fields`, 3,702,766 for
+    `view` and 89,476,649 for `var`. 86 inputs that reached new code were kept and committed
+    (`raw` 16, `sealed` 28, `fields` 10, `view` 7, `var` 25).
+- Six steps failed there. Each cause was in a test or a tool, and the commits after
+  `aab7bb2` change no file under `src/`.
+  - The suites on CPython 3.10 and on free-threaded 3.14 and 3.15. Every test passed, 1761
+    or 1762 of them, and the must-run list then failed the session: it asked for seven tests
+    of `tests/test_gil_cover.py` that need a build with a GIL and a mutex and are skipped
+    elsewhere. An entry of the list can now carry a condition, `dev@gil-covers`, which is
+    decided from how the interpreter was built and from nothing the extension says. CPython
+    3.13 is bound to 62 entries of the dev tier and the other three to 54. Red first: the
+    test of the condition failed with a `TypeError` before `tests/mustrun.py` knew it.
+  - The table of planted defects. The entry `checksum-of-moving-bits` had not compiled
+    since the snapshot's seal moved into a function of its own. The tool stops at an entry
+    that does not build, so 22 entries were detected and the rest had not run. The entry
+    was written again for the code as it is.
+  - Coverage. One test asked that an add to a `concurrent=True` filter cost 1.2 times the
+    cycles of a plain add. The coverage build is not optimised: a plain add cost 1,012
+    cycles there and the seven locked instructions 151 more, which is 1.15 times. The test
+    now asks for the cost of the locks, more than 60 cycles.
+  - The full suite, two tests. One still expected 11 planted decoder defects, and there
+    have been 17 since the view and `*_var` harnesses. The other measures how long a second
+    thread waits during an `update`, and it failed because of a defect in `tools/gate4.py`:
+    a round whose threads outlived their deadline left the interpreter's switch interval at
+    0.5 ms for every test that ran after it. The tool now puts back what the first of its
+    rounds found. Red first: a new test read 0.0005 where it expected 0.005.
+- One of the operator's eight pipelines on `867dd2f` failed too (below). Its test said that
+  200 calls of 2,000 keys never pause. A call pauses when it has had the GIL for 7.5 ms, and
+  under ASan on `runflow-07-pl` three of the 200 were kept off the processor for longer
+  than that (job 44134). The test now times every call and asks that those which ended
+  within 7.5 ms made no pause, and that at least 100 of the 200 did end in time. A planted
+  defect, a pause before it is due, shows that the test can still fail: detected 1 of 1.
+- Run again after the fixes:
+  - On `9d906f2`: the full suite with the slow tests and the must-run list, 1808 passed and
+    17 skipped. The table of planted defects, 124 of 125 detected. `ruff` and
+    `mypy.stubtest` clean, assertion density 5.15 over 630 tests.
+  - On `c1a9bf5`: ASan and UBSan, 1759 passed and 28 skipped. The suites with the must-run
+    list on CPython 3.10 (1763 passed, 65 skipped) and on free-threaded 3.14 and 3.15 (1764
+    passed, 64 skipped, each).
+  - On `aeb3aeb`: the coverage gate passed. The core has 97.8 % of its lines and 94.1 % of
+    its branches covered, the binding 97.0 % and 83.7 %. The same step on `c1a9bf5` failed in
+    one test of the must-run list, because the list was edited for the new test below
+    while that run was under way.
+- The planted defect that was missed in that table is a bulk add that was called back and
+  gives up the GIL for a chunk all the same. One of its two named tests passed with it.
+  Both tests see the defect only if a single add from the other thread arrives while the
+  bulk add is announced, and on the loaded laptop each of them missed it in about one run
+  of four (8 runs of 4 cases, 8 passes in 32). A new test has a second bulk add at work without
+  the GIL for as long as the first is under it. The first must then take the mutex for a
+  chunk at least once, must not give up the GIL for it, and the second must not be called
+  back. With the defect planted it failed 15 times of 15 and the first bulk add gave up
+  the GIL 1,080 to 11,275 times. Without it, it passed 15 of 15. The entry names the new
+  test: detected 3 of 3. Other entries of the table name tests of the same kind and were
+  detected under the same load. They were not measured one by one.
+- The operator of the house CI ran eight pipelines on `867dd2f` (8861, 8863, 8865, 8867,
+  8871, 8876, 8879 and 8881). Seven passed, and the one that did not is the pacing test
+  above. The Counting scenario of gate 4, which had failed 5 times of 5 on `runflow-08-pl`
+  before L22, passed in all eight sanitize jobs: six on `g10`, one on `runflow-07-pl` and
+  one on `runflow-08-pl`, where it took 864 s. All 24 suite jobs passed. That is one
+  sample on each slow node. Three were asked for, and the jobs go where there is room.
+- Not run on the last commit: TSan and valgrind on the C harness, the static analysis, the
+  C-harness plants, gate 4, the suite under the TSan CPython, mutation, the fuzzers and the
+  eight wheels. They ran on `aab7bb2`. The commits since then change tests, tools, the fuzz
+  corpus and this record, and `git diff aab7bb2..HEAD -- src` is empty.
+  The full table of planted defects ran on `9d906f2` and only the re-pointed entry after
+  that.
