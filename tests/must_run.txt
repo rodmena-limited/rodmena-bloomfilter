@@ -1,0 +1,7 @@
+# tiers  node-id-prefix          (see tests/mustrun.py)
+wheel,dev tests/test_golden.py::test_snapshot_equals_the_committed_fixture
+wheel,dev tests/test_golden.py::test_another_seed_does_not_equal_the_fixture
+wheel,dev tests/test_wire.py::test_wire_version_is_one_and_is_exported
+wheel,dev tests/test_wire.py::test_wire_version_is_the_version_field_of_a_fresh_snapshot
+wheel     tests/test_wire.py::test_extension_was_compiled_with_contraction_off_and_without_fast_math
+wheel     tests/test_wheel.py::test_release_wheel_has_no_private_test_functions

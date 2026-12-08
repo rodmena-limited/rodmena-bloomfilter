@@ -128,7 +128,22 @@ TEST(sys_scratch_alloc_gives_writable_memory_and_fails_on_demand) {
     rbf_fault_disarm();
 }
 
+TEST(hash_matches_the_xxh3_vectors_of_the_lake_kernel_contract) {
+    /* COMMON-CONTRACT.md v1.0, section 3 (L2). A 128-bit digest there is written high half first. */
+    uint64_t low = 1, high = 1;
+    rbf_xxh128("abc", 3, 0, &low, &high);
+    CHECK_EQ(high, UINT64_C(0x06B05AB6733A6185));
+    CHECK_EQ(low, UINT64_C(0x78AF5F94892F3950));
+    rbf_xxh128("", 0, 0, &low, &high);
+    CHECK_EQ(high, UINT64_C(0x99AA06D3014798D8));
+    CHECK_EQ(low, UINT64_C(0x6001C324468D497F));
+    CHECK_EQ(rbf_checksum64("", 0), UINT64_C(0x2D06800538D394C2));
+    CHECK_EQ(rbf_checksum64("abc", 3), UINT64_C(0x78AF5F94892F3950));
+    CHECK(rbf_checksum64("abd", 3) != UINT64_C(0x78AF5F94892F3950)); /* the check can fail */
+}
+
 static void run_hash_tests(void) {
+    RUN(hash_matches_the_xxh3_vectors_of_the_lake_kernel_contract);
     RUN(hash_xxh128_matches_every_known_answer);
     RUN(hash_xxh128_does_not_depend_on_input_alignment);
     RUN(hash_empty_input_is_the_published_xxh3_128_value);

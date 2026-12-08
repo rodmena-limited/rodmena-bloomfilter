@@ -108,7 +108,7 @@ def test_the_reference_names_every_public_member():
         assert name in exceptions and name in rodmena_bloomfilter.__all__
     assert set(rodmena_bloomfilter.__all__) - {"__version__"} == {
         "BloomFilter", "BlockedBloomFilter", "CountingBloomFilter", "ScalableBloomFilter",
-        "CorruptFilterError", "ReadOnlyError", "LockedError"}
+        "CorruptFilterError", "ReadOnlyError", "LockedError", "WIRE_VERSION"}
     assert all(f"## {name}" in page for name in ("BloomFilter", "BlockedBloomFilter", "CountingBloomFilter",
                                                  "ScalableBloomFilter"))
 
