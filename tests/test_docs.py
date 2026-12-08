@@ -8,6 +8,7 @@ import os
 import pathlib
 import pickle
 import re
+import struct
 import subprocess
 import sys
 
@@ -41,7 +42,7 @@ def ids(blocks):
 
 def test_the_pages_and_their_examples_are_all_there():
     import publish_docs
-    assert sorted(PAGES) == sorted(publish_docs.PAGES) and len(PAGES) == 18
+    assert sorted(PAGES) == sorted(publish_docs.PAGES) and len(PAGES) == 19
     assert publish_docs.PAGES[:2] == ["index", "getting-started"]   # a reader meets these two first
     assert {kind for _, kind, _, _ in BLOCKS} == {"python", "pycon", "sh", "text"}   # no language without a test
     assert len(SCRIPTS) >= 45 and len(SESSIONS) >= 4
@@ -149,6 +150,9 @@ def test_the_error_messages_on_the_troubleshooting_page_are_the_ones_the_library
         lambda: BloomFilter(10).add(1.5), lambda: BloomFilter(10).add(memoryview(b"abcdef")[::2]),
         lambda: BloomFilter(10).update("abc"), lambda: BloomFilter(10).add_fixed(bytes(4000), 3),
         lambda: BloomFilter(10).add_fixed(bytes(8), 4, domain="int"), lambda: closed.add(1),
+        lambda: BloomFilter(10).add_var(struct.pack("<3I", 0, 5, 2), b"abcde"),
+        lambda: BloomFilter(10).add_var(struct.pack("<2I", 0, 9), b"abcde"),
+        lambda: BloomFilter(10).add_var(bytes(7), b"abcde"),
         lambda: reader.add(1), lambda: BloomFilter(10, concurrent=True).clear(),
         lambda: BloomFilter.from_bytes(data[:-1]), lambda: BloomFilter.from_bytes(b"hello"),
         lambda: BloomFilter.load(live), lambda: BloomFilter.open(snap), lambda: BlockedBloomFilter.load(snap),
@@ -282,9 +286,9 @@ def test_the_publisher_never_puts_the_key_in_what_it_prints(capsys, monkeypatch)
         monkeypatch.setenv(name, value)
     env = publish_docs.environment()
     pages = publish_docs.local_pages(env)
-    assert len(pages) == 18 and pages[0]["slug"] == "index" and pages[0]["title"] == "01 - Introduction"
-    assert [page["title"][:5] for page in pages] == [f"{n:02d} - " for n in range(1, 19)]   # numbered in sequence
-    assert pages[1]["title"] == "02 - Getting started" and pages[-1]["title"] == "18 - Glossary"
+    assert len(pages) == 19 and pages[0]["slug"] == "index" and pages[0]["title"] == "01 - Introduction"
+    assert [page["title"][:5] for page in pages] == [f"{n:02d} - " for n in range(1, 20)]   # numbered in sequence
+    assert pages[1]["title"] == "02 - Getting started" and pages[-1]["title"] == "19 - Glossary"
     assert all(".md)" not in page["body"] or "https://" in page["body"] for page in pages)
     assert "https://kb.example/docs/w/s/choosing-a-filter" in pages[0]["body"]
     print(publish_docs.public_base(env), publish_docs.phrase_of(pages[0]["body"]))
