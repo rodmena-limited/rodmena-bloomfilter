@@ -334,3 +334,60 @@ or named here.
   comparison of the 3.13 wheel with 1.0.0 and the rival gate (W13), mutation testing over
   `ext_gate.c` (W13), gate 4 with the `*_var` calls (W7 adds them to the suite, not to the
   gate), anything on aarch64.
+
+### W7 (ticket #25): L15
+
+- `add_var`, `contains_var` and `count_var` are on the four filter classes, and the two lookups
+  are on `FilterView`. `offsets` holds n + 1 unsigned little-endian integers of `offset_width`
+  4 or 8 bytes and `data` holds the keys end to end, as an Arrow string or binary column does.
+  Key i is `data[offsets[i]:offsets[i + 1]]`, hashed as a `bytes` key.
+- How it is built: `rbf_var_open` in the new `core/rbf_var.c` reads every offset before a key
+  is hashed and refuses a length that is no whole number of offsets, an empty buffer, an offset
+  smaller than the one before and an offset past `len(data)`. It reports which offset.
+  `rbf_var_hash` reads each offset once more into a local and checks it again where it uses
+  it, because the caller's buffer may have been rewritten since. The binding parses the two
+  buffers in the new `ext/ext_var.c` and then runs the loops of the `*_fixed` calls, with both
+  buffers pinned for the call. The new status `RBF_E_OFFSETS` is a `ValueError`.
+- `tests/test_var.py`, 121 tests: each call against `update` and `contains_many` over the same
+  values, for every class, both widths, by snapshot bytes and by returned count; a column of
+  UTF-8 strings gives the keys of the `str` values; a first offset above 0 and a last one before
+  the end of `data`; one offset and no key; `bytes`, `bytearray`, `memoryview`, `array` and
+  `mmap` for both arguments; each kind of bad offsets refused with its message and the filter's
+  bytes unchanged, also when the bad offset follows 3,000 good ones; widths other than 4 and 8;
+  a closed and a read-only filter; both buffers free again after a call and after a refusal;
+  a property test over generated lists of keys; and the thread state released for more than
+  4,096 bytes of offsets and keys together.
+- `tests/c/test_var.c`, 3 tests: the hashes are those of the keys at either width and at an
+  odd address, in pieces of 1, 256 and the rest; each refusal names its fault and its offset,
+  and an 8-byte offset of 2^32 + 2 is not taken for 2; offsets changed after the check are
+  refused where they are used, with the keys at the end of a heap block for ASan to watch.
+- Red first: the test-only commit `1ba201f` against `bfee26f`. The C harness did not compile
+  and 124 Python tests failed, 121 of them in `tests/test_var.py`. One existing test was amended
+  in that commit: the exact list of a view's names gained `contains_var` and `count_var`.
+- Planted defects, each failed by assertion: 12 of 12 in the new `tools/degenerate_var.py`,
+  among them offsets kept exported after the call, only the first 256 offsets checked, 8-byte
+  offsets read as 4, and the threshold counting the keys without the offsets. The two older
+  entries whose lines moved were run again and detected. Through the C harness: 5 of 5. Two
+  of the 12 were missed on the first run, because their test raised `BufferError` where it
+  should have failed an assertion. The test was rewritten around a helper with a control of
+  its own, and both were detected on the second run.
+- Fuzzing: `tests/fuzz/fuzz_var.c` is the fifth harness. It opens offsets and data made from
+  the input, compares every hash with one computed from the offsets it copied, then rewrites
+  one offset and asks for a refusal. `tools/fuzz.py control` finds 17 of 17 planted defects,
+  three of them in this harness: order not checked, the hashing trusting the offsets (ASan,
+  heap overflow), and 8-byte offsets read as 4. In its first minutes the harness reported the
+  library for an input with one offset and no key, whose offset it had changed. The library
+  was right to refuse nothing there, since it hashes nothing and never follows that offset.
+  The harness was corrected, and the input is kept in the corpus (W11).
+- Fast checks, 8 December: C harness 140 tests and 4466 checks; `clang --analyze` and
+  clang-tidy report nothing; `ruff` and `mypy.stubtest` clean; no file over 500 lines;
+  assertion density 5.17. Dev build on CPython 3.13 with the `dev` tier of the must-run list:
+  1652 passed and 32 skipped. ASan and UBSan build: 1616 passed and 28 skipped. Dev builds made by CPython 3.10
+  and 3.14t: 1649 and 1650 passed. The release build has 7 writable symbols, all on the
+  allow-list. A 60 s run of the five harnesses reported no sanitizer finding and no oracle
+  failure (raw 135,637 inputs, sealed 131,029, fields 53,143, view 102,030, var 2,155,106).
+  The tool still called the run failed, because `fields` stayed below the one floor of 100,000
+  inputs it had for every harness: five harnesses now share four cores. W11 gives each
+  harness a floor of its own, measured.
+- Not shown here: the cost of the `*_var` calls was not measured. Mutation testing over
+  `rbf_var.c` belongs to the heavy round (W13).

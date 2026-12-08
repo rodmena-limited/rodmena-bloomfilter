@@ -28,7 +28,7 @@ DEGENERATES = {
                                         "    if (!self->concurrent) ext_gate_lock(&self->gate);", 1,
                                         [f"{FORKED}[BloomFilter-concurrent]"]),
     # L10: the threshold counts items again, or is never reached
-    "threshold-in-items": ("ext/ext_fixed.c", "(size_t)fx->view.len > EXT_DETACH_BYTES", "fx->n > EXT_DETACH_BYTES", 1,
+    "threshold-in-items": ("ext/ext_fixed.c", "ext_fixed_bytes(fx) > EXT_DETACH_BYTES", "fx->n > EXT_DETACH_BYTES", 1,
                            [f"{LOOKUPS}[classic]", f"{LOOKUPS}[counting]"]),
     "never-detaches": ("ext/ext_gate.c", "#define EXT_DETACH_BYTES 4096", "#define EXT_DETACH_BYTES 0x7fffffff", 1,
                        [f"{LOOKUPS}[blocked]", f"{LOOKUPS}[scalable]", f"{ADDS}[classic-concurrent]",
@@ -39,7 +39,7 @@ DEGENERATES = {
                                  [f"{LONG_KEY}[classic-ascii str]", f"{LONG_KEY}[scalable-bytearray]"]),
     "from-bytes-attached": ("ext/ext_snapshot.c", "    int detached = (size_t)view.len > EXT_DETACH_BYTES;",
                             "    int detached = 0;", 1, [f"{FROM_BYTES}[classic]", f"{FROM_BYTES}[counting]"]),
-    "scalable-lookups-attached": ("ext/ext_scalable.c", "(size_t)fx->view.len > EXT_DETACH_BYTES && (!writing || "
+    "scalable-lookups-attached": ("ext/ext_scalable.c", "ext_fixed_bytes(fx) > EXT_DETACH_BYTES && (!writing || "
                                   "EXT_HAVE_MUTEX)", "writing && EXT_HAVE_MUTEX && fx->n > 512", 1,
                                   [f"{LOOKUPS}[scalable]"]),
 }

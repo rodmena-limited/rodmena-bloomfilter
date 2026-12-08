@@ -30,5 +30,6 @@
 #include "core/rbf_storage.h"
 #include "core/rbf_scalable.h"
 #include "core/rbf_view.h"
+#include "core/rbf_var.h"
 
 #endif

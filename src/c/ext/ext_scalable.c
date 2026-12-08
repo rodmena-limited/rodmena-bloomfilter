@@ -168,17 +168,19 @@ static PyObject *ext_scalable_contains_many(PyObject *op, PyObject *keys) {
  * released; a stage opened on the way gets its memory from the system, not from Python. */
 static Py_ssize_t ext_scalable_fixed_run(ext_scalable *self, const ext_fixed *fx, int writing, uint8_t *flags) {
     rbf_pair pairs[EXT_CHUNK];
-    const uint8_t *data = fx->view.buf;
     ext_pacer pacer = {0};
     rbf_status why = RBF_OK;
     size_t total = 0, done = 0;
-    int rc = 0, interrupted = 0;
-    int detached = (size_t)fx->view.len > EXT_DETACH_BYTES && (!writing || EXT_HAVE_MUTEX);
+    int rc = 0, interrupted = 0, moved = 0;
+    int detached = ext_fixed_bytes(fx) > EXT_DETACH_BYTES && (!writing || EXT_HAVE_MUTEX);
     if (detached) ext_pacer_begin(&pacer);
     PyThreadState *ts = ext_detach_if(detached);
     while (done < fx->n) {
         size_t n = fx->n - done < EXT_CHUNK ? fx->n - done : EXT_CHUNK;
-        rbf_hash_fixed(data + done * fx->itemsize, fx->itemsize, n, self->core.params.seed, fx->domain, pairs);
+        if (ext_fixed_hash(fx, done, n, self->core.params.seed, pairs) != RBF_OK) {
+            moved = 1;
+            break;
+        }
         if (writing) {
             rc = ext_scalable_apply(self, pairs, n, &total, &why);
             if (rc != 0) break;
@@ -197,15 +199,17 @@ static Py_ssize_t ext_scalable_fixed_run(ext_scalable *self, const ext_fixed *fx
     }
     ext_attach(ts);
     if (rc != 0) ext_scalable_raise(self, rc, why);
-    return rc != 0 || interrupted ? -1 : (Py_ssize_t)total;
+    if (moved) ext_fixed_moved(Py_TYPE(self));
+    return rc != 0 || interrupted || moved ? -1 : (Py_ssize_t)total;
 }
 
-static PyObject *ext_scalable_fixed(PyObject *op, PyObject *args, PyObject *kwargs, const char *format, int writing,
-                                    int want_flags) {
+/* The six batch methods: `parse` is ext_fixed_parse or ext_var_parse. */
+static PyObject *ext_scalable_fixed(PyObject *op, PyObject *args, PyObject *kwargs, ext_batch_parse parse,
+                                    const char *format, int writing, int want_flags) {
     ext_scalable *self = (ext_scalable *)op;
     ext_fixed fx;
     PyObject *out = NULL;
-    if (ext_fixed_parse(Py_TYPE(op), (uint32_t)ext_scalable_is_closed(self), args, kwargs, format, &fx) < 0) return NULL;
+    if (parse(Py_TYPE(op), (uint32_t)ext_scalable_is_closed(self), args, kwargs, format, &fx) < 0) return NULL;
     if (want_flags) {
         out = PyBytes_FromStringAndSize(NULL, (Py_ssize_t)fx.n);
         if (out != NULL && ext_scalable_fixed_run(self, &fx, 0, (uint8_t *)PyBytes_AS_STRING(out)) < 0) Py_CLEAR(out);
@@ -213,20 +217,32 @@ static PyObject *ext_scalable_fixed(PyObject *op, PyObject *args, PyObject *kwar
         Py_ssize_t count = ext_scalable_fixed_run(self, &fx, writing, NULL);
         if (count >= 0) out = PyLong_FromSsize_t(count);
     }
-    PyBuffer_Release(&fx.view);
+    ext_fixed_release(&fx);
     return out;
 }
 
 static PyObject *ext_scalable_add_fixed(PyObject *op, PyObject *args, PyObject *kwargs) {
-    return ext_scalable_fixed(op, args, kwargs, "On|$s:add_fixed", 1, 0);
+    return ext_scalable_fixed(op, args, kwargs, ext_fixed_parse, "On|$s:add_fixed", 1, 0);
 }
 
 static PyObject *ext_scalable_contains_fixed(PyObject *op, PyObject *args, PyObject *kwargs) {
-    return ext_scalable_fixed(op, args, kwargs, "On|$s:contains_fixed", 0, 1);
+    return ext_scalable_fixed(op, args, kwargs, ext_fixed_parse, "On|$s:contains_fixed", 0, 1);
 }
 
 static PyObject *ext_scalable_count_fixed(PyObject *op, PyObject *args, PyObject *kwargs) {
-    return ext_scalable_fixed(op, args, kwargs, "On|$s:count_fixed", 0, 0);
+    return ext_scalable_fixed(op, args, kwargs, ext_fixed_parse, "On|$s:count_fixed", 0, 0);
+}
+
+static PyObject *ext_scalable_add_var(PyObject *op, PyObject *args, PyObject *kwargs) {
+    return ext_scalable_fixed(op, args, kwargs, ext_var_parse, "OO|$i:add_var", 1, 0);
+}
+
+static PyObject *ext_scalable_contains_var(PyObject *op, PyObject *args, PyObject *kwargs) {
+    return ext_scalable_fixed(op, args, kwargs, ext_var_parse, "OO|$i:contains_var", 0, 1);
+}
+
+static PyObject *ext_scalable_count_var(PyObject *op, PyObject *args, PyObject *kwargs) {
+    return ext_scalable_fixed(op, args, kwargs, ext_var_parse, "OO|$i:count_var", 0, 0);
 }
 
 static PyObject *ext_scalable_clear(PyObject *op, PyObject *noargs) {
@@ -345,6 +361,11 @@ static const PyMethodDef ext_scalable_methods[] = {
     {"count_fixed", (PyCFunction)(void (*)(void))ext_scalable_count_fixed, METH_VARARGS | METH_KEYWORDS,
      "count_fixed($self, /, data, itemsize, *, domain='bytes')\n--\n\n"
      "How many of the fixed-size keys may be present."},
+    {"add_var", (PyCFunction)(void (*)(void))ext_scalable_add_var, METH_VARARGS | METH_KEYWORDS, EXT_DOC_ADD_VAR},
+    {"contains_var", (PyCFunction)(void (*)(void))ext_scalable_contains_var, METH_VARARGS | METH_KEYWORDS,
+     EXT_DOC_CONTAINS_VAR},
+    {"count_var", (PyCFunction)(void (*)(void))ext_scalable_count_var, METH_VARARGS | METH_KEYWORDS,
+     EXT_DOC_COUNT_VAR},
     {"to_bytes", ext_scalable_to_bytes, METH_NOARGS,
      "to_bytes($self, /)\n--\n\nA checksummed snapshot of the filter: header, every stage, checksum.\n\n"
      "The checksums detect damage; they are not a signature. Load only snapshots you trust."},

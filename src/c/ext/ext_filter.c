@@ -272,6 +272,7 @@ static PyObject *ext_filter_repr(PyObject *op) {
 }
 
 #include "ext/ext_fixed.c"
+#include "ext/ext_var.c"
 #include "ext/ext_snapshot.c"
 #include "ext/ext_file.c"
 #include "ext/ext_stats.c"

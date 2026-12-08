@@ -4,12 +4,14 @@
 usage: fuzz.py run [--seconds N] [--min-inputs N]
        fuzz.py control [name ...]         (no names: every planted defect)
 
-run      builds the three harnesses of tests/fuzz/fuzz_decode.c (raw, sealed, fields) and the one of
-         tests/fuzz/fuzz_view.c (view) and runs each for N seconds on a fresh copy of the seed
-         corpus plus tests/fuzz/regressions/. It passes only if libFuzzer exits 0, no artifact
-         was written, at least --min-inputs inputs were executed and the harness reports that
-         its accepting side was reached (a snapshot, a live image and a Scalable snapshot; for
-         view: a view, and one over a Scalable snapshot): a run that reached nothing proves nothing.
+run      builds the three harnesses of tests/fuzz/fuzz_decode.c (raw, sealed, fields), the one of
+         tests/fuzz/fuzz_view.c (view) and the one of tests/fuzz/fuzz_var.c (var) and runs each for
+         N seconds on a fresh copy of the seed corpus plus tests/fuzz/regressions/. It passes only
+         if libFuzzer exits 0, no artifact was written, at least --min-inputs inputs were executed
+         and the harness reports that its accepting side was reached (a snapshot, a live image and
+         a Scalable snapshot; for view: a view, and one over a Scalable snapshot; for var: offsets
+         accepted, and offsets changed afterwards both refused and hashed): a run that reached
+         nothing proves nothing.
 control  breaks one line of a copy of the core under out/fuzz/planted/, builds the named harness
          from the copy and runs it: the defect must be reported within its budget, with the kind
          of report named here. The working tree is not touched.
@@ -25,8 +27,9 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "out" / "fuzz"
 REGRESSIONS = ROOT / "tests" / "fuzz" / "regressions"
-HARNESSES = ("raw", "sealed", "fields", "view")
+HARNESSES = ("raw", "sealed", "fields", "view", "var")
 RECIPE_FED = ("fields", "view")  # read a recipe (fz_build), not an image
+VAR = "core/rbf_var.c"
 FORMAT, SNAPFILE = "core/rbf_format.c", "core/rbf_snapfile.c"
 # A read outside the image (near: a red zone; far: unmapped memory), and an index outside a table.
 WILD_READ = r"AddressSanitizer: (heap-buffer-overflow|SEGV)"
@@ -78,6 +81,14 @@ PLANTED = {
         "core/rbf_scalable.c",
         "        if (rbf_get64(bits + bytes) != rbf_checksum64(bits, bytes)) return RBF_E_PAYLOAD;\n", "", "sealed",
         r"ORACLE", 60),
+    "var-order-not-checked": (                       # offsets that go back are taken for keys of 2^64 bytes
+        VAR, "        if (here < before) return rbf_var_refuse(v, RBF_VAR_ORDER, i);\n", "", "var", r"ORACLE", 60),
+    "var-hash-trusts-the-offsets": (                 # offsets changed after the check are followed where they lead
+        VAR, "        if (end < begin || end > v->data_len) return RBF_E_OFFSETS;\n", "", "var",
+        r"ORACLE|AddressSanitizer: (heap-buffer-overflow|SEGV|negative-size-param)", 60),
+    "var-eight-byte-offsets-read-as-four": (
+        VAR, "    memcpy(&wide, offsets + 8 * i, 8);", "    wide = 0;\n    memcpy(&wide, offsets + 8 * i, 4);", "var",
+        r"ORACLE", 60),
     "descriptor-kept-on-refusal": (
         SNAPFILE, "    saved = errno;\n    close(s->fd);\n    s->fd = -1;", "    saved = errno;\n    s->fd = -1;",
         "raw", r"ORACLE", 60),
@@ -120,10 +131,23 @@ def recipes():
         yield bytes([flags, 0x40, 0x01, 0x00, 0x00, 24])
 
 
+def var_seeds():
+    """Seeds for the var harness (see tests/fuzz/fuzz_var.c): keys of a few lengths behind offsets of
+    both widths, written as steps and as they come, with and without offsets changed afterwards."""
+    for flags in range(32):
+        width, raw, steps = 8 if flags & 1 else 4, flags & 16, (0, 3, 0, 5, 8, 1)
+        ends = [sum(steps[:i + 1]) for i in range(len(steps))]
+        offsets = b"".join(end.to_bytes(width, "little") for end in ends) if raw else bytes(steps)
+        yield bytes([flags, len(steps), flags >> 2 & 3]) + offsets + bytes(range(65, 65 + ends[-1] + 4))
+
+
 def corpus(directory, harness):
     """A fresh corpus: the generated seeds and the committed regression inputs."""
     fresh(directory)
-    if harness in RECIPE_FED:
+    if harness == "var":
+        for n, seed in enumerate(var_seeds()):
+            (directory / f"offsets-{n:02d}").write_bytes(seed)
+    elif harness in RECIPE_FED:
         for n, recipe in enumerate(recipes()):  # view: a byte in front says where the image lies
             (directory / f"recipe-{n:02d}").write_bytes((bytes([n % 8]) if harness == "view" else b"") + recipe)
     else:
@@ -139,7 +163,7 @@ def corpus(directory, harness):
 # The longest input each harness is given. A recipe is 6 bytes and up to three edits of 10: what
 # follows only fills the payload, which is the other two harnesses' business, and every byte of it
 # is a byte the search spends away from the fields.
-MAX_LEN = {"raw": 4096, "sealed": 4096, "fields": 64, "view": 65}
+MAX_LEN = {"raw": 4096, "sealed": 4096, "fields": 64, "view": 65, "var": 512}
 
 
 def start(binary, directory, seconds, artifacts, log):
@@ -154,7 +178,8 @@ def stats(text):
     For the view harness: (inputs executed, views accepted, views over Scalable snapshots)."""
     ran = re.search(r"stat::number_of_executed_units:\s+(\d+)", text)
     seen = (re.search(r"fuzz: \d+ inputs, (\d+) snapshots accepted, (\d+) live images accepted", text)
-            or re.search(r"fuzz: \d+ inputs, (\d+) views accepted, (\d+) of them over Scalable snapshots", text))
+            or re.search(r"fuzz: \d+ inputs, (\d+) views accepted, (\d+) of them over Scalable snapshots", text)
+            or re.search(r"fuzz: \d+ inputs, (\d+) sets of offsets accepted, (\d+) changed sets refused", text))
     return (int(ran.group(1)) if ran else 0, *(map(int, seen.groups()) if seen else (0, 0)))
 
 
@@ -171,6 +196,12 @@ def judge_run(name, code, text, artifacts, min_inputs):
     if name == "view":
         if snapshots < 1 or lives < 1:
             return f"{snapshots} views accepted, {lives} over Scalable snapshots: the accepting side was not reached"
+        return None
+    if name == "var":
+        hashed = re.search(r"fuzz: (\d+) changed sets were hashed", text)
+        if snapshots < 1 or lives < 1 or not hashed or int(hashed.group(1)) < 1:
+            return (f"{snapshots} sets of offsets accepted, {lives} changed sets refused, "
+                    f"{hashed.group(1) if hashed else 0} hashed: a side of the offsets' checks was not reached")
         return None
     if snapshots < 1 or lives < 1:
         return f"{snapshots} snapshots and {lives} live images accepted: the decoders' accepting side was not reached"
@@ -196,6 +227,7 @@ def run(seconds, min_inputs):
         why = judge_run(name, code, text, sorted(p.name for p in artifacts.iterdir()), min_inputs)
         inputs, snapshots, lives = stats(text)
         reached = (f"{snapshots} views accepted, {lives} of them over Scalable snapshots" if name == "view"
+                   else f"{snapshots} sets of offsets accepted, {lives} changed sets refused" if name == "var"
                    else f"{snapshots} snapshots and {lives} live images accepted")
         print(f"{'FAILED' if why else 'clean '} {name}: {inputs} inputs in {seconds} s, {reached}"
               + (f" - {why}; see {log.relative_to(ROOT)}" if why else ""))

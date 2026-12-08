@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import degenerate_threads  # noqa: E402
+import degenerate_var  # noqa: E402
 import degenerate_views  # noqa: E402
 import red_check  # noqa: E402
 
@@ -372,6 +373,7 @@ DEGENERATES = {
                                  ["test_savefile.py::test_load_rejects_what_from_bytes_rejects_and_live_files[blocked]"]),
 }
 DEGENERATES.update(degenerate_views.DEGENERATES)
+DEGENERATES.update(degenerate_var.DEGENERATES)
 DEGENERATES.update(degenerate_threads.DEGENERATES)  # with those this interpreter can show
 WITH_A_MUTEX, FREE_THREADED_ONLY = degenerate_threads.WITH_A_MUTEX, degenerate_threads.FREE_THREADED_ONLY
 

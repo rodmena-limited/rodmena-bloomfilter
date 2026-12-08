@@ -25,6 +25,10 @@
     {"count_fixed", (PyCFunction)(void (*)(void))ext_filter_count_fixed, METH_VARARGS | METH_KEYWORDS,
      "count_fixed($self, /, data, itemsize, *, domain='bytes')\n--\n\n"
      "How many of the fixed-size keys may be present."},
+    {"add_var", (PyCFunction)(void (*)(void))ext_filter_add_var, METH_VARARGS | METH_KEYWORDS, EXT_DOC_ADD_VAR},
+    {"contains_var", (PyCFunction)(void (*)(void))ext_filter_contains_var, METH_VARARGS | METH_KEYWORDS,
+     EXT_DOC_CONTAINS_VAR},
+    {"count_var", (PyCFunction)(void (*)(void))ext_filter_count_var, METH_VARARGS | METH_KEYWORDS, EXT_DOC_COUNT_VAR},
     {"create", (PyCFunction)(void (*)(void))ext_filter_create, METH_VARARGS | METH_KEYWORDS | METH_CLASS,
      EXT_DOC_CREATE},
     {"open", (PyCFunction)(void (*)(void))ext_filter_open, METH_VARARGS | METH_KEYWORDS | METH_CLASS,

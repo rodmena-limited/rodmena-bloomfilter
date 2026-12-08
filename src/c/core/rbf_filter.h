@@ -39,6 +39,7 @@
     X(RBF_E_OWNFILE, VALUE)   /* save() onto the live file the filter itself lives in */             \
     X(RBF_E_FULL, OVERFLOW)   /* a Scalable filter that cannot open another stage (M8) */            \
     X(RBF_E_NOMEM, MEMORY)    /* memory could not be had */                                          \
+    X(RBF_E_OFFSETS, VALUE)   /* the offsets of *_var are not n + 1 rising positions in the keys */  \
     X(RBF_E_TYPE, TYPE)       /* an argument of a type the call does not take */                     \
     X(RBF_E_ARG, VALUE)       /* an argument value outside what the call takes */                    \
     X(RBF_E_BUFFER, BUFFER)   /* a buffer that is not C-contiguous */                                \

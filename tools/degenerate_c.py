@@ -21,6 +21,22 @@ VIEW, SCALABLE = "core/rbf_view.c", "core/rbf_scalable.c"
 
 # name: (file under src/c, text to replace, replacement, filter for the tests to run, environment)
 DEFECTS = {
+    # --- SPEC 17 L15: the offsets of the *_var calls ---
+    "var-hash-lets-an-offset-one-past-the-end": (
+        "core/rbf_var.c", "        if (end < begin || end > v->data_len) return RBF_E_OFFSETS;",
+        "        if (end < begin || end > v->data_len + 1) return RBF_E_OFFSETS;", "changed_after_the_check", {}),
+    "var-hash-starts-one-offset-late": (
+        "core/rbf_var.c", "    uint64_t begin = rbf_var_load(v->offsets, v->width, first);",
+        "    uint64_t begin = rbf_var_load(v->offsets, v->width, first + 1);", "the_offsets_describe", {}),
+    "var-open-names-the-offset-before": (
+        "core/rbf_var.c", "        if (here < before) return rbf_var_refuse(v, RBF_VAR_ORDER, i);",
+        "        if (here < before) return rbf_var_refuse(v, RBF_VAR_ORDER, i - 1);", "refused_with_the_place", {}),
+    "var-open-takes-a-ragged-length": (
+        "core/rbf_var.c", "    if (offsets_len % width != 0) return rbf_var_refuse(v, RBF_VAR_LENGTH, 0);\n", "",
+        "refused_with_the_place", {}),
+    "var-open-takes-a-first-offset-past-the-keys": (
+        "core/rbf_var.c", "    if (before > data_len) return rbf_var_refuse(v, RBF_VAR_RANGE, 0);\n", "",
+        "refused_with_the_place", {}),
     # --- SPEC 17 L11, L18: the fork count, word-wise copies, the guard of a save ---
     "fork-not-counted": (STORAGE, "    __atomic_fetch_add(&rbf_registry.epoch, 1, __ATOMIC_SEQ_CST);\n", "",
                          "fork_count", {}),

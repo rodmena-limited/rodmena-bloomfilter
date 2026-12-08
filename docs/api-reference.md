@@ -71,9 +71,18 @@ capacity, an `int` for `concurrent`), and nothing is allocated in either case.
 | `add_fixed(data, itemsize, *, domain="bytes")` | `int` | adds keys laid end to end in a buffer |
 | `contains_fixed(data, itemsize, *, domain="bytes")` | `bytes` | one byte per key, 1 or 0 |
 | `count_fixed(data, itemsize, *, domain="bytes")` | `int` | how many of the keys may be present |
+| `add_var(offsets, data, *, offset_width=4)` | `int` | adds keys of different lengths laid end to end in a buffer |
+| `contains_var(offsets, data, *, offset_width=4)` | `bytes` | one byte per key, 1 or 0 |
+| `count_var(offsets, data, *, offset_width=4)` | `int` | how many of the keys may be present |
 
 `domain="bytes"` reads each item as a `bytes` key. `domain="int"` reads each item as a
 little-endian int64 and needs `itemsize=8`. See [Keys and batch calls](keys-and-batch-calls.md).
+
+The `*_var` calls take the layout of an Arrow binary or string column. `data` holds the keys end
+to end, and `offsets` holds one more unsigned little-endian integer than there are keys, each of
+`offset_width` bytes (4 or 8). Key `i` is `data[offsets[i]:offsets[i + 1]]` and is hashed as a
+`bytes` key, so the UTF-8 bytes of a string are the same key as the `str`. The first offset need
+not be 0 and the last need not be `len(data)`. The offsets are checked before any key is used.
 
 ### Statistics
 
@@ -112,7 +121,8 @@ little-endian int64 and needs `itemsize=8`. See [Keys and batch calls](keys-and-
 | `add`, `key in f` | `TypeError` for an unsupported key, `UnicodeEncodeError` for text without a UTF-8 encoding |
 | `update`, `contains_many` | as `add`, `TypeError` for a single `str` or `bytes`, and whatever the iterable itself raises |
 | `add_fixed`, `contains_fixed`, `count_fixed` | `TypeError` for data that is not a buffer, `ValueError` for a wrong `itemsize` or `domain` |
-| `add`, `update`, `add_fixed`, `clear`, `\|=`, `&=` | `ReadOnlyError` on a filter opened with `readonly=True` |
+| `add_var`, `contains_var`, `count_var` | `TypeError` for offsets or data that are not a buffer, `ValueError` for an `offset_width` other than 4 or 8 and for offsets that are not a whole number of integers, are empty, decrease or pass `len(data)`; nothing is added |
+| `add`, `update`, `add_fixed`, `add_var`, `clear`, `\|=`, `&=` | `ReadOnlyError` on a filter opened with `readonly=True` |
 | `clear`, `\|=`, `&=` | `ValueError` on a `concurrent=True` filter |
 | `a \| b`, `a & b` | `TypeError` for filters of different classes, `ValueError` for filters made with different arguments |
 | `save` | `OSError` when the file cannot be written, `ValueError` when the path is the filter's own file |
@@ -193,6 +203,7 @@ ScalableBloomFilter.load(path)
 | `update(keys)` | `int` | |
 | `contains_many(keys)` | `list[bool]` | |
 | `add_fixed`, `contains_fixed`, `count_fixed` | | as for `BloomFilter` |
+| `add_var`, `contains_var`, `count_var` | | as for `BloomFilter` |
 | `estimate_count()` | `float` | the number of keys inserted: the adds that returned `True` |
 | `estimated_fpr()` | `float` | the rate the filter has now, worked out from the bits of its stages |
 | `to_bytes()`, `save(path)` | | a snapshot of every stage |
@@ -255,6 +266,8 @@ mapped.close()
 | `contains_many(keys)` | `list[bool]` | |
 | `contains_fixed(data, itemsize, *, domain="bytes")` | `bytes` | as for `BloomFilter` |
 | `count_fixed(data, itemsize, *, domain="bytes")` | `int` | as for `BloomFilter` |
+| `contains_var(offsets, data, *, offset_width=4)` | `bytes` | as for `BloomFilter` |
+| `count_var(offsets, data, *, offset_width=4)` | `int` | as for `BloomFilter` |
 | `close()` | `None` | later lookups raise `FilterStateError`; the properties stay readable |
 
 The snapshot is checked when the view is made, with the checks and the exceptions of
@@ -264,7 +277,8 @@ C-contiguous. A snapshot that is refused leaves the buffer free.
 
 A view has no call that changes a filter, and it cannot be copied or pickled (`TypeError`): pass
 the snapshot and make a view where it is needed. Any number of threads may use one view, and a
-`contains_fixed` or `count_fixed` call with more than 4096 bytes of keys releases the GIL.
+`contains_fixed`, `count_fixed`, `contains_var` or `count_var` call with more than 4096 bytes of
+input releases the GIL.
 
 Three things follow from reading memory that belongs to the caller:
 
@@ -324,6 +338,7 @@ for a missing argument, has no `status`.
 | `RBF_E_MISMATCH` | `ValueError` | two filters made with different arguments are combined |
 | `RBF_E_FULL` | `OverflowError` | a scalable filter cannot grow |
 | `RBF_E_NOMEM` | `MemoryError` | memory could not be allocated |
+| `RBF_E_OFFSETS` | `ValueError` | the offsets of a `*_var` call do not describe keys inside `data` |
 | `RBF_E_MAGIC`, `RBF_E_CHECKSUM`, `RBF_E_FIELD`, `RBF_E_SHORT`, `RBF_E_LENGTH`, `RBF_E_PAYLOAD` | `CorruptFilterError` | a snapshot or a file is damaged, truncated or not one of ours |
 | `RBF_E_VERSION` | `ValueError` | the data has a format version this release does not read |
 | `RBF_E_FILETYPE` | `ValueError` | a live file was given where a snapshot is expected, or the reverse |

@@ -118,16 +118,18 @@ static PyObject *ext_view_contains_many(PyObject *op, PyObject *keys) {
  * snapshot by the view, the keys by the call), so a long call runs with the thread state released. */
 static Py_ssize_t ext_view_fixed_run(ext_view *self, const ext_fixed *fx, uint8_t *flags) {
     rbf_pair pairs[EXT_CHUNK];
-    const uint8_t *data = fx->view.buf;
     size_t total = 0, done = 0;
-    int interrupted = 0;
+    int interrupted = 0, moved = 0;
     ext_pacer pacer = {0};
-    int detached = fx->view.len > EXT_DETACH_BYTES;
+    int detached = ext_fixed_bytes(fx) > EXT_DETACH_BYTES;
     if (detached) ext_pacer_begin(&pacer);
     PyThreadState *ts = ext_detach_if(detached);
     while (done < fx->n) {
         size_t n = fx->n - done < EXT_CHUNK ? fx->n - done : EXT_CHUNK;
-        rbf_hash_fixed(data + done * fx->itemsize, fx->itemsize, n, self->core.params.seed, fx->domain, pairs);
+        if (ext_fixed_hash(fx, done, n, self->core.params.seed, pairs) != RBF_OK) {
+            moved = 1;
+            break;
+        }
         total += rbf_view_contains_pairs(&self->core, pairs, n, flags != NULL ? flags + done : NULL);
         done += n;
         if (done < fx->n && ext_pace(&pacer, &ts) < 0) {
@@ -136,30 +138,43 @@ static Py_ssize_t ext_view_fixed_run(ext_view *self, const ext_fixed *fx, uint8_
         }
     }
     ext_attach(ts);
-    return interrupted ? -1 : (Py_ssize_t)total;
+    if (moved) ext_fixed_moved(Py_TYPE(self));
+    return interrupted || moved ? -1 : (Py_ssize_t)total;
 }
 
-static PyObject *ext_view_contains_fixed(PyObject *op, PyObject *args, PyObject *kwargs) {
+/* The four batch lookups: `parse` is ext_fixed_parse or ext_var_parse; `want_flags` asks for an
+ * answer per key (contains_*), otherwise for their number (count_*). */
+static PyObject *ext_view_batch(PyObject *op, PyObject *args, PyObject *kwargs, ext_batch_parse parse,
+                                const char *format, int want_flags) {
     ext_view *self = (ext_view *)op;
     ext_fixed fx;
-    if (ext_fixed_parse(Py_TYPE(op), (uint32_t)ext_view_is_closed(self), args, kwargs, "On|$s:contains_fixed", &fx) < 0) {
-        return NULL;
+    PyObject *out = NULL;
+    if (parse(Py_TYPE(op), (uint32_t)ext_view_is_closed(self), args, kwargs, format, &fx) < 0) return NULL;
+    if (want_flags) {
+        out = PyBytes_FromStringAndSize(NULL, (Py_ssize_t)fx.n);
+        if (out != NULL && ext_view_fixed_run(self, &fx, (uint8_t *)PyBytes_AS_STRING(out)) < 0) Py_CLEAR(out);
+    } else {
+        Py_ssize_t present = ext_view_fixed_run(self, &fx, NULL);
+        if (present >= 0) out = PyLong_FromSsize_t(present);
     }
-    PyObject *out = PyBytes_FromStringAndSize(NULL, (Py_ssize_t)fx.n);
-    if (out != NULL && ext_view_fixed_run(self, &fx, (uint8_t *)PyBytes_AS_STRING(out)) < 0) Py_CLEAR(out);
-    PyBuffer_Release(&fx.view);
+    ext_fixed_release(&fx);
     return out;
 }
 
+static PyObject *ext_view_contains_fixed(PyObject *op, PyObject *args, PyObject *kwargs) {
+    return ext_view_batch(op, args, kwargs, ext_fixed_parse, "On|$s:contains_fixed", 1);
+}
+
 static PyObject *ext_view_count_fixed(PyObject *op, PyObject *args, PyObject *kwargs) {
-    ext_view *self = (ext_view *)op;
-    ext_fixed fx;
-    if (ext_fixed_parse(Py_TYPE(op), (uint32_t)ext_view_is_closed(self), args, kwargs, "On|$s:count_fixed", &fx) < 0) {
-        return NULL;
-    }
-    Py_ssize_t present = ext_view_fixed_run(self, &fx, NULL);
-    PyBuffer_Release(&fx.view);
-    return present < 0 ? NULL : PyLong_FromSsize_t(present);
+    return ext_view_batch(op, args, kwargs, ext_fixed_parse, "On|$s:count_fixed", 0);
+}
+
+static PyObject *ext_view_contains_var(PyObject *op, PyObject *args, PyObject *kwargs) {
+    return ext_view_batch(op, args, kwargs, ext_var_parse, "OO|$i:contains_var", 1);
+}
+
+static PyObject *ext_view_count_var(PyObject *op, PyObject *args, PyObject *kwargs) {
+    return ext_view_batch(op, args, kwargs, ext_var_parse, "OO|$i:count_var", 0);
 }
 
 static PyObject *ext_view_close(PyObject *op, PyObject *noargs) {
@@ -243,6 +258,9 @@ static const PyMethodDef ext_view_methods[] = {
     {"count_fixed", (PyCFunction)(void (*)(void))ext_view_count_fixed, METH_VARARGS | METH_KEYWORDS,
      "count_fixed($self, /, data, itemsize, *, domain='bytes')\n--\n\n"
      "How many of the fixed-size keys may be present."},
+    {"contains_var", (PyCFunction)(void (*)(void))ext_view_contains_var, METH_VARARGS | METH_KEYWORDS,
+     EXT_DOC_CONTAINS_VAR},
+    {"count_var", (PyCFunction)(void (*)(void))ext_view_count_var, METH_VARARGS | METH_KEYWORDS, EXT_DOC_COUNT_VAR},
     {"close", ext_view_close, METH_NOARGS,
      "close($self, /)\n--\n\nStop using the view: every later lookup raises FilterStateError.\n\n"
      "The buffer stays exported until the view object is destroyed. Closing twice is harmless."},
@@ -257,7 +275,8 @@ static const PyType_Slot ext_view_slots[] = {
              "`data` is what to_bytes() or save() of any of the four filter classes wrote, in any\n"
              "C-contiguous buffer: bytes, bytearray, a memoryview, an mmap. It is checked as\n"
              "from_bytes() checks it and then read in place, at whatever address it starts. `in`,\n"
-             "contains_many, contains_fixed and count_fixed answer as the filter that wrote it.\n\n"
+             "contains_many, contains_fixed, count_fixed, contains_var and count_var answer as the\n"
+             "filter that wrote it.\n\n"
              "A view cannot be changed. It keeps the buffer exported until the view object is\n"
              "destroyed: a bytearray under a view cannot be resized, an mmap cannot be closed.\n"
              "Do not change the bytes while a view reads them: lookups then answer for the\n"
