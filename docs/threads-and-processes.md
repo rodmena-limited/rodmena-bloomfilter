@@ -34,19 +34,32 @@ assert all(f.contains_many(range(400_000)))     # nothing was lost
 ```
 
 A `concurrent=True` filter has two restrictions: `clear()` and the in-place operators `|=` and
-`&=` raise `ValueError`, because another thread could be in the middle of adding a key.
+`&=` raise `FilterStateError`, because another thread could be in the middle of adding a key.
+Because `FilterStateError` is a `ValueError`, code written for 1.0.0 that catches `ValueError`
+still catches it.
 
 A reader that runs while a key is being added may see that key as absent until its `add` returns.
 Once `add` has returned, every thread sees the key.
 
 ### On builds with a GIL
 
-On the ordinary CPython build only one thread runs Python code at a time. The calls that work
-through a buffer release the GIL when they have 4,096 items or more, and then they run in parallel
-with your other threads on other cores:
+On the ordinary CPython build only one thread runs Python code at a time. A call that is given
+more than 4,096 bytes of input in a buffer releases the GIL while it works through them, and then
+it runs in parallel with your other threads on other cores:
 
-- `contains_fixed` and `count_fixed`, on any filter;
-- `add_fixed`, on a `concurrent=True` filter.
+- `contains_fixed`, `count_fixed`, `contains_var` and `count_var`, on any filter and on a
+  `FilterView`;
+- `add_fixed` and `add_var`, on a `concurrent=True` filter with every supported CPython, and on any
+  filter with CPython 3.13 or later;
+- `add` and `in` with one key longer than 4,096 bytes;
+- `from_bytes` and `FilterView(...)` with a snapshot longer than 4,096 bytes.
+
+The threshold is in bytes. Release 1.0.0 counted items, and a buffer of 4,000 keys of 1 KiB each
+was worked through there with the GIL held.
+
+Before CPython 3.13 the GIL is what keeps two adds to a default filter apart, which is why
+`add_fixed` and `add_var` on such a filter keep it there. From 3.13 the filter has a lock of its
+own for its writers, and they take it for 256 keys at a time.
 
 The other calls keep the GIL while they run. A long `update` or `contains_many` pauses about
 every 1.5 switch intervals, which is 7.5 ms with Python's default setting, to let waiting threads
@@ -69,9 +82,9 @@ interruption stay in the filter.
 
 ### Closing
 
-`close()` makes every later call on the filter raise `ValueError`. It waits for adds that are in
-progress on other threads before it returns, and for a file-backed filter it releases the lock on
-the file. The memory itself is freed when the object is destroyed. Closing twice is harmless, and
+`close()` makes every later call on the filter raise `FilterStateError`, which is a `ValueError`
+and a `RuntimeError`. It waits for adds that are in progress on other threads before it returns,
+and for a file-backed filter it releases the lock on the file. The memory itself is freed when the object is destroyed. Closing twice is harmless, and
 the properties (`capacity`, `fpr`, `closed` and the rest) stay readable.
 
 ## Processes
@@ -115,13 +128,18 @@ library and do nothing against a program that opens the file by other means.
 
 ### `fork`
 
-After `fork`, a file-backed filter is unusable in the child. Every call raises `ValueError` with
-a message that says to open the file again, and doing so gives the child its own handle and its
-own lock. The parent's handle is unaffected.
+After `fork`, a file-backed filter is unusable in the child. Every call raises `FilterStateError`
+with a message that says to open the file again, and doing so gives the child its own handle and
+its own lock. The parent's handle is unaffected.
 
 The rule exists because a lock inherited through `fork` would belong to both processes, and
 neither could then tell whether it was the only writer. Filters in memory are copied into the
 child, like any Python object.
+
+A filter in memory works in the child even when another thread of the parent was adding to it at
+the moment of the `fork`. The child holds the bits as they were at that moment, and its `add`,
+`to_bytes` and `close` return. In release 1.0.0 the child's `close()` of a `concurrent=True` filter
+could wait forever in that case, and this is fixed in 1.1.0.
 
 With `multiprocessing`, pass the path to the worker and open the file inside it, as the example
 does. That works under every start method.
@@ -132,7 +150,7 @@ does. That works under every start method.
 |---|---|
 | many threads reading, one adding | nothing special |
 | many threads adding | `concurrent=True` |
-| buffer lookups in parallel on a GIL build | `contains_fixed` / `count_fixed` with 4,096 items or more |
+| buffer lookups in parallel on a GIL build | `contains_fixed` / `count_fixed` over more than 4,096 bytes of keys |
 | many processes reading one filter | a file, `open(path, readonly=True)` in each |
 | many processes adding | a file, `open(path, concurrent=True)` in each |
 | a worker pool | pass the path and open it in the worker |

@@ -95,7 +95,7 @@ each of them.
 
 Servers that fork workers (gunicorn, uWSGI, `multiprocessing`) need one rule: **open file-backed
 filters in the worker, after the fork.** A file-backed filter that was opened before the fork
-raises `ValueError` in the child.
+raises `FilterStateError` in the child.
 
 ```python
 import os, tempfile
@@ -200,7 +200,7 @@ an older 1.x release, can share one filter file during the rollout.
 | Symptom | Likely cause | Action |
 |---|---|---|
 | `LockedError` when a writer starts | another writer still has the file open | find it; if it has gone, the lock goes with it within a second |
-| `ValueError` mentioning a forked child | the file was opened before the fork | open it in the worker |
+| `FilterStateError` mentioning a forked child | the file was opened before the fork | open it in the worker |
 | `CorruptFilterError` on `load` or `open` | the file is damaged or is not a filter | restore from the last good snapshot or rebuild |
 | More false positives than promised | the filter is over capacity | check `estimate_count()`; build a larger filter |
 | A process ends with `SIGBUS` | another program truncated the filter file | restore the file; keep other tools away from it |

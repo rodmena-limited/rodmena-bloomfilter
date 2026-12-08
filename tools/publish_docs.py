@@ -25,9 +25,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 # The pages in the order a reader meets them. The first is the home page of the space.
 PAGES = ["index", "getting-started", "installation", "concepts", "choosing-a-filter", "keys-and-batch-calls",
-         "saving-and-sharing", "threads-and-processes", "recipes", "running-in-production", "performance",
-         "limits-and-safety", "troubleshooting-and-faq", "api-reference", "how-it-works", "versioning-and-support",
-         "release-notes", "glossary"]
+         "saving-and-sharing", "threads-and-processes", "columns-of-data", "recipes", "running-in-production",
+         "performance", "limits-and-safety", "troubleshooting-and-faq", "api-reference", "how-it-works",
+         "versioning-and-support", "release-notes", "glossary"]
 
 
 def public_base(env):

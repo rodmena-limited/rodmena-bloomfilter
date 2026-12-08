@@ -43,6 +43,9 @@ time run Python code.
 **Lock.** The mark a writer places on a filter file to keep a second writer out. Readers do not
 take one.
 
+**Offsets.** In the `*_var` calls, the buffer of integers that says where each key starts and
+ends in the data buffer. n keys have n + 1 offsets.
+
 **Rate.** Short for false-positive rate.
 
 **Seed.** A 64-bit number that varies the hash function. Filters with the same seed set the same
@@ -53,6 +56,9 @@ bits for the same keys.
 
 **Stage.** One of the filters inside a `ScalableBloomFilter`. A new stage, twice the size of the
 last, is added each time the filter fills.
+
+**View.** A `FilterView`: an object that answers lookups from the bytes of a snapshot where they
+are, without copying them. It cannot add keys.
 
 **Wheel.** A ready-built package file that `pip` installs without compiling anything.
 

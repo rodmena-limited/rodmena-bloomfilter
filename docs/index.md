@@ -62,6 +62,8 @@ New to Bloom filters? Read [Concepts](concepts.md) first.
 - [Saving and sharing](saving-and-sharing.md): snapshots, filters that live in a file, copies,
   pickling, and combining two filters.
 - [Threads and processes](threads-and-processes.md): what may run at the same time.
+- [Columns of data](columns-of-data.md): filters for column values, built from whole columns and
+  read without loading them.
 - [Recipes](recipes.md): working code for common tasks, from removing duplicates to merging filters
   built on several machines.
 

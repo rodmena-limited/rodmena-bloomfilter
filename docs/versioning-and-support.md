@@ -21,7 +21,8 @@ Releases are numbered `major.minor.patch`.
   combined.
 
 Names that begin with an underscore and the exact wording of error messages are not part of the
-stable interface.
+stable interface. The `status` attribute of an exception, which release 1.1.0 added, is part of
+it, and so is the status name at the start of a message.
 
 ## Supported environments
 

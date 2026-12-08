@@ -29,6 +29,9 @@ one means and what to do about it. The second half answers questions that come u
 | `TypeError: RBF_E_TYPE: update() takes an iterable of keys, not one key (str); use a list` | a single string was passed to `update` or `contains_many` | wrap it: `f.update([key])`, or call `f.add(key)` |
 | `ValueError: RBF_E_ARG: data length 4000 is not a multiple of itemsize 3` | the buffer does not hold a whole number of items | check `itemsize` |
 | `ValueError: RBF_E_ARG: domain 'int' needs itemsize 8` | `domain="int"` reads 8-byte integers only | pass `itemsize=8`, or use `domain="bytes"` |
+| `ValueError: RBF_E_OFFSETS: offsets[2] is smaller than offsets[1]` | the offsets given to a `*_var` call go backwards at that place | n keys need n + 1 offsets that never decrease; nothing was added |
+| `ValueError: RBF_E_OFFSETS: offsets[1] is past the end of data (5 bytes)` | an offset points beyond the data buffer | pass the buffer the offsets were made for |
+| `ValueError: RBF_E_OFFSETS: offsets length 7 is not a multiple of offset_width 4` | the offsets buffer does not hold whole integers | pass `offset_width=8` for 8-byte offsets, or check the buffer |
 | `OverflowError` from a scalable filter | it has reached 40 stages, or the next stage would be too large | start a new filter with a larger `initial_capacity` |
 
 ### When using a filter that is closed, read-only or shared

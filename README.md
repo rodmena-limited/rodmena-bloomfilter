@@ -57,6 +57,9 @@ f.add_fixed(ids, 8, domain="int")
 assert f.count_fixed(ids, 8, domain="int") == 100_000 and 99_999 in f
 ```
 
+Keys of different lengths go in one call too, as a buffer of offsets and a buffer of data, the
+layout of an Apache Arrow string column: `add_var(offsets, data)`, `contains_var`, `count_var`.
+
 ## What is guaranteed
 
 - **No false negatives.** A key whose `add` has returned is reported present, until `clear()`,
@@ -97,6 +100,9 @@ assert "kept in the file" in BloomFilter.open(os.path.join(folder, "filter.rbf")
 - A **snapshot** (`to_bytes`, `save`) is a header, the bits and a checksum. Every 1.x release
   reads the snapshots of every other 1.x release. `from_bytes` and `load` raise
   `CorruptFilterError` for anything that is not an intact snapshot.
+- `FilterView(data)` answers lookups from a snapshot where its bytes already are (a `bytes`
+  object, part of a larger buffer, a memory-mapped file) without copying the bits. It reads the
+  snapshots of all four classes and cannot add.
 - A **file-backed filter** (`create`, `open`) is memory-mapped: what one process adds, others
   see at once. One process may write, or any number with `concurrent=True`; a second writer
   gets `LockedError`. `open(readonly=True)` never waits. `ScalableBloomFilter` has no
@@ -111,12 +117,16 @@ assert "kept in the file" in BloomFilter.open(os.path.join(folder, "filter.rbf")
 - Any number of threads may read while one adds. With `concurrent=True` (`BloomFilter`,
   `BlockedBloomFilter`) any number may add at the same moment and no key is lost; without it,
   adds are done one at a time. This holds on free-threaded Python too.
-- A long batch call (`update`, `contains_many`, the `*_fixed` calls) pauses about every 1.5
-  switch intervals (7.5 ms by default) to let other threads run and to notice signals such as
-  Ctrl-C.
-- `close()` makes every later call raise `ValueError`. Use it to release a file's lock.
-- After `fork()`, a file-backed filter cannot be used in the child (`ValueError`): open the
+- A long batch call (`update`, `contains_many`, the `*_fixed` and `*_var` calls) pauses about
+  every 1.5 switch intervals (7.5 ms by default) to let other threads run and to notice signals
+  such as Ctrl-C. A call given more than 4,096 bytes of keys in a buffer works through them
+  without the GIL.
+- `close()` makes every later call raise `FilterStateError`, which is a `ValueError`. Use it to
+  release a file's lock.
+- After `fork()`, a file-backed filter cannot be used in the child (`FilterStateError`): open the
   file again there. Filters in memory work in the child as any other object.
+- Every exception the library raises has a `status` attribute, such as `"RBF_E_CLOSED"`, and its
+  message starts with that name.
 - A writer that is killed leaves its file usable: the next `open` succeeds and finds every key
   whose `add` had returned. If the writer had just forked, the lock is free once its child has
   run (within a second).
@@ -149,8 +159,9 @@ assert "kept in the file" in BloomFilter.open(os.path.join(folder, "filter.rbf")
 pip install rodmena-bloomfilter
 ```
 
-Wheels are built for CPython 3.10 to 3.15 and the free-threaded 3.14 and 3.15, for glibc 2.28+
-(manylinux) and musl 1.2+ (musllinux). Building from source needs a C compiler and nothing else.
+Wheels are built for CPython 3.10 to 3.15 and the free-threaded 3.14 and 3.15, for glibc 2.17+
+(manylinux, built and run on glibc 2.28) and musl 1.2+ (musllinux). Building from source needs a
+C compiler and nothing else.
 
 The full documentation is at https://kb.rodmena.co.uk/docs/platform/rodmena-bloomfilter and its
 source is in `docs/`. The specification, with every requirement, what was measured and what was not

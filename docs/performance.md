@@ -104,8 +104,10 @@ The 3.13 run was made while the machine was busier, which lengthened both column
 - Size the filter for the keys you expect. An overfull filter is as fast as any other, but its
   false-positive rate climbs, and every false positive costs you the work the filter was meant to
   save.
-- On a GIL build with several threads doing lookups, `contains_fixed` and `count_fixed` run in
-  parallel when given 4,096 items or more.
+- On a GIL build with several threads doing lookups, `contains_fixed`, `count_fixed`,
+  `contains_var` and `count_var` run in parallel when given more than 4,096 bytes of keys.
+- To ask a stored snapshot a few questions, use `FilterView`. It reads the bits in place where
+  `from_bytes` first copies them all.
 - Prefer `BloomFilter` over `ScalableBloomFilter` when you can estimate the number of keys. A
   scalable filter that has grown checks several stages for each key.
 

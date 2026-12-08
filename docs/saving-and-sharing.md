@@ -7,7 +7,7 @@ open that file while you use it.
 | | Snapshot | File-backed filter |
 |---|---|---|
 | Made with | `to_bytes()`, `save(path)` | `create(path, ...)` |
-| Read with | `from_bytes(data)`, `load(path)` | `open(path)` |
+| Read with | `from_bytes(data)`, `load(path)`, `FilterView(data)` | `open(path)` |
 | Changes after it is made | none: it is a copy | what one process adds, the others see |
 | Damage is detected | yes, by checksum, when it is read | in the header only |
 | Size | the filter's bits plus 136 bytes | the filter's bits plus 128 bytes |
@@ -58,6 +58,40 @@ naming the class to use.
 The checksums catch accidental damage and are not a signature, because anyone who wants to hand
 you a filter with chosen contents can compute them. Treat a snapshot from an untrusted source like any other
 untrusted input ([Limits and safety](limits-and-safety.md)).
+
+## Reading a snapshot without loading it
+
+`from_bytes` copies a snapshot into memory of its own, which costs time and doubles the memory
+while both exist. When the snapshot is only going to be asked questions, `FilterView(data)` answers
+them from the bytes where they already are, whether that is a `bytes` object from a cache, a slice
+of a larger buffer or a memory-mapped file. It is new in 1.1.0 and reads the snapshots of all four
+classes.
+
+```python
+from rodmena_bloomfilter import BloomFilter, FilterView
+
+f = BloomFilter(100_000, 0.01)
+f.update(range(50_000))
+record = b"header--" + f.to_bytes() + b"--more"     # a snapshot inside a larger record
+
+view = FilterView(memoryview(record)[8:-6])          # no copy of the bits is made
+assert 49_999 in view and view.capacity == 100_000
+assert view.contains_many(range(60_000)) == f.contains_many(range(60_000))
+```
+
+A view checks the snapshot as `from_bytes` does, checksums included, and raises the same
+exceptions for bytes that are not an intact snapshot. It has the lookups (`in`, `contains_many`,
+`contains_fixed`, `count_fixed`, `contains_var`, `count_var`) and the properties that describe the
+filter. It cannot add, cannot be copied or pickled, and has no `to_bytes`, because the bytes are
+already yours.
+
+The view holds on to the buffer for as long as it exists. A `bytearray` under a view cannot be
+resized, and a memory-mapped file cannot be closed, until the view is gone. `close()` on a view
+only disables it. To release the buffer, drop the last reference to the view.
+
+The view reads the snapshot's header once, when it is made, and never again. If your program
+changes the bytes afterwards, lookups answer from the changed bits and stay inside the buffer.
+The [API reference](api-reference.md) lists everything a view has.
 
 ## Filters that live in a file
 
@@ -184,7 +218,7 @@ combined.
 ## After `fork`
 
 A file-backed filter cannot be used in a child process created by `fork`. Every call raises
-`ValueError` there, and the child opens the file again to get its own handle. Filters in memory
+`FilterStateError` there, and the child opens the file again to get its own handle. Filters in memory
 work in the child like any other object, as a private copy.
 
 ## Errors on this page
@@ -195,5 +229,7 @@ work in the child like any other object, as a private copy.
 | `ValueError` | a snapshot was given to `open`, a filter file to `load`, or the file belongs to another class |
 | `LockedError` (an `OSError`) | another writer has the file open |
 | `ReadOnlyError` (a `ValueError`) | a change was attempted through a `readonly=True` handle |
+| `FilterStateError` (a `ValueError` and a `RuntimeError`) | the filter is closed, or is a file-backed filter in a forked child |
+| `BufferContractError` (a `TypeError` and a `BufferError`) | `FilterView` or `from_bytes` was given a buffer that is not C-contiguous |
 | `FileExistsError`, `FileNotFoundError`, other `OSError` | as for any file; `filename` holds the path |
 | `TypeError` | a file-backed filter was pickled |

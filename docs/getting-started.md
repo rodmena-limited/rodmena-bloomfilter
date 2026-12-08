@@ -145,6 +145,8 @@ assert 19_999 in log and log.num_stages > 1
 - [Saving and sharing](saving-and-sharing.md) covers snapshots and filters shared between
   processes through a file.
 - [Threads and processes](threads-and-processes.md) says what may run at the same time.
+- [Columns of data](columns-of-data.md) is for filters over column values, built from whole
+  columns.
 - [Limits and safety](limits-and-safety.md) is the page to read before you rely on a filter in
   production.
 - The [API reference](api-reference.md) lists every class and method.

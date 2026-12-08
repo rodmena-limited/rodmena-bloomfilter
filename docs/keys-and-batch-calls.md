@@ -141,6 +141,54 @@ Mistakes in the arguments raise `ValueError`: a buffer whose length is not a mul
 `itemsize`, an `itemsize` below 1, a `domain` other than `"bytes"` or `"int"`, or `domain="int"`
 with an `itemsize` other than 8. Passing something that is not a buffer raises `TypeError`.
 
+## Keys of different lengths in one buffer
+
+Strings and other keys of different lengths can also be given in one call, in the layout Apache
+Arrow uses for a column of strings. `data` holds the keys end to end and `offsets` says where each
+one starts. Key `i` is `data[offsets[i]:offsets[i + 1]]`, and n keys therefore need n + 1 offsets.
+
+- `add_var(offsets, data)` adds the keys and returns how many were definitely new.
+- `contains_var(offsets, data)` returns `bytes` with one byte per key, 1 or 0.
+- `count_var(offsets, data)` returns how many of the keys may be present.
+
+```python
+import struct
+from rodmena_bloomfilter import BloomFilter
+
+names = ["ada", "grace", "", "barbara"]
+data = "".join(names).encode()                        # b"adagracebarbara"
+offsets = struct.pack("<5I", 0, 3, 8, 8, 15)          # five offsets for four keys
+
+f = BloomFilter(1000)
+assert f.add_var(offsets, data) == 4
+assert "grace" in f and "" in f                       # each is the same key as the str or bytes
+assert f.contains_var(offsets, data) == b"\x01\x01\x01\x01"
+assert f.count_var(struct.pack("<3I", 0, 3, 6), b"adaeve") == 1
+```
+
+The offsets are unsigned little-endian integers of 4 bytes each. Pass `offset_width=8` for offsets
+of 8 bytes, which Arrow's `large_string` and `large_binary` columns have. Each key is hashed as a
+`bytes` key, so a column of UTF-8 strings gives the keys that `add` gives for the same `str`
+values. Two equal offsets are the empty key. The first offset need not be 0, which lets you pass
+part of a column: the offsets of rows 100 to 200 and the whole of `data`.
+
+Every offset is checked before the first key is added. Offsets that go backwards, that point past
+the end of `data`, or whose buffer is not a whole number of integers raise `ValueError`, and the
+filter is left as it was:
+
+```pycon
+>>> import struct
+>>> from rodmena_bloomfilter import BloomFilter
+>>> BloomFilter(100).add_var(struct.pack("<3I", 0, 5, 2), b"abcde")
+Traceback (most recent call last):
+    ...
+ValueError: RBF_E_OFFSETS: offsets[2] is smaller than offsets[1]
+```
+
+Both buffers stay pinned for the length of the call and are released when it returns. If another
+thread of yours rewrites the offsets while the call runs, the call stays inside `data`: it reads
+each offset once and checks it again where it uses it.
+
 ## Which call to use
 
 | You have | Use |
@@ -148,6 +196,7 @@ with an `itemsize` other than 8. Passing something that is not a buffer raises `
 | one key now and then | `add`, `in` |
 | a list, a set, a generator, rows from a database | `update`, `contains_many` |
 | fixed-size keys in an array, a NumPy column or a binary file | `add_fixed`, `contains_fixed`, `count_fixed` |
+| strings or byte strings as a column: offsets and one data buffer | `add_var`, `contains_var`, `count_var` |
 
 A long batch call does not shut out the rest of your program. It pauses regularly to let other
 threads run and to notice Ctrl-C, as described under

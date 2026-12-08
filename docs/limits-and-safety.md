@@ -31,11 +31,11 @@ AVX2.
 
 ## Platforms
 
-Version 1.0.0 supports Linux on x86-64, with CPython 3.10 to 3.15 and the free-threaded builds of
+Version 1.1.0 supports Linux on x86-64, with CPython 3.10 to 3.15 and the free-threaded builds of
 3.14 and 3.15. Wheels exist for glibc 2.17 and later and for musl 1.2 and later.
 
 There are no wheels for macOS, Windows, FreeBSD or ARM, and building from source on those systems
-has not been tried. PyPy is not supported either.
+has not been tried. Linux on 64-bit ARM is planned for 1.2.0. PyPy is not supported either.
 
 ## Untrusted input
 
@@ -52,6 +52,17 @@ bit-flipped and deliberately inconsistent files, and by fuzzing.
 **A valid file can be large.** `load` needs as much memory as the file is long, and a sparse file
 costs its author almost nothing to make. Check the size of a file you did not write before you
 load it.
+
+**A buffer that changes while it is read.** `FilterView` reads the header of a snapshot once,
+into memory of its own, and sizes every later read from that copy. A program that rewrites the
+buffer afterwards changes the answers and cannot make a lookup read outside the buffer. The
+`*_var` calls treat their offsets the same way. `from_bytes` copies the snapshot, and a buffer
+rewritten during that copy gives a filter with unspecified bits or a `CorruptFilterError`, never
+a read outside the buffer.
+
+**A view over a mapped file.** A `FilterView` over an `mmap` reads the file's pages as it goes. If
+another program shortens the file meanwhile, the operating system ends your process (`SIGBUS`),
+as it does for any mapping.
 
 **Keys chosen by an attacker.** The hash function, XXH3, is fast and is not a cryptographic hash.
 Someone who can choose the keys may be able to construct keys that land on the same bits, and so
@@ -87,6 +98,22 @@ advisory and bind only programs that use the library.
 **Network file systems.** Opening a filter file for writing on NFS is refused, because its locks
 cannot be relied on. Other network and FUSE file systems have not been tried.
 
+## What the library touches
+
+Creating a filter in memory, adding, looking up, `to_bytes`, `from_bytes`, `copy`, pickling,
+`FilterView` and the set operations make no system call that reaches outside the process. The
+calls they do make ask for memory, read the clock or wait on the process's own locks. They open
+no file and no socket, and they start no thread and no process. The suite checks this
+by tracing a program that uses all of them, on every class, and the same trace reports a `save`,
+a socket and a thread when one is added to the program. The extension module links against no
+socket function and nothing that starts a thread or a process.
+
+`create`, `open`, `save`, `load` and `flush` work on the file you name and on nothing else. At
+import the library registers its handlers for `fork`, which touch its own bookkeeping only.
+
+This was traced on Linux x86-64 with CPython 3.10, 3.13 and the free-threaded 3.14. The trace
+shows the calls of one process, and the statement holds for those interpreters on that system.
+
 ## Fixed limits
 
 | Limit | Value |
@@ -110,9 +137,13 @@ things were not done, and you should know that when you judge the risk:
 - Power-loss behaviour was designed and not tested, as described above.
 - The very lowest rates, near 2**-30, were checked by calculation from the bits and not by
   sampling, which would need around 10**12 lookups.
-- Thread safety was checked with a thread sanitizer for the C core. The same check on the Python
-  binding needs a specially built interpreter and was not made. The binding is covered by stress
-  tests on the ordinary and the free-threaded builds.
+- Thread safety was checked with ThreadSanitizer for the C core, and for the Python binding in a
+  free-threaded CPython 3.14 built with it. Two kinds of fault are outside what that tool can
+  report here. Two writers that both use atomic operations and still lose each other's bits are
+  no data race in its sense, and the suite catches that case by comparing the filter's bytes with
+  those one thread leaves. Because clang does not instrument the AVX2 code of
+  `BlockedBloomFilter`, the sanitizer run is repeated with that filter's portable code.
+- Nothing was run on ARM, macOS, Windows or FreeBSD.
 - Performance was measured on one laptop model.
 - The glibc wheels are tagged for glibc 2.17 and later. They were run on glibc 2.28 and 2.34.
 

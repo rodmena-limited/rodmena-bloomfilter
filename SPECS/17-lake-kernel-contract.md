@@ -546,3 +546,34 @@ or named here.
   the allow-list) passed.
   Run again on CPython 3.13 after the correction: 1736 passed and 32 skipped, and the must-run list
   of the `dev` tier reports no problem.
+
+### W12 (ticket #30): the documentation for 1.1.0
+
+- One new page, `docs/columns-of-data.md` (19 pages now): which bytes to hash for a value of
+  each column type, numbers through `add_fixed`, strings through `add_var`, answering from
+  stored snapshots with `FilterView`, `WIRE_VERSION`, and where the fixture and the model for a
+  second implementation are. Six examples, all run by the suite.
+- New sections: keys of different lengths in one buffer (`docs/keys-and-batch-calls.md`),
+  reading a snapshot without loading it (`docs/saving-and-sharing.md`), a buffer that changes
+  while it is read, a view over a mapped file and what the library touches
+  (`docs/limits-and-safety.md`). `docs/threads-and-processes.md` states the threshold in bytes,
+  the writer lock from CPython 3.13 and the fixed hang after `fork`.
+- `docs/release-notes.md` has the 1.1.0 entry: what is new, the three fixes, what a user of
+  1.0.0 may notice (messages now start with a status name; `add` costs about 6 % more
+  instructions on CPython 3.13 and later; `clear`, `save` and a concurrent filter's `to_bytes`
+  are slower), and that Linux on 64-bit ARM is not in this release.
+- `docs/limits-and-safety.md` no longer says the binding was not checked with a thread
+  sanitizer. It says what was checked and names the two things that tool cannot see.
+- `README.md`: `*_var`, `FilterView`, `FilterStateError`, the `status` attribute. One error
+  corrected: it said the glibc wheels need glibc 2.28, and they are tagged for 2.17.
+- Tests, amended in a test-only commit shown red first: the count and numbering of the pages,
+  and three offsets messages on the troubleshooting page, which the test raises and compares.
+  The 66 examples of the pages (61 programs and 5 sessions) and the 4 of the README run in
+  the suite.
+- Prose: each changed page was read against the house writing standard and run through its
+  checker. The checker's self-test passes, it flags a machine-written paragraph (4 hits) and
+  passes a plain one (0).
+- Version numbers on the pages still say 1.0.0 here. They change with the version itself (W13).
+- Not published yet. The pages describe 1.1.0, and they go to the knowledge base after the
+  release is on PyPI (W14), where each is then fetched over HTTP. `publish_docs.py plan`
+  against the live space reports one document to create, the new page.
