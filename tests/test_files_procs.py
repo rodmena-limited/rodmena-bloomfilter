@@ -276,11 +276,44 @@ print("limit", resource.getrlimit(resource.RLIMIT_FSIZE)[0] == soft)
 """
 
 
+# What the file system itself does with a request for 1 MiB under a file size limit: the library
+# is not asked. One that compresses or copies on write may grant it whatever the limit is (a CI
+# node did, December 2026: posix_fallocate succeeded under a limit of 4096 bytes, where
+# ftruncate and pwrite were refused).
+UNDER_A_LIMIT = """
+import os, resource, signal, sys
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+resource.setrlimit(resource.RLIMIT_FSIZE, (int(sys.argv[2]), hard))
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)
+try:
+    os.posix_fallocate(fd, 0, 1 << 20)
+    print("granted", os.fstat(fd).st_size)
+except OSError as e:
+    print("refused", e.errno)
+"""
+
+
+def fallocate_under_a_limit(folder, limit):
+    done = subprocess.run([sys.executable, "-c", UNDER_A_LIMIT, str(folder / "probe"), str(limit)],
+                          capture_output=True, text=True, timeout=60, check=True)
+    (folder / "probe").unlink()
+    return done.stdout.strip()
+
+
+def test_the_probe_of_the_file_size_limit_can_answer_either_way(tmp_path):
+    import errno
+    assert fallocate_under_a_limit(tmp_path, 1 << 21) == f"granted {1 << 20}"      # room under the limit
+    assert fallocate_under_a_limit(tmp_path, 4096) in (f"refused {errno.EFBIG}", f"granted {1 << 20}")
+
+
 def test_create_fails_cleanly_when_the_kernel_refuses_the_space(tmp_path):
     """The real thing, not an injected error: the kernel refuses a file larger than the limit."""
     import errno
     path = tmp_path / "f.rbf"
     assert resource.getrlimit(resource.RLIMIT_FSIZE)[0] != 4096
+    if fallocate_under_a_limit(tmp_path, 4096) != f"refused {errno.EFBIG}":
+        pytest.skip("NOT RUN: this file system grants fallocate beyond the file size limit")
     assert filekit.run(LIMITED, path) == (0, f"OSError {errno.EFBIG} True []\nlimit True", "")
 
 

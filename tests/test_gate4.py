@@ -31,33 +31,33 @@ def scratch(tmp_path, monkeypatch):
 def test_sixteen_threads_leave_the_bytes_one_thread_would(name):
     cls, concurrent = WRITERS[name]
     out = gate4.writers_scenario(cls, concurrent, seconds=2.0, threads=16)
-    assert out["errors"] == []
-    assert out["hung"] == 0
-    assert out["rounds"] >= 1
+    assert out["errors"] == [], out
+    assert out["hung"] == 0, out
+    assert out["rounds"] >= 1, out
     assert out["differ"] == 0, f"{out['differ']} of {out['rounds']} rounds ended with other bytes"
-    assert out["absent"] == 0 and out["reads"] > 0
-    assert out["bad_snapshots"] == 0 and out["snapshots"] > 0
-    assert out["ok"] is True
+    assert out["absent"] == 0 and out["reads"] > 0, out
+    assert out["bad_snapshots"] == 0 and out["snapshots"] > 0, out
+    assert out["ok"] is True, out
 
 
 @pytest.mark.parametrize("kind", ["classic", "blocked"])
 def test_a_scalable_filter_under_sixteen_threads_holds_every_key_and_counts_every_add(kind):
     out = gate4.scalable_scenario(seconds=2.0, threads=16, kind=kind)
-    assert out["errors"] == []
-    assert out["hung"] == 0
-    assert out["keys"] > 0 and out["stages"] > 1
-    assert out["absent"] == 0 and out["reads"] > 0
-    assert out["miscounted"] == 0
-    assert out["bad_snapshots"] == 0 and out["snapshots"] > 0
-    assert out["ok"] is True
+    assert out["errors"] == [], out
+    assert out["hung"] == 0, out
+    assert out["keys"] > 0 and out["stages"] > 1, out
+    assert out["absent"] == 0 and out["reads"] > 0, out
+    assert out["miscounted"] == 0, out
+    assert out["bad_snapshots"] == 0 and out["snapshots"] > 0, out
+    assert out["ok"] is True, out
 
 
 def test_sixteen_threads_get_from_shared_views_what_one_thread_gets():
     out = gate4.views_scenario(seconds=1.0, threads=16)
-    assert out["errors"] == []
-    assert (out["wrong"], out["hung"]) == (0, 0)
-    assert out["calls"] >= 16
-    assert out["ok"] is True
+    assert out["errors"] == [], out
+    assert (out["wrong"], out["hung"]) == (0, 0), out
+    assert out["calls"] >= 16, out
+    assert out["ok"] is True, out
 
 
 CHURN = {"classic": (BloomFilter, False), "classic-concurrent": (BloomFilter, True),
@@ -69,14 +69,58 @@ CHURN = {"classic": (BloomFilter, False), "classic-concurrent": (BloomFilter, Tr
 def test_every_operation_at_once_raises_nothing_but_the_documented_refusals(name):
     cls, concurrent = CHURN[name]
     out = gate4.churn_scenario(cls, concurrent, seconds=1.5, threads=16)
-    assert out["errors"] == []
-    assert out["hung"] == 0
-    assert out["after_close"] >= 20 * 15 and out["still_open"] == 0
-    assert out["ok"] is True
+    assert out["errors"] == [], out
+    assert out["hung"] == 0, out
+    assert out["after_close"] >= 20 * 15 and out["still_open"] == 0, out
+    assert out["ok"] is True, out
 
 
 def test_the_gate_fails_when_a_scenario_did_nothing():
     """A run too short to finish a round is a failure, not a pass with nothing behind it."""
     out = gate4.writers_scenario(BloomFilter, False, seconds=0.0, threads=16)
-    assert out["rounds"] == 0
-    assert out["ok"] is False
+    assert out["rounds"] == 0, out
+    assert out["ok"] is False, out
+
+
+def test_a_thread_that_outlives_its_deadline_is_named_with_the_place_it_is_at():
+    """A scenario that reports a hung thread says which one and where: the count alone, from a
+    machine nobody can look at afterwards, told nothing (pipeline 8833 of the house CI)."""
+    import threading
+    import time
+    release = threading.Event()
+
+    def sleeper():
+        release.wait(20)
+
+    crew = gate4.Crew()
+    crew.add(sleeper)
+    crew.add(lambda: None)
+    assert gate4.take_stuck() == []
+    assert crew.run(time.monotonic(), grace=0.3) == 1
+    stuck = gate4.take_stuck()
+    release.set()
+    assert len(stuck) == 1 and stuck[0].startswith("sleeper: "), stuck
+    assert "sleeper:" in stuck[0].split(": ", 1)[1] and "wait" in stuck[0], stuck    # its function and what it waits in
+    assert gate4.take_stuck() == []                                                   # taken once
+    out = gate4.views_scenario(seconds=0.2, threads=4)
+    assert out["stuck"] == [] and out["ok"] is True, out
+
+
+def test_a_round_whose_writers_outlive_the_deadline_says_how_far_they_got(monkeypatch):
+    """Slow writers and stopped writers both count as hung. The pieces finished at the deadline
+    and two seconds later tell them apart."""
+    import time
+    real = gate4.add_range
+
+    def slow(f, method, start, n):
+        time.sleep(0.05)
+        return real(f, method, start, n)
+
+    monkeypatch.setattr(gate4, "add_range", slow)
+    monkeypatch.setattr(gate4, "GRACE", -3.5)       # a round of 2 s then ends half a second after it began
+    out = gate4.writers_scenario(CountingBloomFilter, False, seconds=2.0, threads=16)
+    assert out["hung"] >= 1 and out["ok"] is False, out
+    assert any(line.startswith("writer: ") for line in out["stuck"]), out
+    first, later = out["pieces"]
+    assert 0 <= first < later, out                  # these writers were slow, and say so
+

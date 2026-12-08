@@ -40,7 +40,13 @@ def test_the_file_keeps_to_what_the_ci_takes_and_publishes_nothing():
     assert jobs == ["suite-312", "suite-313", "suite-314", "sanitize", "fuzz-pr", "fuzz-nightly", "tsan-nightly"]
     keys = {match.group(1) for line in LINES if (match := re.match(r"\s*-?\s*([A-Za-z_]+):(\s|$)", line))} - set(jobs)
     assert keys <= {"version", "concurrency", "group", "cancel_in_progress", "schedules", "jobs", "name", "image",
-                    "timeout_minutes", "resources", "steps", "run", "when", "artifacts"}, keys
+                    "timeout_minutes", "resources", "steps", "run", "when", "artifacts",
+                    "artifacts_when"}, keys
+    # The log of a failed run on the installed wheel is kept: the step prints only its first lines,
+    # and pipeline 8833 lost the rest of a failure that happens once in many runs.
+    kept = re.findall(r"^    artifacts_when: on_failure\n    artifacts:\n      - (out/wheels/pytest-cp3\d+\.log)$",
+                      TEXT, flags=re.MULTILINE)
+    assert kept == [f"out/wheels/pytest-cp3{minor}.log" for minor in (12, 13, 14)]
     assert not re.search(r"^\s*(if|uses|runs-on|strategy|with|branches|secrets):", TEXT, flags=re.MULTILINE)
     assert not re.search(r"twine|upload|publish_docs|git push|pypi", "\n".join(RUNS), flags=re.IGNORECASE)
     assert TEXT.count("containers.rodmena.co.uk/rodmena/ci-python:") == 7 and "rodmenalimited/" not in TEXT
