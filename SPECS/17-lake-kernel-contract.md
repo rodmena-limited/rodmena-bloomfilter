@@ -662,6 +662,56 @@ What happened and what was run:
   `make sanitize` stops with a message if there is none. Here it finds the runtime of clang 23
   and the sanitizer suite passes. On Debian it has not run yet. `suite-313` failed one test,
   which is the next record.
+- Pipeline 8833 at `07cca77`, read from the API: `suite-312` and `fuzz-pr` succeeded. The
+  sanitizer job ran on `g10`, which is Debian. It preloaded
+  `/usr/lib/llvm-19/lib/clang/19/lib/linux/libclang_rt.asan-x86_64.so`, the C harness gave 140
+  tests, 4443 checks, 0 failures, and the Python suite ran under ASan with 1695 passed and one
+  failure. That settles the runtime's name on Debian. The fork test of L21 passed in the
+  three suite jobs, on the development build.
+- Cause 4, on `g10` again: `test_create_fails_cleanly_when_the_kernel_refuses_the_space` failed
+  in `suite-313` and in the sanitizer job. `create` of 1,000,000 keys succeeded under a file
+  size limit of 4096 bytes. The operator's agent asked every node for 1 MiB under that limit
+  in three ways (pipeline 8835 of its own repository). On `waw1`, `waw2` and `london`
+  `posix_fallocate`, `ftruncate` and `pwrite` were refused with `EFBIG`. On `g10`
+  `posix_fallocate` succeeded and left a file of 1,048,576 bytes, and the other two calls
+  were refused. The test now asks the file system the same question in a child process
+  before it judges the library, and reports NOT RUN where the request is granted.
+  `test_the_probe_of_the_file_size_limit_can_answer_either_way` runs the probe with room
+  under the limit, where it must say "granted". On this machine (XFS) the probe says
+  "refused 27" and the test of the library runs as before. The test is not on the must-run
+  list.
+- Chosen for cause 4: the library keeps its system calls and the limit is written into
+  `docs/limits-and-safety.md`, beside the reserved space that the same file system does not
+  keep. Rejected for 1.1.0: an `ftruncate` to the full length before the `posix_fallocate`.
+  It would make `create` honour the limit on such a file system. It also changes the order of
+  system calls that the fault tests and 39 planted defects of the C harness are written
+  against, for a file system where the library cannot promise reserved space either. Ticket
+  #36 keeps the idea for 1.2.0.
+- Cause 5, not explained: in `suite-314` the run on the installed wheel failed
+  `test_sixteen_threads_leave_the_bytes_one_thread_would[counting]` with two threads counted
+  as running 30 s after the deadline. A round of that scenario takes about one second here.
+  The run on the development build passed in the same job, six minutes earlier. The job
+  printed the first lines of the failure, and the full log was not kept.
+- Tried here for cause 5, on a wheel for CPython 3.14.10 with the GIL: 422 runs of the
+  scenario, 400 of them under a quota of two CPUs as the job has, and a few under quotas of
+  one CPU, half and a quarter. No run failed and the slowest took 5.2 s for its two or three
+  rounds. The CI's image cannot be pulled from here without a credential, and I did not look
+  for one. Whether the node stalled for half a minute or two threads of the library stopped
+  is not known.
+- Changed for cause 5, in the tool and not in the library: a scenario now names each thread
+  that outlived its deadline and the calls it was in (`stuck`), and a round with such writers
+  reports the pieces finished at the deadline and two seconds later (`pieces`). Equal
+  numbers mean the writers had stopped. The assertions of `tests/test_gate4.py` print the
+  whole result. The three suite jobs keep `out/wheels/pytest-<abi>.log` as an artifact when
+  they fail. The test for this showed a fault of the tool. A round that ran out of time read
+  its counts before the thread that watches the writers had reported, and the number of hung
+  threads depended on which of the two got there first. The scenario now waits up to five
+  seconds for that report.
+- Shown red first (`out/ci/fix3/red.log`): against the tool and the CI definition of
+  `07cca77`, the two new tests of `tests/test_gate4.py` and the artifact check of
+  `tests/test_ci.py` fail. With the change the three files pass.
+- Not shown: any of this on the CI. A pipeline that passes `suite-314` once does not explain
+  cause 5.
 
 ### A fork during a change of a Scalable filter (8 December, ticket #34): L21
 

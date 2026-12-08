@@ -11,6 +11,8 @@ version: 1
 # twice in a job: on the dev build, which has the test hooks, and on a wheel built and installed
 # there, where a skipped test of tests/must_run.txt fails the job.
 # A job runs on the events its `when` names. Without one it would run on every event.
+# The run on the wheel prints the first lines of a failure and writes the whole output to
+# out/wheels/pytest-<abi>.log, which is kept when the job fails.
 # Each night on main: 3600 s of fuzzing per harness, and gate 4 under ThreadSanitizer (L11).
 # The nightly corpus is stored as an artifact. A person commits it: a job has no write access.
 #
@@ -29,6 +31,9 @@ jobs:
     name: "Suite, CPython 3.12"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.12
     when: {events: [push, pull_request, rerun]}
+    artifacts_when: on_failure
+    artifacts:
+      - out/wheels/pytest-cp312.log
     timeout_minutes: 30
     resources: {cpu: 2, memory_mb: 2048}
     steps:
@@ -53,6 +58,9 @@ jobs:
     name: "Suite, CPython 3.13"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.13
     when: {events: [push, pull_request, rerun]}
+    artifacts_when: on_failure
+    artifacts:
+      - out/wheels/pytest-cp313.log
     timeout_minutes: 30
     resources: {cpu: 2, memory_mb: 2048}
     steps:
@@ -73,6 +81,9 @@ jobs:
     name: "Suite, CPython 3.14"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     when: {events: [push, pull_request, rerun]}
+    artifacts_when: on_failure
+    artifacts:
+      - out/wheels/pytest-cp314.log
     timeout_minutes: 30
     resources: {cpu: 2, memory_mb: 2048}
     steps:

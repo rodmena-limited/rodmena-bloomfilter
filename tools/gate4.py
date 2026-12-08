@@ -52,6 +52,7 @@ PIECE = 16_384      # keys per add_fixed call of a "fixed" writer: 128 KiB, far 
 SMALL = 512         # keys per call of a "small" writer: 4096 bytes exactly, which do not
 SWITCH = 0.0005     # the interpreter's switch interval while a scenario runs: ten times the usual hand-overs
 METHODS = ("fixed", "fixed", "fixed", "small", "update", "add")
+STUCK = []          # the threads that outlived their deadline, and where they were (Crew.run, take_stuck)
 HAS_F_NIBBLE = bytes(1 if (b & 15) == 15 or (b >> 4) == 15 else 0 for b in range(256))
 
 
@@ -67,7 +68,8 @@ class Crew:
         self.threads, self.errors, self.barrier = [], [], None
 
     def add(self, job, *args):
-        self.threads.append(threading.Thread(target=self._run, args=(job, args), daemon=True))
+        name = getattr(job, "__name__", "job")
+        self.threads.append(threading.Thread(target=self._run, args=(job, args), daemon=True, name=name))
 
     def _run(self, job, args):
         try:
@@ -76,9 +78,10 @@ class Crew:
         except BaseException as exc:  # reported by the scenario, in its own thread
             self.errors.append(f"{type(exc).__name__}: {exc}")
 
-    def run(self, deadline):
-        """Start every thread and wait for them. Returns how many were still running GRACE
-        seconds after the deadline."""
+    def run(self, deadline, grace=None):
+        """Start every thread and wait for them. Returns how many were still running `grace`
+        (GRACE) seconds after the deadline, and notes for each the calls it was in."""
+        grace = GRACE if grace is None else grace
         self.barrier = threading.Barrier(len(self.threads))
         usual = sys.getswitchinterval()
         sys.setswitchinterval(SWITCH)
@@ -86,10 +89,25 @@ class Crew:
             for t in self.threads:
                 t.start()
             for t in self.threads:
-                t.join(max(0.0, deadline + GRACE - time.monotonic()))
+                t.join(max(0.0, deadline + grace - time.monotonic()))
         finally:
             sys.setswitchinterval(usual)
-        return sum(t.is_alive() for t in self.threads)
+        alive = [t for t in self.threads if t.is_alive()]
+        frames = sys._current_frames()
+        for t in alive:
+            frame, calls = frames.get(t.ident), []
+            while frame is not None and len(calls) < 6:
+                calls.append(f"{frame.f_code.co_name}:{frame.f_lineno}")
+                frame = frame.f_back
+            STUCK.append(f"{t.name}: " + " < ".join(calls))
+        return len(alive)
+
+
+def take_stuck():
+    """The threads noted by Crew.run since the last call, each as 'job: innermost call:line < its caller ...'."""
+    noted = STUCK[:]
+    STUCK.clear()
+    return noted
 
 
 def add_range(f, method, start, n):
@@ -177,8 +195,10 @@ def writers_scenario(cls, concurrent, seconds, threads, per_writer=2 * PIECE):
                 out["snapshots"] += taken
                 out["bad_snapshots"] += bad
 
-        def writers_then_stop(crew_of_writers, stop=stop):
+        def writers_then_stop(crew_of_writers, stop=stop, done=done):
             hung = crew_of_writers.run(deadline + seconds)  # a round that began is finished
+            if hung:  # slow or stopped: the pieces finished now, and two seconds on
+                out["pieces"] = [len(done), time.sleep(2.0) or len(done)]
             stop.set()
             out["hung"] += hung
             out["errors"] += crew_of_writers.errors
@@ -192,11 +212,14 @@ def writers_scenario(cls, concurrent, seconds, threads, per_writer=2 * PIECE):
             crew.add(snapper)
         crew.add(writers_then_stop, inner)
         out["hung"] += crew.run(deadline + seconds)
+        if out["hung"]:  # writers_then_stop gave up at the same moment: what it found is in `out` before that is read
+            crew.threads[-1].join(5)
         out["errors"] += crew.errors
         if out["hung"] or out["errors"]:
             break
         out["differ"] += f.to_bytes() != expected
         out["rounds"] += 1
+    out["stuck"] = take_stuck()
     out["ok"] = (out["rounds"] > 0 and out["reads"] > 0 and out["snapshots"] > 0 and not out["errors"]
                  and out["differ"] == out["absent"] == out["bad_snapshots"] == out["hung"] == 0)
     return out
@@ -270,6 +293,7 @@ def scalable_scenario(seconds, threads, kind="classic", cap=1_500_000):
         again = ScalableBloomFilter.from_bytes(image)
         out["bad_snapshots"] += again.to_bytes() != image
         out["stages"] = f.num_stages
+    out["stuck"] = take_stuck()
     out["ok"] = (out["keys"] > 0 and out["reads"] > 0 and out["snapshots"] > 0 and not out["errors"]
                  and out["absent"] == out["bad_snapshots"] == out["hung"] == out.get("miscounted", 1) == 0)
     return out
@@ -309,6 +333,7 @@ def views_scenario(seconds, threads, keys=50_000):
         crew.add(asker, i)
     out["hung"] = crew.run(deadline)
     out["errors"] = crew.errors
+    out["stuck"] = take_stuck()
     out["ok"] = out["calls"] > 0 and out["wrong"] == out["hung"] == 0 and not out["errors"]
     return out
 
@@ -396,6 +421,7 @@ def churn_scenario(cls, concurrent, seconds, threads, keys=20_000):
     for name in os.listdir(scratch):
         os.unlink(os.path.join(scratch, name))
     os.rmdir(scratch)
+    out["stuck"] = take_stuck()
     out["ok"] = (out["calls"] > 0 and out["after_close"] >= 20 * (threads - 1) and out["still_open"] == 0
                  and a.closed and out["hung"] == 0 and not out["errors"])
     return out

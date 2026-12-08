@@ -88,10 +88,11 @@ for every block of the file before they return. A full disk is then an `OSError`
 and cannot surprise a later `add`. A file system that compresses, deduplicates or copies on write
 (ZFS and btrfs are of that kind) may accept the request and reserve nothing, as the GNU C
 library's manual warns for any such request. On one build machine, in December 2026, the request
-succeeded and the block count of the file stayed where it was. A filter file there can run out
-of disk at a later `add`, and the operating system then ends the process (`SIGBUS`). Keep free
-space on such a volume, or keep filter files on a file system that reserves. XFS does: there the
-tests see every block of a new file.
+succeeded and the block count of the file stayed where it was. The same file system granted the
+request beyond the file size limit of the process (`RLIMIT_FSIZE`), where a write would have been
+refused. A filter file there can run out of disk at a later `add`, and the operating system then
+ends the process (`SIGBUS`). Keep free space on such a volume, or keep filter files on a file
+system that reserves. XFS does: there the tests see every block of a new file.
 
 **Counting filters in a file.** An `add` or `remove` on a `CountingBloomFilter` changes several
 counters. A crash of the machine in the middle can leave some of them changed and others not.
