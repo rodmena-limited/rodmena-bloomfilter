@@ -110,6 +110,13 @@ def take_stuck():
     return noted
 
 
+def told(out):
+    """A scenario's result on its way out. One that failed is printed whole."""
+    if not out["ok"]:
+        print("gate4:", json.dumps(out), file=sys.stderr, flush=True)
+    return out
+
+
 def add_range(f, method, start, n):
     """Add the ints start .. start+n-1 with one method; returns how many adds reported a new key."""
     if method == "update":
@@ -222,7 +229,7 @@ def writers_scenario(cls, concurrent, seconds, threads, per_writer=2 * PIECE):
     out["stuck"] = take_stuck()
     out["ok"] = (out["rounds"] > 0 and out["reads"] > 0 and out["snapshots"] > 0 and not out["errors"]
                  and out["differ"] == out["absent"] == out["bad_snapshots"] == out["hung"] == 0)
-    return out
+    return told(out)
 
 
 def scalable_scenario(seconds, threads, kind="classic", cap=1_500_000):
@@ -296,7 +303,7 @@ def scalable_scenario(seconds, threads, kind="classic", cap=1_500_000):
     out["stuck"] = take_stuck()
     out["ok"] = (out["keys"] > 0 and out["reads"] > 0 and out["snapshots"] > 0 and not out["errors"]
                  and out["absent"] == out["bad_snapshots"] == out["hung"] == out.get("miscounted", 1) == 0)
-    return out
+    return told(out)
 
 
 def views_scenario(seconds, threads, keys=50_000):
@@ -335,7 +342,7 @@ def views_scenario(seconds, threads, keys=50_000):
     out["errors"] = crew.errors
     out["stuck"] = take_stuck()
     out["ok"] = out["calls"] > 0 and out["wrong"] == out["hung"] == 0 and not out["errors"]
-    return out
+    return told(out)
 
 
 def churn_scenario(cls, concurrent, seconds, threads, keys=20_000):
@@ -424,7 +431,7 @@ def churn_scenario(cls, concurrent, seconds, threads, keys=20_000):
     out["stuck"] = take_stuck()
     out["ok"] = (out["calls"] > 0 and out["after_close"] >= 20 * (threads - 1) and out["still_open"] == 0
                  and a.closed and out["hung"] == 0 and not out["errors"])
-    return out
+    return told(out)
 
 
 SCENARIOS = {
