@@ -78,6 +78,8 @@ DEGENERATES = {
     "close-does-not-wait": ("ext/ext_filter.c", "while (__atomic_load_n(&self->gate.in_flight, __ATOMIC_SEQ_CST) "
                             "!= 0) sched_yield();", "(void)sched_yield;", 1,
                             ["test_threads.py::test_close_returns_only_after_writes_in_flight_have_finished"]),
+    "pauses-before-it-is-due": ("ext/ext_object.c", "    if (ext_now() < p->due) return 0;\n", "", 1,
+                                ["test_pacing.py::test_a_short_call_does_not_pause"]),
     "never-pauses": ("ext/ext_object.c", "    if (ext_now() < p->due) return 0;\n",
                      "    if (p->due != 0) return 0;\n", 1,
                      ["test_threads.py::test_a_signal_interrupts_a_long_update_and_the_keys_before_it_stay",
@@ -131,8 +133,9 @@ DEGENERATES = {
                            "        if (0 && ext_bulk_pace(", 1,
                            ["test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[add_fixed-BloomFilter]",
                             "test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[count_fixed-BloomFilter]"]),
-    "checksum-of-moving-bits": ("core/rbf_format.c", "rbf_checksum64(body, (size_t)p->payload_bytes)",
-                                "rbf_checksum64(payload, (size_t)p->payload_bytes)", 1,
+    "checksum-of-moving-bits": ("core/rbf_format.c", "/ 8));\n    rbf_snapshot_seal(p, out);",
+                                "/ 8));\n    rbf_snapshot_seal(p, out);\n    rbf_put64(out + RBF_HEADER_BYTES + "
+                                "p->payload_bytes, rbf_checksum64(words, (size_t)p->payload_bytes));", 1,
                                 ["test_threads.py::test_a_snapshot_taken_while_keys_are_added_loads_and_holds_what_"
                                  "was_added"]),
     "fixed-ignores-domain": ("ext/ext_fixed.c", "fx->domain = as_int ? RBF_DOMAIN_INT : RBF_DOMAIN_BYTES;",

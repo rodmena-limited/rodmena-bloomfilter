@@ -61,6 +61,9 @@ def int_block(start, n):
     return array.array("q", range(start, start + n)).tobytes()
 
 
+AT_WORK, AT_WORK_LOCK = [], threading.Lock()    # the interval each crew at work found, the first one's at 0
+
+
 class Crew:
     """Threads that start together; what they raise and whether they stopped in time is kept."""
 
@@ -83,15 +86,19 @@ class Crew:
         (GRACE) seconds after the deadline, and notes for each the calls it was in."""
         grace = GRACE if grace is None else grace
         self.barrier = threading.Barrier(len(self.threads))
-        usual = sys.getswitchinterval()
-        sys.setswitchinterval(SWITCH)
+        with AT_WORK_LOCK:  # a crew inside another's thread can end after it: the last one puts the interval back
+            AT_WORK.append(sys.getswitchinterval())
+            sys.setswitchinterval(SWITCH)
         try:
             for t in self.threads:
                 t.start()
             for t in self.threads:
                 t.join(max(0.0, deadline + grace - time.monotonic()))
         finally:
-            sys.setswitchinterval(usual)
+            with AT_WORK_LOCK:
+                usual = AT_WORK.pop()  # of the last crew to end this is the first one's: what was usual
+                if not AT_WORK:
+                    sys.setswitchinterval(usual)
         alive = [t for t in self.threads if t.is_alive()]
         frames = sys._current_frames()
         for t in alive:
