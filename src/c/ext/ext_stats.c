@@ -79,9 +79,10 @@ static PyObject *ext_setop_inplace(PyObject *left, PyObject *right, int intersec
     if (self->concurrent) { /* other writers may be in the middle of a key */
         return ext_raise(Py_TYPE(left), RBF_E_MODE, "%s is not available on a concurrent filter", intersect ? "&=" : "|=");
     }
-    if (!ext_write_enter(self, 0)) return ext_raise_closed(self);
+    ext_entry entry = ext_write_enter(self, EXT_STAYS); /* the other filter is kept as it is by the GIL */
+    if (!entry.how) return ext_raise_closed(self);
     ext_setop_apply(self->words, self, (ext_filter *)right, intersect);
-    ext_write_leave(self, 0);
+    ext_write_leave(self, entry);
     Py_INCREF(left);
     return left;
 }

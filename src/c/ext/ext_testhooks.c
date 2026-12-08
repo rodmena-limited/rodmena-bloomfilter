@@ -144,6 +144,35 @@ static PyObject *ext_t_detaches(PyObject *self, PyObject *noargs) {
     return PyLong_FromUnsignedLong(__atomic_load_n(&ext_detaches, __ATOMIC_RELAXED));
 }
 
+/* _t_attached_locks() -> how many write sections of the calling thread that came with the thread
+ * state have needed a filter's mutex */
+static PyObject *ext_t_attached_locks(PyObject *self, PyObject *noargs) {
+    (void)self;
+    (void)noargs;
+    return PyLong_FromUnsignedLong(__atomic_load_n(&ext_attached_locks, __ATOMIC_RELAXED));
+}
+
+/* _t_stepped_out() -> how many of those gave up the thread state to wait for the mutex */
+static PyObject *ext_t_stepped_out(PyObject *self, PyObject *noargs) {
+    (void)self;
+    (void)noargs;
+    return PyLong_FromUnsignedLong(__atomic_load_n(&ext_stepped_out, __ATOMIC_RELAXED));
+}
+
+/* _t_called_back() -> how many times a bulk add has taken the GIL back because a writer knocked */
+static PyObject *ext_t_called_back(PyObject *self, PyObject *noargs) {
+    (void)self;
+    (void)noargs;
+    return PyLong_FromUnsignedLong(__atomic_load_n(&ext_called_back, __ATOMIC_RELAXED));
+}
+
+/* _t_unannounced() -> how many threads have taken a filter's mutex without the GIL unannounced */
+static PyObject *ext_t_unannounced(PyObject *self, PyObject *noargs) {
+    (void)self;
+    (void)noargs;
+    return PyLong_FromUnsignedLong(__atomic_load_n(&ext_unannounced, __ATOMIC_RELAXED));
+}
+
 /* _t_scribble_header(on): while on, the snapshot decoder's caller finds bytes 8-119 of its
  * header overwritten the moment the decoder has taken its copy (SPEC 17 L5). The buffer has to
  * be a writable one. */
@@ -160,6 +189,10 @@ static PyObject *ext_t_scribble_header(PyObject *self, PyObject *on) {
 #define EXT_TEST_METHODS                                                 \
     {"_t_pauses", ext_t_pauses, METH_NOARGS, "test hook"},             \
     {"_t_detaches", ext_t_detaches, METH_NOARGS, "test hook"},         \
+    {"_t_attached_locks", ext_t_attached_locks, METH_NOARGS, "test hook"}, \
+    {"_t_stepped_out", ext_t_stepped_out, METH_NOARGS, "test hook"},   \
+    {"_t_called_back", ext_t_called_back, METH_NOARGS, "test hook"},   \
+    {"_t_unannounced", ext_t_unannounced, METH_NOARGS, "test hook"},   \
     {"_t_canonical", ext_t_canonical, METH_O, "test hook"},              \
     {"_t_hash_key", ext_t_hash_key, METH_VARARGS, "test hook"},          \
     {"_t_fault_arm", ext_t_fault_arm, METH_VARARGS, "test hook"},        \

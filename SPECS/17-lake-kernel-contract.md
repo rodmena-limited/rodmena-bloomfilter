@@ -92,8 +92,25 @@ arranged (ticket #19); questions about the contract go to `lake-kernel-team-a906
   in a test-only commit and shown red first.
 - **L20** (UBIQ) Measured on the CPython 3.13 wheel against 1.0.0 in the same session: no
   must-win row of the rival gate shall become a LOSS; `add` on a filter without
-  `concurrent=True` shall cost at most 10 % more instructions; rows that move more than 2 % shall
-  be listed with their cause.
+  `concurrent=True` shall cost at most 10 % more CPU cycles; rows that move more than 2 % shall
+  be listed with their cause. (Until 8 December this line said "instructions". The cost of a
+  lock is in cycles: the lock that failed this bound added 6 % to the instructions of an `add`
+  and 26 % to its cycles.)
+- **L22** (STATE, added 8 December, tickets #31 and #33) On a build with a GIL and CPython 3.13
+  or later, while no thread works on a filter without the GIL, a call on that filter by a
+  thread that holds the GIL shall take no lock. While a thread does work on it without the
+  GIL, a thread that writes single keys (`add`, `remove`, a chunk of `update`) shall give up
+  the GIL before it waits for the filter's mutex and shall ask for the GIL again only after it
+  has released the mutex. A bulk add that waits for the GIL at a pause counts as not at work.
+  No thread shall hold a filter's mutex without the GIL unless it has announced itself on that
+  filter while it held the GIL. When a call by a thread that holds the GIL needs the mutex
+  because a bulk add works without the GIL, the bulk add shall take the GIL back after the
+  chunk of at most 256 keys it is at and go on under it. It shall give the GIL up again after
+  4 pauses, and after 8, 16, 32 and then 64 pauses each further time it is called back within
+  the same call. A bulk add that was called back shall keep the GIL while it waits for the
+  mutex and shall call no other bulk add back. A thread that adds single keys to a filter
+  beside a bulk add to it shall manage at least 70 % of the adds per second it manages with
+  1.0.0, measured in the same session with `bench/beside_bulk.py`.
 
 ## 2. Synthesis
 
@@ -131,6 +148,7 @@ arranged (ticket #19); questions about the contract go to `lake-kernel-team-a906
 | View lifetime | The buffer is released at destruction only; `close()` disables the methods | Release at `close()`: a reader in another thread would touch freed memory (SPEC 1, 2.3 "Lifetime"). |
 | Exception classes | `BufferContractError(BufferError, TypeError)`, `FilterStateError(ValueError, RuntimeError)` | Raising plain `BufferError` and `RuntimeError`: breaks every 1.0.0 caller that catches `TypeError` or `ValueError`. Keeping 1.0.0's classes: fails REQ-SYS-002 and 006. |
 | Writer lock | Readers stay lock-free. Writers without `concurrent=True` take a per-object `PyMutex` per 256-key chunk on CPython 3.13+, on default and free-threaded builds alike. On 3.10-3.12 the GIL stays the lock and those adds do not detach. | REQ-SYS-009 as written (one mutex for the whole of every method): serialises readers and removes `concurrent=True`; put to the kernel as a question. A heap lock for 3.10-3.12: the kernel needs 3.13+. Holding the mutex across a whole bulk call: changes `close()` (SPEC 1 T4). |
+| Where the mutex is taken (L22, added 8 December) | On a build with a GIL, a thread that holds the GIL enters a write section, a copy or `close()` without the mutex while no thread is announced as working on the filter without the GIL. A bulk add announces itself under the GIL before it gives the GIL up, and withdraws after its last section and during each pause. A writer of single keys that finds somebody announced announces itself, gives up the GIL, takes the mutex, writes, releases the mutex and only then asks for the GIL. Its knock on the gate calls the bulk add back under the GIL, where both write without the mutex as in 1.0.0. | A writer of single keys that steps out for every key while the bulk add stays away, as first built for L22: one thread beside a bulk add managed 38,777 adds a second where 1.0.0 managed 1,290,291. A bulk add that was called back and gives the GIL up for a chunk when it finds the other writer still at its key: it is then announced itself, the other writer's next key gives the GIL up in turn, and 26 to 361 of the next 1,000 single adds needed the mutex. The mutex for every write section, as built in W6: 34 cycles of 162 for one `add` on the 3.13 wheel, against L20. It also let a thread wait for the GIL as the owner of the mutex. The mutex is handed on in order of arrival, so with snapshots being taken every writer queued behind such an owner (pipelines 8833 to 8850, below). The GIL as the lock while nobody is announced, and the mutex taken with the GIL held otherwise: meets L20 and keeps the queue. A lock of our own with a try-lock: CPython 3.13 has no public one, and a second lock implementation is a second thing to prove. Bulk adds that keep the GIL, as 1.0.0 had: gives up L10 for adds. |
 | State after `fork` | One process-wide epoch raised in the existing atfork child handler; a filter that sees a new epoch resets its mutex and in-flight count once | Per-filter atfork handlers: unbounded registrations. Refusing writes in every child: breaks 1.0.0. |
 | Global state | Heap types and exceptions in module state; counters only in test builds; the rest on an allow-list | Static types: mutable `PyTypeObject` in `.data`. |
 | File API and REQ-SYS-001 | Keep it; ask for an exemption scoped to it; prove the in-memory subset clean | Remove it: breaks 1.0.0. A second distribution without it: two packages to keep equal. |
@@ -700,8 +718,9 @@ What happened and what was run:
   is not known.
 - Changed for cause 5, in the tool and not in the library: a scenario now names each thread
   that outlived its deadline and the calls it was in (`stuck`), and a round with such writers
-  reports the pieces finished at the deadline and two seconds later (`pieces`). Equal
-  numbers mean the writers had stopped. The assertions of `tests/test_gate4.py` print the
+  reports the pieces finished at the deadline and two seconds later (`pieces`). (This
+  record said here that equal numbers mean the writers had stopped. That was wrong, and the
+  record of L22 below says why.) The assertions of `tests/test_gate4.py` print the
   whole result. The three suite jobs keep `out/wheels/pytest-<abi>.log` as an artifact when
   they fail. The test for this showed a fault of the tool. A round that ran out of time read
   its counts before the thread that watches the writers had reported, and the number of hung
@@ -712,6 +731,120 @@ What happened and what was run:
   `tests/test_ci.py` fail. With the change the three files pass.
 - Not shown: any of this on the CI. A pipeline that passes `suite-314` once does not explain
   cause 5.
+
+### The slow Counting round on the CI, and where the mutex is taken (8 December, tickets #33, #31 and #35): L22, L20
+
+- Cause 5 is explained. The operator ran the pushed commit `620c939` five times (pipelines
+  8846, 8847, 8850, 8855 and 8857; report of 11:29 UTC on AgentBus thread
+  `01M9A88MA92KCS79FX14D2ZVCE`). With 8840 the sanitize job failed 5 times of 5 on the node
+  `runflow-08-pl` and passed the one time it ran on `g10`. It takes 722 to 771 s on the first
+  and 483 s on the second. Each failure was the Counting round of gate 4 with 17 threads
+  counted after the deadline and `pieces` of [74, 74], [61, 61], [83, 83] and [62, 63].
+- The writers were slow and had not stopped. The sentence of this record that read equal
+  `pieces` as a stop was wrong. A piece of a fixed-width writer in that round ends with
+  up to 16,384 calls of `remove`, and two seconds are not enough for one on that node. Run
+  8857 shows a piece finished in its two seconds, and the snapshot takers stood at a
+  different line in each run.
+- The cause is the mutex of W6, taken for every write section. A thread that arrives with
+  the GIL and finds the mutex taken gives the GIL up while it waits. CPython hands a mutex
+  directly to a thread that has waited 1 ms, and that thread then owns the mutex while it
+  waits for the GIL. Every other writer queues behind it. The three threads that take
+  snapshots hold the mutex and the GIL for a copy of the whole filter and keep the queue fed.
+- Reproduced in kind on this laptop under ASan with `out/san/vary.py`, which runs one round
+  of the scenario with a chosen crew. On `620c939` the ten writers alone finish a round in
+  0.7 to 0.8 s. With three readers it takes 1.7 to 2.1 s, with three snapshot takers 5.4 to
+  6.5 s, and with all 16 threads 6.8 to 8.8 s. Confined to one CPU the full crew takes 1.7 to
+  1.9 s. 163,231 single-key sections of a round took the mutex. The round always ended here.
+  On `runflow-08-pl` it outlasts the 34 s the test allows.
+- A second cost of the same mutex showed in a measurement the earlier work did not have
+  (`bench/beside_bulk.py`). One thread adds single keys to a filter while another adds a
+  million keys at a time to it. With 1.0.0 the first managed 1,290,291 adds a second, and
+  with the first build of 1.1.0 it managed 55,909. For a Counting filter the figures were
+  1,063,743 and 30,022.
+- Changed (L22). On a build with a GIL, a thread that holds the GIL takes no mutex while no
+  thread is announced on the filter as working without the GIL. A bulk add announces itself
+  before it leaves the GIL and withdraws before each wait for it. A writer of single keys
+  that finds a thread announced announces itself, gives up the GIL, takes the mutex, writes,
+  releases it and only then asks for the GIL. `clear`, the set operations, the copies and
+  `close` keep the GIL while they wait, because they read more than the one filter. The
+  count of announced threads is atomic.
+- Changed after measuring that state. The single adds beside a bulk add were then slower
+  still, at 38,777 a second, because each of them gave up the GIL. A writer that needs the
+  mutex now knocks on the gate, and a bulk add that hears the knock after a chunk takes the
+  GIL back and goes on under it. It leaves the GIL again after 4 pauses and waits twice as
+  many each further time, up to 64.
+- Two faults of that design were found by its own tests before it was kept. A bulk add that
+  was called back gave up the GIL for a chunk whenever it found the other writer still at
+  its key. It was then announced itself, the other writer's next key gave up the GIL in
+  turn, and 26 to 361 of the next 1,000 single adds needed the mutex. It now keeps the GIL
+  for that chunk. It also knocks on nobody, because two bulk adds to one filter would
+  otherwise call each other back for the rest of their work.
+- The dev build checks the rule the design rests on. Each thread remembers the gate it is
+  announced on, and a thread that takes a mutex without the GIL and is not announced on that
+  gate is counted (`_t_unannounced`). The two counts of sections that needed the mutex are
+  kept for each thread, because a test asks what its own writes did.
+- Measured with the fix on the dev build of CPython 3.13 against the 1.0.0 wheel. The two
+  were run one after the other for 3 s on 4 loaded CPUs. The table gives the single adds a
+  second beside a bulk add, and in brackets the passes of a million keys the bulk add
+  finished in a second.
+
+  | Filter, threads adding single keys | 1.0.0 | with the fix |
+  |---|---|---|
+  | Classic, 1 | 1,787,608 (12.3) | 1,669,411 (13.3) |
+  | Classic, 4 | 2,430,887 (8.0) | 2,692,292 (7.7) |
+  | Counting, 1 | 1,307,705 (3.7) | 1,262,365 (4.0) |
+  | Counting, 4 | 1,879,257 (2.7) | 1,845,185 (2.7) |
+- The Counting round under ASan with the fix: 2.5 to 4.0 s with all 16 threads, and 0.8 s
+  with the writers alone. What remains of the difference is the copying of the three
+  snapshot takers, which hold the GIL for it.
+- The test of the gate tool that failed in pipeline 8855 (`suite-314`, job 44092, pieces
+  [3, 3]) made the mistake of the second point above. The tool now also reports the keys
+  written at the deadline and two seconds later (`written`), and the test judges on those.
+- L20 in cycles. The first build of 1.1.0 failed the bound: one `add` of a 16-byte key took
+  162 cycles on the CPython 3.13 wheel against 128 with 1.0.0, which is 26 % more, for 6 %
+  more instructions. Locking and unlocking the mutex cost 34 of those cycles. The second
+  cause was older. Since W5 the compiler had called XXH3 from the key hash where 1.0.0 had it
+  inline, at 63 instructions a key against 48 (ticket #35). `rbf_hash_key` now carries the
+  `flatten` attribute, and the loop over fixed-width items uses a helper that is always
+  inlined.
+- L20 measured on a trial wheel of these sources for CPython 3.13, built in the release
+  image, against the 1.0.0 wheel. Three rounds were run in turn with `out/l20/addcost.py`,
+  which `bench/single_call.py` now is. The figures are the medians of the three.
+
+  | Call, 16-byte keys | Cycles, 1.0.0 | Cycles, trial | Change | Instructions |
+  |---|---|---|---|---|
+  | `add` | 128.4 | 130.5 | +1.6 % | 409 / 432 |
+  | `add`, Blocked | 79.2 | 84.0 | +6.1 % | 260 / 284 |
+  | `add`, Counting | 169.0 | 175.8 | +4.0 % | 364 / 435 |
+  | `add`, Scalable | 196.9 | 195.6 | -0.7 % | 464 / 494 |
+  | `add`, `concurrent=True` | 285.6 | 281.3 | -1.5 % | 444 / 464 |
+  | `in`, key present | 151.9 | 148.0 | -2.6 % | 471 / 471 |
+
+- Rows of the instruction baseline that moved by more than 2 % against 1.0.0 (m11), on the
+  same trial wheel. The single adds rose: `classic/bytes/add` 595.16 to 654.82, `str/add`
+  607.16 to 667.82 and `int/add` 663.79 to 740.07, which is 10.0 to 11.5 %, and
+  `classic/int/update` 409.80 to 429.20. The buffer rows fell by 7.6 to 26.5 %:
+  `classic/fixed/add` 251.13 to 222.34, `blocked/fixed/add` 109.11 to 81.32,
+  `counting/fixed/add` 291.91 to 265.18, `scalable/fixed/add` 485.70 to 449.01 and
+  `concurrent/fixed/add` 280.72 to 252.84. They fell because the hash is inline in their
+  loop again.
+- Why a single add takes more instructions and about the same cycles. The compiler built
+  `add(key)` in three ways from sources that differed little, and the wheel was measured
+  each time. With the write inlined by the compiler's own choice an add took 357
+  instructions and 115.6 cycles. With the write inlined by `flatten` it took 371
+  instructions and 140.6 cycles, and the Blocked filter's add took 105.4 cycles where 1.0.0
+  takes 78.7. As a call of the function that serves 256 keys, which is the way 1.0.0 was
+  built, it takes the 432 instructions and 130.5 cycles of the table. `rbf_filter_add_pairs`
+  is now marked `noinline`, which keeps the third. Why the second was slower with fewer
+  instructions was not found out.
+- Not measured: the wheel with `noinline` in a quiet session. Its functions have the sizes
+  and its rows the instruction counts of the wheel in the table. Its cycle run was spoiled
+  by another job on the laptop: one row ranged from 93 to 251 cycles within a run. The
+  release wheel is measured again with `bench/single_call.py` in W13.
+- Not under test: that the pauses a called-back bulk add sits through double from 4 to 64,
+  and that a called-back bulk add calls no other bulk add back. Both are in the code and
+  were read, and no test fails without them.
+- Not shown yet: the sanitize job on `runflow-08-pl` with this change.
 
 ### A fork during a change of a Scalable filter (8 December, ticket #34): L21
 

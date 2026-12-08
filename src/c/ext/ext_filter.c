@@ -96,7 +96,7 @@ static PyObject *ext_filter_add(PyObject *op, PyObject *key) {
     if (ext_is_closed(self)) return ext_raise_closed(self);
     if (ext_refuse_readonly(self)) return NULL;
     if (ext_key_hash(Py_TYPE(op), key, self->params.seed, &h) < 0) return NULL;
-    if (!ext_apply(self, &h, 1, 0, &added)) return ext_raise_closed(self); /* closed while the key was read */
+    if (!ext_apply(self, &h, 1, EXT_MAY_GO, &added)) return ext_raise_closed(self); /* closed while the key was read */
     return PyBool_FromLong(added != 0);
 }
 
@@ -156,7 +156,7 @@ static PyObject *ext_filter_update(PyObject *op, PyObject *keys) {
     while (!stop) {
         /* Keys hashed before a failure are still added: update() stops at the bad key. */
         int n = ext_hash_chunk(Py_TYPE(op), it, self->params.seed, pairs, &stop);
-        if (n > 0 && !ext_apply(self, pairs, (size_t)n, 0, &added)) {
+        if (n > 0 && !ext_apply(self, pairs, (size_t)n, EXT_MAY_GO, &added)) {
             closed = 1; /* by the iterator or another thread; the chunks before this one are in */
             break;
         }
@@ -200,9 +200,10 @@ static PyObject *ext_filter_clear(PyObject *op, PyObject *noargs) {
     if (self->concurrent) { /* other writers may be in the middle of a key */
         return ext_raise(Py_TYPE(op), RBF_E_MODE, "clear() is not available on a concurrent filter");
     }
-    if (!ext_write_enter(self, 0)) return ext_raise_closed(self);
+    ext_entry entry = ext_write_enter(self, EXT_STAYS);
+    if (!entry.how) return ext_raise_closed(self);
     rbf_words_zero(self->words, (size_t)(self->params.payload_bytes / 8)); /* readers may be loading them */
-    ext_write_leave(self, 0);
+    ext_write_leave(self, entry);
     Py_RETURN_NONE;
 }
 
@@ -212,10 +213,10 @@ static PyObject *ext_filter_close(PyObject *op, PyObject *noargs) {
     ext_filter *self = (ext_filter *)op;
     (void)noargs;
     uint32_t open_ = 0;
-    ext_copy_begin(self); /* non-concurrent: wait for the writer that holds the mutex */
+    ext_turn turn = ext_copy_begin(self); /* non-concurrent: wait for the writer that holds the mutex */
     /* Only an open filter becomes closed: one that died in a fork stays what it is. */
     __atomic_compare_exchange_n(&self->closed, &open_, 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
-    ext_copy_end(self);
+    ext_copy_end(self, turn);
     if (__atomic_load_n(&self->gate.in_flight, __ATOMIC_SEQ_CST) != 0) {
         Py_BEGIN_ALLOW_THREADS /* a writer in flight finishes at most one chunk of 256 keys */
         while (__atomic_load_n(&self->gate.in_flight, __ATOMIC_SEQ_CST) != 0) sched_yield();

@@ -82,8 +82,10 @@ static Py_ssize_t ext_fixed_run(ext_filter *self, const ext_fixed *fx, int writi
      * through with the thread state released. Before CPython 3.13 the adds to a non-concurrent
      * filter keep it: there the GIL is what keeps its writers apart (ext_gate.c). */
     int detached = ext_fixed_bytes(fx) > EXT_DETACH_BYTES && (!writing || self->concurrent || EXT_HAVE_MUTEX);
+    int announced = detached && writing && !self->concurrent; /* it will take the mutex without the GIL */
+    ext_bulk bulk;
     if (detached) ext_pacer_begin(&pacer);
-    PyThreadState *ts = ext_detach_if(detached);
+    ext_bulk_begin(&bulk, announced ? &self->gate : NULL, detached);
     while (done < fx->n) {
         size_t n = fx->n - done < EXT_CHUNK ? fx->n - done : EXT_CHUNK;
         if (ext_fixed_hash(fx, done, n, self->params.seed, pairs) != RBF_OK) {
@@ -93,17 +95,17 @@ static Py_ssize_t ext_fixed_run(ext_filter *self, const ext_fixed *fx, int writi
         if (!writing) {
             total += rbf_filter_contains_pairs(&self->params, self->words, pairs, n,
                                                flags != NULL ? flags + done : NULL);
-        } else if (!ext_apply(self, pairs, n, detached, &total)) {
+        } else if (!ext_apply(self, pairs, n, ext_bulk_standing(&bulk), &total)) {
             closed = 1;
             break;
         }
         done += n;
-        if (done < fx->n && ext_pace(&pacer, &ts) < 0) {
+        if (done < fx->n && ext_bulk_pace(&bulk, &pacer) < 0) {
             interrupted = 1;
             break;
         }
     }
-    ext_attach(ts);
+    ext_bulk_end(&bulk);
     if (closed) ext_raise_closed(self);
     if (moved) ext_fixed_moved(Py_TYPE(self));
     return closed || interrupted || moved ? -1 : (Py_ssize_t)total;

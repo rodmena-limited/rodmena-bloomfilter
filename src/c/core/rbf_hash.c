@@ -15,9 +15,19 @@ RBF_INTERNAL void rbf_xxh128(const void *data, size_t len, uint64_t seed, uint64
     *high = h.high64;
 }
 
-RBF_INTERNAL rbf_pair rbf_hash_key(const void *data, size_t len, uint64_t seed, rbf_domain domain) {
+/* Where the hash is wanted in a loop of the caller's: the batch calls, which know the item size. */
+static inline __attribute__((always_inline)) rbf_pair rbf_hash_key_here(const void *data, size_t len, uint64_t seed,
+                                                                        rbf_domain domain) {
     XXH128_hash_t h = XXH3_128bits_withSeed(len ? data : "", len, seed);
     return (rbf_pair){h.low64 ^ rbf_tag1[domain], h.high64 ^ rbf_tag2[domain]};
+}
+
+/* The hash of one key is the larger part of what add(key) costs. `flatten` puts XXH3's code for
+ * short keys into this function, as the compiler did by itself until the views and the offset
+ * calls gave XXH3 more callers; as a call of its own it costs 13 instructions a key more. */
+__attribute__((flatten)) RBF_INTERNAL rbf_pair rbf_hash_key(const void *data, size_t len, uint64_t seed,
+                                                            rbf_domain domain) {
+    return rbf_hash_key_here(data, len, seed, domain);
 }
 
 RBF_INTERNAL rbf_pair rbf_hash_int64(int64_t value, uint64_t seed) {
@@ -47,5 +57,5 @@ RBF_INTERNAL uint64_t rbf_checksum_end(const rbf_checksum_state *state) {
 
 RBF_INTERNAL void rbf_hash_fixed(const uint8_t *data, size_t itemsize, size_t n, uint64_t seed, rbf_domain domain,
                                  rbf_pair *out) {
-    for (size_t i = 0; i < n; i++) out[i] = rbf_hash_key(data + i * itemsize, itemsize, seed, domain);
+    for (size_t i = 0; i < n; i++) out[i] = rbf_hash_key_here(data + i * itemsize, itemsize, seed, domain);
 }

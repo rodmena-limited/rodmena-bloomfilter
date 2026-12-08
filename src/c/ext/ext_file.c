@@ -152,12 +152,14 @@ static PyObject *ext_filter_save(PyObject *op, PyObject *arg) {
     /* The payload goes out a block at a time. The one writer of a non-concurrent filter is kept
      * out while a block is copied and let in again while that block is written to the file. */
     const rbf_guard guard = {ext_save_enter, ext_save_leave, self};
-    ext_gate_check(&self->gate);
+    int guarded = EXT_HAVE_MUTEX && !self->concurrent;
+    /* the mutex is taken for every block, without the GIL */
+    if (guarded) (void)ext_gate_announce(&self->gate);
     Py_BEGIN_ALLOW_THREADS
     status = rbf_snapshot_save_guarded(PyBytes_AS_STRING(path), &self->params, self->words,
-                                       self->file_backed ? &self->file : NULL,
-                                       EXT_HAVE_MUTEX && !self->concurrent ? &guard : NULL);
+                                       self->file_backed ? &self->file : NULL, guarded ? &guard : NULL);
     code = errno;
+    if (guarded) ext_gate_withdraw(&self->gate);
     Py_END_ALLOW_THREADS
     if (status == RBF_E_OWNFILE) {
         ext_raise(Py_TYPE(op), status, "save() would replace the file this filter lives in");

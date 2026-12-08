@@ -71,12 +71,15 @@ static PyObject *ext_scalable_new(PyTypeObject *type, PyObject *args, PyObject *
 
 /* Insert the hashed keys that no stage reports, one writer at a time. 0, or what stopped it:
  * -1 the filter is closed, -2 a key could not be inserted (*why). *added counts what went in. */
-static int ext_scalable_apply(ext_scalable *self, const rbf_pair *pairs, size_t n, size_t *added, rbf_status *why) {
+static int ext_scalable_apply(ext_scalable *self, const rbf_pair *pairs, size_t n, int standing, size_t *added,
+                              rbf_status *why) {
     int rc = 0;
-    ext_scalable_lock(self);
+    ext_turn turn = ext_gate_enter(&self->gate, standing);
+    ext_gate_count(turn, standing);
     /* A key is in when its bits are set and its stage has counted it. A fork between the two
-     * would give the child a filter no calls produce, with a snapshot that may be refused. */
-    uint32_t *hold = rbf_fork_hold();
+     * would give the child a filter no calls produce, with a snapshot that may be refused. A
+     * writer that the GIL covers needs no hold: the thread that forks has the GIL. */
+    uint32_t *hold = turn.took ? rbf_fork_hold() : NULL;
     if (ext_scalable_is_closed(self)) rc = -1;
     for (size_t i = 0; rc == 0 && i < n; i++) {
         int one = rbf_scalable_add(&self->core, pairs[i], why);
@@ -86,8 +89,8 @@ static int ext_scalable_apply(ext_scalable *self, const rbf_pair *pairs, size_t 
             *added += (size_t)one;
         }
     }
-    rbf_fork_release(hold);
-    ext_scalable_unlock(self);
+    if (hold != NULL) rbf_fork_release(hold);
+    ext_gate_leave(&self->gate, turn);
     return rc;
 }
 
@@ -107,7 +110,7 @@ static PyObject *ext_scalable_add(PyObject *op, PyObject *key) {
     size_t added = 0;
     if (ext_scalable_is_closed(self)) return ext_scalable_raise_closed(self);
     if (ext_key_hash(Py_TYPE(op), key, self->core.params.seed, &h) < 0) return NULL;
-    int rc = ext_scalable_apply(self, &h, 1, &added, &why);
+    int rc = ext_scalable_apply(self, &h, 1, EXT_MAY_GO, &added, &why);
     return rc != 0 ? ext_scalable_raise(self, rc, why) : PyBool_FromLong(added != 0);
 }
 
@@ -136,7 +139,7 @@ static PyObject *ext_scalable_update(PyObject *op, PyObject *keys) {
     while (!stop && rc == 0) {
         /* Keys hashed before a failure are still added: update() stops at the key that failed. */
         int n = ext_hash_chunk(Py_TYPE(op), it, self->core.params.seed, pairs, &stop);
-        if (n > 0) rc = ext_scalable_apply(self, pairs, (size_t)n, &added, &why);
+        if (n > 0) rc = ext_scalable_apply(self, pairs, (size_t)n, EXT_MAY_GO, &added, &why);
         if (!stop && rc == 0 && ext_pace(&pacer, &attached) < 0) break;
     }
     Py_DECREF(it);
@@ -177,8 +180,10 @@ static Py_ssize_t ext_scalable_fixed_run(ext_scalable *self, const ext_fixed *fx
     size_t total = 0, done = 0;
     int rc = 0, interrupted = 0, moved = 0;
     int detached = ext_fixed_bytes(fx) > EXT_DETACH_BYTES && (!writing || EXT_HAVE_MUTEX);
+    int announced = detached && writing; /* it will take the mutex without the GIL */
+    ext_bulk bulk;
     if (detached) ext_pacer_begin(&pacer);
-    PyThreadState *ts = ext_detach_if(detached);
+    ext_bulk_begin(&bulk, announced ? &self->gate : NULL, detached);
     while (done < fx->n) {
         size_t n = fx->n - done < EXT_CHUNK ? fx->n - done : EXT_CHUNK;
         if (ext_fixed_hash(fx, done, n, self->core.params.seed, pairs) != RBF_OK) {
@@ -186,7 +191,7 @@ static Py_ssize_t ext_scalable_fixed_run(ext_scalable *self, const ext_fixed *fx
             break;
         }
         if (writing) {
-            rc = ext_scalable_apply(self, pairs, n, &total, &why);
+            rc = ext_scalable_apply(self, pairs, n, ext_bulk_standing(&bulk), &total, &why);
             if (rc != 0) break;
         } else {
             for (size_t i = 0; i < n; i++) {
@@ -196,12 +201,12 @@ static Py_ssize_t ext_scalable_fixed_run(ext_scalable *self, const ext_fixed *fx
             }
         }
         done += n;
-        if (done < fx->n && ext_pace(&pacer, &ts) < 0) {
+        if (done < fx->n && ext_bulk_pace(&bulk, &pacer) < 0) {
             interrupted = 1;
             break;
         }
     }
-    ext_attach(ts);
+    ext_bulk_end(&bulk);
     if (rc != 0) ext_scalable_raise(self, rc, why);
     if (moved) ext_fixed_moved(Py_TYPE(self));
     return rc != 0 || interrupted || moved ? -1 : (Py_ssize_t)total;

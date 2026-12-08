@@ -93,8 +93,13 @@ RBF_INTERNAL size_t rbf_blocked_add_pairs(uint64_t *words, uint64_t nblocks, uns
     return added;
 }
 
-RBF_INTERNAL size_t rbf_filter_add_pairs(const rbf_params *p, uint64_t *words, const rbf_pair *pairs, size_t n,
-                                         int atomic) {
+/* Kept a function of its own, as 1.0.0 had it. The compiler has built add(key) three ways on
+ * the 3.13 wheel, and fewer instructions were not fewer cycles. Called like this, an add of 16
+ * bytes takes 432 instructions and 130 cycles (1.0.0: 409 and 128). With the write of all three
+ * kinds inline and the count known to be 1 it took 371 instructions and 141 cycles, and the
+ * Blocked filter's add 105 cycles where 1.0.0 takes 79 (SPEC 17 L20). */
+__attribute__((noinline)) RBF_INTERNAL size_t rbf_filter_add_pairs(const rbf_params *p, uint64_t *words,
+                                                                   const rbf_pair *pairs, size_t n, int atomic) {
     if (p->kind == RBF_KIND_BLOCKED) return rbf_blocked_add_pairs(words, p->units, p->k_or_s, pairs, n, atomic);
     if (p->kind == RBF_KIND_COUNTING) return rbf_counting_add_pairs(words, p->units, p->k_or_s, pairs, n);
     return rbf_classic_add_pairs(words, p->units, p->k_or_s, pairs, n, atomic);

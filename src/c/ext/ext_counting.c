@@ -9,8 +9,9 @@ static PyObject *ext_counting_remove(PyObject *op, PyObject *key) {
     if (ext_is_closed(self)) return ext_raise_closed(self);
     if (ext_refuse_readonly(self)) return NULL;
     if (ext_key_hash(Py_TYPE(op), key, self->params.seed, &h) < 0) return NULL;
-    if (!ext_write_enter(self, 0)) return ext_raise_closed(self); /* closed while the key was read */
+    ext_entry entry = ext_write_enter(self, EXT_MAY_GO);
+    if (!entry.how) return ext_raise_closed(self); /* closed while the key was read */
     int removed = rbf_counting_remove(self->words, self->params.units, self->params.k_or_s, h);
-    ext_write_leave(self, 0);
+    ext_write_leave(self, entry);
     return PyBool_FromLong(removed);
 }

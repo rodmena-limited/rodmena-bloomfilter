@@ -158,21 +158,24 @@ def writers_scenario(cls, concurrent, seconds, threads, per_writer=2 * PIECE):
            "errors": []}
     tally, deadline = threading.Lock(), time.monotonic() + seconds
     while time.monotonic() < deadline and not out["errors"] and not out["hung"]:
-        f, done, stop = make(), [], threading.Event()
+        f, done, stop, written = make(), [], threading.Event(), [0] * n_writers
         crew = Crew()
 
-        def writer(w, f=f, done=done):
+        def writer(w, f=f, done=done, written=written):
             method, start = METHODS[w % len(METHODS)], w * per_writer
             step = piece_of(method)
             for at in range(start, start + per_writer, step):
                 n = min(step, start + per_writer - at)
                 if removes:  # a transient key beside every kept one, added and taken out again
                     add_range(f, method, total + at, n)
+                    written[w] += n
                 add_range(f, method, at, n)
                 done.append((at, n))
+                written[w] += n
                 if removes:
                     for key in range(total + at, total + at + n):
                         f.remove(key)
+                        written[w] += 1
 
         def reader(f=f, done=done, stop=stop):
             rng, reads, absent = random.Random(threading.get_ident()), 0, 0
@@ -202,10 +205,12 @@ def writers_scenario(cls, concurrent, seconds, threads, per_writer=2 * PIECE):
                 out["snapshots"] += taken
                 out["bad_snapshots"] += bad
 
-        def writers_then_stop(crew_of_writers, stop=stop, done=done):
+        def writers_then_stop(crew_of_writers, stop=stop, done=done, written=written):
             hung = crew_of_writers.run(deadline + seconds)  # a round that began is finished
-            if hung:  # slow or stopped: the pieces finished now, and two seconds on
-                out["pieces"] = [len(done), time.sleep(2.0) or len(done)]
+            if hung:  # slow or stopped: the pieces finished and the keys written now, and two seconds on
+                first = len(done), sum(written)
+                time.sleep(2.0)
+                out["pieces"], out["written"] = [first[0], len(done)], [first[1], sum(written)]
             stop.set()
             out["hung"] += hung
             out["errors"] += crew_of_writers.errors

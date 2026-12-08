@@ -31,13 +31,13 @@ static PyObject *ext_filter_to_bytes(PyObject *op, PyObject *noargs) {
     if (out != NULL) {
         /* The checksum is taken over the copy, so a snapshot made while keys are being
          * added still verifies: it holds each of those keys entirely or in part. */
-        ext_copy_begin(self);
+        ext_turn turn = ext_copy_begin(self);
         if (ext_is_shared(self)) {
             rbf_snapshot_write_shared(&self->params, self->words, (uint8_t *)PyBytes_AS_STRING(out));
         } else {
             rbf_snapshot_write(&self->params, self->words, (uint8_t *)PyBytes_AS_STRING(out));
         }
-        ext_copy_end(self);
+        ext_copy_end(self, turn);
     }
     return out;
 }

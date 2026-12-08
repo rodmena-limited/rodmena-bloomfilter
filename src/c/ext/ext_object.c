@@ -100,53 +100,65 @@ static inline int ext_refuse_readonly(ext_filter *self) {
     return 1;
 }
 
-/* Enter a write section. Returns 1 when entered, 0 if the filter is closed (nothing to
- * leave). `detached`: the caller has given up the thread state; before CPython 3.13 only writers
- * of a concurrent filter may. A writer that no lock covers counts itself in and then looks at
- * the closed flag; close() sets the flag and then waits for the count: one of the two sees the
- * other. */
-static inline int ext_write_enter(ext_filter *self, int detached) {
-    ext_gate_check(&self->gate);
+/* What a writer came in through, which is what it has to undo on its way out. */
+enum { EXT_NOT_ENTERED = 0, EXT_THROUGH_GATE = 1, EXT_UNDER_GIL = 2, EXT_COUNTED = 3 };
+
+typedef struct {
+    int how;       /* one of the above; EXT_NOT_ENTERED is false */
+    ext_turn turn; /* for EXT_THROUGH_GATE */
+} ext_entry;
+
+/* Enter a write section. Returns how it was entered, for ext_write_leave; `how` is 0 if the
+ * filter is closed (nothing to leave). `standing`: EXT_AWAY if the caller has given up the
+ * thread state, which before CPython 3.13 only writers of a concurrent filter may; EXT_MAY_GO
+ * if it holds it and its section touches nothing but the filter's words; EXT_STAYS or
+ * EXT_STAYS_QUIETLY otherwise (ext_gate.c). A writer that no lock covers counts itself in and then looks at the closed
+ * flag; close() sets the flag and then waits for the count: one of the two sees the other. */
+static inline ext_entry ext_write_enter(ext_filter *self, int standing) {
+    ext_entry entry = {EXT_NOT_ENTERED, {NULL, 0}};
 #if EXT_HAVE_MUTEX
     if (!self->concurrent) {
-        PyMutex_Lock(&self->gate.mutex);
-        if (!ext_is_closed(self)) return 1;
-        PyMutex_Unlock(&self->gate.mutex);
-        return 0;
+        entry.turn = ext_gate_enter(&self->gate, standing);
+        ext_gate_count(entry.turn, standing);
+        if (!ext_is_closed(self)) { /* close() goes through the gate too */
+            entry.how = EXT_THROUGH_GATE;
+        } else {
+            ext_gate_leave(&self->gate, entry.turn);
+        }
+        return entry;
     }
 #endif
-#ifdef Py_GIL_DISABLED
-    (void)detached;
-#else
-    if (!detached) return !ext_is_closed(self); /* under the GIL, which close() needs too */
+    ext_gate_check(&self->gate);
+#ifndef Py_GIL_DISABLED
+    if (standing != EXT_AWAY) { /* under the GIL, which close() needs too */
+        entry.how = ext_is_closed(self) ? EXT_NOT_ENTERED : EXT_UNDER_GIL;
+        return entry;
+    }
 #endif
     __atomic_fetch_add(&self->gate.in_flight, 1, __ATOMIC_SEQ_CST);
-    if (!ext_is_closed(self)) return 1;
-    __atomic_fetch_sub(&self->gate.in_flight, 1, __ATOMIC_SEQ_CST);
-    return 0;
-}
-
-static inline void ext_write_leave(ext_filter *self, int detached) {
-#if EXT_HAVE_MUTEX
-    if (!self->concurrent) {
-        PyMutex_Unlock(&self->gate.mutex);
-        return;
+    if (!ext_is_closed(self)) {
+        entry.how = EXT_COUNTED;
+    } else {
+        __atomic_fetch_sub(&self->gate.in_flight, 1, __ATOMIC_SEQ_CST);
     }
-#endif
-#ifdef Py_GIL_DISABLED
-    (void)detached;
-#else
-    if (!detached) return;
-#endif
-    __atomic_fetch_sub(&self->gate.in_flight, 1, __ATOMIC_SEQ_CST);
+    return entry;
 }
 
-/* Set the bits of n hashed keys and add the number that were new to *added.
- * Returns 0 if the filter is closed: nothing was written. */
-static inline int ext_apply(ext_filter *self, const rbf_pair *pairs, size_t n, int detached, size_t *added) {
-    if (!ext_write_enter(self, detached)) return 0;
+static inline void ext_write_leave(ext_filter *self, ext_entry entry) {
+    if (entry.how == EXT_THROUGH_GATE) {
+        ext_gate_leave(&self->gate, entry.turn);
+    } else if (entry.how == EXT_COUNTED) {
+        __atomic_fetch_sub(&self->gate.in_flight, 1, __ATOMIC_SEQ_CST);
+    }
+}
+
+/* Set the bits of n hashed keys and add the number that were new to *added. `standing`: as for
+ * ext_write_enter. Returns 0 if the filter is closed: nothing was written. */
+static inline int ext_apply(ext_filter *self, const rbf_pair *pairs, size_t n, int standing, size_t *added) {
+    ext_entry entry = ext_write_enter(self, standing);
+    if (!entry.how) return 0;
     *added += rbf_filter_add_pairs(&self->params, self->words, pairs, n, self->concurrent);
-    ext_write_leave(self, detached);
+    ext_write_leave(self, entry);
     return 1;
 }
 
@@ -196,41 +208,121 @@ static void ext_pacer_begin(ext_pacer *p) {
     p->due = ext_now() + p->period;
 }
 
+/* ---- a long call next to other writers of the same filter (SPEC 17 L10, L22) ----------------
+ *
+ * A call that works through more than EXT_DETACH_BYTES of pinned input leaves the GIL for it.
+ * An add to a non-concurrent filter does so announced on the gate, with the mutex taken for
+ * every chunk. While other threads write to the same filter that is the slower way for all of
+ * them: each of their writes gives up the GIL and waits for the mutex, where under the GIL
+ * alone a thread adds thousands of keys in one turn. With one thread adding single keys beside
+ * one that added a million at a time, the first managed 39,000 adds a second that way and
+ * 1.3 million in 1.0.0, where both shared the GIL.
+ *
+ * So a bulk add that hears a knock (ext_gate.c) after a chunk takes the GIL back and goes on
+ * under it, pausing as T6a says. It cannot see whether the others are still writing, so after
+ * EXT_PATIENCE_MIN pauses it leaves the GIL again; called back once more it sits through twice
+ * as many before the next try, up to EXT_PATIENCE_MAX. */
+#define EXT_PATIENCE_MIN 4
+#define EXT_PATIENCE_MAX 64
+
+typedef struct {
+    ext_gate *gate;    /* where it is announced while it is away; NULL for a call that takes no mutex */
+    PyThreadState *ts; /* its thread state while it works without the GIL, else NULL */
+    int leaves;        /* 1 if this call works without the GIL where it may */
+    uint32_t heard;    /* the gate's knocks when it last left the GIL */
+    int calm;          /* pauses under the GIL since it was called back */
+    int patience;      /* how many of them it sits through; 0 until it has been called back */
+} ext_bulk;
+
+/* Leaves the GIL, which it holds. `counted`: for the test hook; a pause is not a new release. */
+static void ext_bulk_leave(ext_bulk *b, int counted) {
+    if (b->gate != NULL) b->heard = ext_gate_announce(b->gate);
+    b->ts = counted ? ext_detach() : PyEval_SaveThread();
+}
+
+/* Takes the GIL back, after its last write section so far. */
+static void ext_bulk_return(ext_bulk *b) {
+    if (b->ts == NULL) return;
+    if (b->gate != NULL) ext_gate_withdraw(b->gate); /* while it waits for the GIL it is not at work */
+    PyEval_RestoreThread(b->ts);
+    b->ts = NULL;
+}
+
+/* `gate`: the gate of a non-concurrent filter this call adds to, else NULL. The pacer of a
+ * call that leaves has to have begun (ext_pacer_begin). */
+static inline void ext_bulk_begin(ext_bulk *b, ext_gate *gate, int leaves) {
+    *b = (ext_bulk){gate, NULL, leaves, 0, 0, 0};
+    if (leaves) ext_bulk_leave(b, 1);
+}
+
 /* Called between chunks by a call that has more to do. The first time it only begins (a call
- * that runs detached has begun before letting go of the GIL); later it pauses if a pause is due.
- * *ts is the saved thread state if the caller runs detached, NULL if it holds the GIL; the
- * caller continues as it came. Returns -1 with an exception set if a signal handler raised. */
-static int ext_pace(ext_pacer *p, PyThreadState **ts) {
+ * that leaves the GIL has begun before); later it pauses if a pause is due: it looks at signals
+ * and lets the threads that wait for the GIL have it. A call that is away comes back for that,
+ * withdrawn from the gate meanwhile, and leaves again. Returns -1 with an exception set if a
+ * signal handler raised; the call then holds the GIL. */
+static int ext_bulk_pace(ext_bulk *b, ext_pacer *p) {
+    if (b->gate != NULL && b->ts != NULL && __atomic_load_n(&b->gate->knocks, __ATOMIC_RELAXED) != b->heard) {
+        ext_bulk_return(b); /* another writer needs the mutex for our sake: on under the GIL */
+        EXT_COUNT(ext_called_back);
+        b->calm = 0;
+        b->patience = b->patience == 0                 ? EXT_PATIENCE_MIN
+                      : b->patience < EXT_PATIENCE_MAX ? 2 * b->patience
+                                                       : EXT_PATIENCE_MAX;
+        p->due = ext_now() + p->period; /* T6a: counted from when it got the GIL */
+        return 0;
+    }
     if (p->period == 0) {
         ext_pacer_begin(p);
         return 0;
     }
     if (ext_now() < p->due) return 0;
-    int detached = *ts != NULL;
-    EXT_COUNT_PAUSE();
-    if (detached) PyEval_RestoreThread(*ts);
+    int away = b->ts != NULL;
+    if (away && b->gate != NULL) ext_gate_withdraw(b->gate);
+    EXT_COUNT_PAUSE(); /* after that: a test that sees the count knows what the gate says */
+    if (away) PyEval_RestoreThread(b->ts);
+    b->ts = NULL;
     int rc = PyErr_CheckSignals();
-    PyThreadState *saved = PyEval_SaveThread();
-    if (detached) {
-        *ts = saved;
+    int again = b->leaves && b->patience != 0 && ++b->calm >= b->patience; /* called back, and patient enough */
+    if (rc == 0 && (away || again)) {
+        ext_bulk_leave(b, again && !away);
     } else {
+        PyThreadState *saved = PyEval_SaveThread();
         PyEval_RestoreThread(saved);
     }
     p->due = ext_now() + p->period;
     return rc;
 }
 
-/* A snapshot copies the whole payload. For a non-concurrent filter it keeps the one writer
- * out meanwhile (its mutex, or before CPython 3.13 the GIL the caller holds), so the copy is the
- * filter at one moment and may be taken with memcpy. */
-static inline void ext_copy_begin(ext_filter *self) {
-    ext_gate_check(&self->gate);
-    if (!self->concurrent) ext_gate_lock(&self->gate);
+static inline void ext_bulk_end(ext_bulk *b) { ext_bulk_return(b); }
+
+/* How its next write section stands to the GIL (ext_gate.c). A bulk add that was called back
+ * keeps the GIL when it finds the writer that called it still at its one key. If it gave the
+ * GIL up for that chunk it would be announced itself, the other writer's next key would give
+ * the GIL up for the mutex in turn, and the two went on like that: in a trial 26 to 361 of
+ * the next 1,000 single adds needed the mutex. It knocks on nobody either: two bulk adds to
+ * one filter would call each other back for the rest of their work. */
+static inline int ext_bulk_standing(const ext_bulk *b) {
+    return b->ts != NULL ? EXT_AWAY : b->patience != 0 ? EXT_STAYS_QUIETLY : EXT_MAY_GO;
 }
 
-static inline void ext_copy_end(ext_filter *self) {
-    if (!self->concurrent) ext_gate_unlock(&self->gate);
+/* The pause of a call that takes no gate. *ts is the saved thread state if the caller works
+ * without the GIL, NULL if it holds it; it is NULL after a signal handler raised (-1). */
+static inline int ext_pace(ext_pacer *p, PyThreadState **ts) {
+    ext_bulk b = {NULL, *ts, *ts != NULL, 0, 0, 0};
+    int rc = ext_bulk_pace(&b, p);
+    *ts = b.ts;
+    return rc;
 }
+
+/* A snapshot copies the whole payload. For a non-concurrent filter it keeps the one writer
+ * out meanwhile (the GIL the caller holds, and the mutex where a writer works without the GIL),
+ * so the copy is the filter at one moment and may be taken with memcpy. */
+static inline ext_turn ext_copy_begin(ext_filter *self) {
+    ext_gate_check(&self->gate);
+    return self->concurrent ? (ext_turn){NULL, 0} : ext_gate_enter(&self->gate, EXT_STAYS);
+}
+
+static inline void ext_copy_end(ext_filter *self, ext_turn turn) { ext_gate_leave(&self->gate, turn); }
 
 /* 1 if the payload may change under a copy that holds ext_copy_begin: lock-free writers, or
  * another process writing the file. Such a payload is copied a word at a time, each word with
@@ -239,11 +331,11 @@ static inline int ext_is_shared(const ext_filter *self) { return self->concurren
 
 /* The payload into params.payload_bytes bytes at `dst`. */
 static void ext_copy_payload(ext_filter *self, uint8_t *dst) {
-    ext_copy_begin(self);
+    ext_turn turn = ext_copy_begin(self);
     if (ext_is_shared(self)) {
         rbf_words_copy(dst, self->words, (size_t)(self->params.payload_bytes / 8));
     } else {
         memcpy(dst, self->words, (size_t)self->params.payload_bytes);
     }
-    ext_copy_end(self);
+    ext_copy_end(self, turn);
 }
