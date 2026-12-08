@@ -256,3 +256,81 @@ or named here.
 - Not in this package: `contains_var` and `count_var` on a view (W7), a single long key hashed
   with the thread state released (W6), views shared by 16 threads for 10 s (W6), mutation
   testing over `rbf_probe.c` and `rbf_view.c` (W13), the 60 s and 3600 s fuzz runs (W11, W13).
+
+### W6 (tickets #24 and #18): L10, L11, L18, and the measurement L20 asks for
+
+- L18, ticket #18: `tests/test_fork.py` forks 25 times while two threads write one filter. Each
+  child first calls `close()`, `to_bytes()` or `add`, in turn, and the first child forks again.
+  All 25 children and the grandchild finish, for Classic and Blocked with and without
+  `concurrent=True`, Counting and Scalable. Against the previous sources the child's `close()`
+  of a concurrent Classic or Blocked filter never returned and the alarm ended the child. That
+  is the bug of 1.0.0.
+- How it is fixed: the core counts forks in its `pthread_atfork` child handler. A filter
+  remembers the count it was last used under. When the count has moved on, the filter frees
+  its mutex and zeroes its in-flight count before it locks or waits. `tests/c/test_gate.c`
+  checks the count in a child, a grandchild and the parent.
+- L10: `tests/test_detach.py` reads a dev-build counter of thread-state releases. Lookups and
+  adds over 4104 bytes of keys release it once and over 4096 bytes not at all. Two items of 4104
+  bytes release it, and 4096 items of one byte do not, which is what a threshold in items got
+  wrong. One key longer than 4096 bytes is hashed released, whether it is `bytes`, `bytearray`,
+  `memoryview`, `str` or `array`. `from_bytes` releases it for the check and for the copy, and a
+  Scalable snapshot a third time for its stages. Adds to a filter without `concurrent=True`
+  release it on CPython 3.13 and later and keep it on 3.10 to 3.12, and the test asserts each.
+- L11 on CPython 3.13 and 3.14t: `tools/gate4.py`, 13 scenarios with 16 threads. Five compare
+  the payload with the one a single thread leaves, round after round, while other threads read
+  and take snapshots. Two fill a Scalable filter and count every add. One shares views. Five
+  run every operation at once around a `close()` and accept nothing but `FilterStateError`.
+  `tests/test_gate4.py` runs them for 1 to 2 s in every suite run. One more test shows that a
+  scenario which did nothing fails.
+- L11 under ThreadSanitizer: `tools/tsan_python.py` builds CPython 3.14.10 free-threaded with
+  `--with-thread-sanitizer` and the extension with `RBF_BUILD=tsan`. The suppressions are the
+  file CPython ships for itself and nothing else. Two planted races are reported first, or a clean
+  run would mean nothing: `clear` by `memset` (3 reports) and a concurrent filter's snapshot by
+  `memcpy` (2 reports), with none on the unbroken build under the same scripts. Then the 13
+  scenarios for 4 s each: 13 passed, 0 reports. Then the five scenarios that use a Blocked
+  filter or a view again with the scalar code: 5 passed, 0 reports. `make tsan-py` runs all of
+  it.
+- Races that existed in 1.0.0 and are gone: `to_bytes`, `copy` and `save` copied a payload with
+  `memcpy` while lock-free writers changed it, and `clear` zeroed one with `memset` while
+  readers loaded it. A payload that another thread may touch is now copied and cleared one
+  word at a time with atomic loads and stores. `save` takes the writer lock for each block of
+  1 MiB it copies and lets go of it before it writes that block to the file.
+- What ThreadSanitizer cannot see here: two writers that both use atomic operations and still
+  lose each other's bits, which the byte comparison of gate 4 catches, and the AVX2 code of
+  the Blocked filter, whose 256-bit loads and stores clang does not instrument. The second TSAN
+  run takes the Blocked filter's scalar code for that reason.
+- Planted defects, through the Python suite on CPython 3.13: 12 of 12 (`fork-not-counted`,
+  `close-trusts-an-inherited-count`, `threshold-in-items`, `never-detaches`,
+  `long-key-hashed-attached`, `from-bytes-attached`, `scalable-lookups-attached`,
+  `plain-adds-keep-the-thread-state`, `writers-not-kept-apart`, `fork-leaves-the-mutex-taken`,
+  `close-does-not-wait`, `scalable-fixed-never-pauses`). On 3.14t the six that
+  concern the mutex: 6 of 6 (`no-mutex`, `no-mutex-scalable`, `no-mutex-counting`,
+  `writers-not-kept-apart`, `fork-leaves-the-mutex-taken`, `plain-adds-keep-the-thread-state`).
+  Through the C harness: 8 of 8, among them a save that holds the guard while it writes and a
+  fork counted in the parent.
+- The tests were committed first (`5748b7a`). Against the sources of that moment the C harness
+  did not compile and 66 Python tests failed: 2 of `test_fork.py`, 62 of `test_detach.py`, the
+  planted-defect table and the dev-build control of the globals gate.
+- L20, measured so far on the dev build of CPython 3.13 against the previous commit, in
+  instructions per key (`bench/gate.py instructions`): `add` of one key costs 36 more, which is
+  5.3 % to 6.0 % (598.17 to 634.16 for `bytes`, 605.17 to 641.17 for `str`, 660.79 to 696.79
+  for `int`). The bound is 10 %. `update` moves by 0.5 % to 0.6 % and the `*_fixed` rows of
+  Classic, Blocked, Counting and the concurrent filter by 0.1 % to 0.3 %. Scalable `add_fixed`
+  costs 1.6 % less. The 36 instructions are the lock and unlock of the filter's mutex, which a
+  build with a GIL did not take before.
+- L20, the whole-payload calls on 1 MiB, in cycles: `clear` takes 1.7 to 2.3 times as long
+  (Classic: 75 to 170 thousand), `save` 1.2 to 1.4 times, `to_bytes` of a concurrent filter 1.4
+  times. `to_bytes` and `copy` of a filter without `concurrent=True` are unchanged, because
+  there the writer lock makes `memcpy` safe.
+- Fast checks on the implementation, 8 December: C harness 137 tests and 4338 checks;
+  `ruff` and `mypy.stubtest` clean; no file over 500 lines; dev build on CPython 3.13 with the
+  `dev` tier of the must-run list, 1529 passed and 32 skipped; ASan and UBSan build, 1494 passed
+  and 28 skipped; dev builds made by CPython 3.10 and 3.14t, 1526 and 1527 passed. The release
+  build has 7 writable symbols, all on the allow-list. `clang --analyze` and clang-tidy report
+  nothing after two changes to tests: two tests of `test_gate.c` now stop where their setup
+  fails, and one older test body in `test_scalable.c` is kept from the analyzer, which follows a
+  stage that has memory and no description and reports the test's edits as outside the image.
+- Not run in this package: gate 4 for 10 s a scenario on the three interpreters (W13), the L20
+  comparison of the 3.13 wheel with 1.0.0 and the rival gate (W13), mutation testing over
+  `ext_gate.c` (W13), gate 4 with the `*_var` calls (W7 adds them to the suite, not to the
+  gate), anything on aarch64.

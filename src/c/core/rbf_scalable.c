@@ -69,17 +69,21 @@ RBF_INTERNAL int rbf_scalable_contains(const rbf_scalable *s, rbf_pair h) {
     return 0;
 }
 
-/* Make stage `count` the last one. Its memory is new, or left over (and zeroed) from before a clear. */
+/* Make stage `count` the last one. Its memory is new, or left over (and zeroed) from before a
+ * clear. A stage that has been in use before keeps its description untouched: it is what it was
+ * (a stage's parameters follow from its place), and a reader that began before the clear may
+ * still be looking at it. */
 static rbf_status rbf_scalable_grow(rbf_scalable *s) {
     uint32_t next = s->count;
     rbf_stage *stage = &s->stages[next];
     rbf_params p;
     if (!rbf_stage_params(&s->params, next, &p)) return RBF_E_FULL;
     if (stage->words == NULL) {
-        stage->words = rbf_alloc_aligned((size_t)p.payload_bytes);
-        if (stage->words == NULL) return RBF_E_OS;
+        uint64_t *words = rbf_alloc_aligned((size_t)p.payload_bytes);
+        if (words == NULL) return RBF_E_OS;
+        stage->params = p;
+        stage->words = words;
     }
-    stage->params = p;
     stage->inserted = 0;
     rbf_scalable_set_count(s, next + 1);
     return RBF_OK;
@@ -106,7 +110,7 @@ RBF_INTERNAL void rbf_scalable_clear(rbf_scalable *s) {
     uint32_t count = s->count;
     rbf_scalable_set_count(s, 1); /* readers stop looking at the later stages before those are wiped */
     for (uint32_t i = 0; i < count; i++) {
-        memset(s->stages[i].words, 0, (size_t)s->stages[i].params.payload_bytes);
+        rbf_words_zero(s->stages[i].words, (size_t)(s->stages[i].params.payload_bytes / 8));
         s->stages[i].inserted = 0;
     }
 }

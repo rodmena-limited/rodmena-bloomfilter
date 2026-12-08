@@ -17,7 +17,7 @@ TMP      := --basetemp=out/pytest-tmp
 PYINC    := -isystem $(shell $(PY) -c "import sysconfig; print(sysconfig.get_paths()['include'])")
 CSOURCES := $(shell find src/c tests/c tests/fuzz -name '*.[ch]' -o -name '*.inc')
 
-.PHONY: dev test test-c test-py gates lint coverage sanitize tsan analyze valgrind mutate degenerate degenerate-c fuzz fuzz-control sdist wheels
+.PHONY: dev test test-c test-py gates lint coverage sanitize tsan gate4 tsan-py analyze valgrind mutate degenerate degenerate-c fuzz fuzz-control sdist wheels
 
 # The dev build always recompiles: the same output file is shared with the
 # coverage and sanitizer flavours, so a stale object would go unnoticed.
@@ -71,12 +71,26 @@ sanitize:
 	LD_PRELOAD=$$($(CC_CLANG) -print-file-name=libclang_rt.asan.so) ASAN_OPTIONS=detect_leaks=0:$(SANOPT) PYTHONPATH=src \
 	    $(PY) -m pytest -p no:cacheprovider $(TMP) --ignore=tests/test_planted.py --ignore=tests/test_tools.py
 
-# Q4: clang ThreadSanitizer over the C harness (the binding needs a TSan-built CPython: not run).
+# Q4: clang ThreadSanitizer over the C harness. The binding: tsan-py, below.
 tsan:
 	@mkdir -p out
 	$(CC_CLANG) $(BASE) $(WARN) -O1 -g -fsanitize=thread tests/c/test_main.c -o out/test_core_tsan -lm -lpthread
 	TSAN_OPTIONS=$(SANOPT) out/test_core_tsan > out/test_core_tsan.log 2>&1 || (tail -30 out/test_core_tsan.log; exit 1)
 	@tail -1 out/test_core_tsan.log
+
+# SPEC 17 L11, gate 4: 16 threads on shared filters and views, 10 s a scenario, on this interpreter.
+GATE4_SECONDS ?= 10
+gate4: dev
+	PYTHONPATH=src $(PY) tools/gate4.py --seconds $(GATE4_SECONDS) --json out/gate4.json
+
+# Gate 4 under ThreadSanitizer, in a free-threaded CPython built with it (tools/tsan_python.py
+# build: once, about 20 minutes and 1.5 GB). First the two planted races must be reported. The
+# second run takes the Blocked filter's scalar code: clang does not instrument the AVX2 code.
+tsan-py:
+	$(PY) tools/tsan_python.py ext
+	$(PY) tools/tsan_python.py control
+	$(PY) tools/tsan_python.py run tools/gate4.py --seconds $(GATE4_SECONDS)
+	$(PY) tools/tsan_python.py run tools/gate4.py --seconds $(GATE4_SECONDS) --scalar --only writers-blocked writers-blocked-concurrent scalable-blocked churn-blocked views
 
 # Q4: static analysis. Any analyzer output at all is a failure.
 # The code base is one translation unit built from #included .c files. By default the

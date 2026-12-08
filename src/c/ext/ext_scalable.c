@@ -3,34 +3,27 @@
  *
  * An object of its own, not the ext_filter of the other classes: it has no single payload, no
  * file behind it and no concurrent mode. The rules are the same otherwise - keys are hashed
- * first and applied afterwards, one writer at a time (the GIL, or the mutex on a free-threaded
- * build), readers never wait, and the memory is released only with the object. */
+ * first and applied afterwards, one writer at a time (the gate's mutex, or the GIL before
+ * CPython 3.13: ext_gate.c), readers never wait, and the memory is released only with the
+ * object. What only the writer changes - the stages' key counts, the size of the snapshot - is
+ * read under the same lock. */
 
 typedef struct {
     PyObject_HEAD
     rbf_scalable core;
     uint32_t closed;
-#ifdef Py_GIL_DISABLED
-    PyMutex mutex;
-#endif
+    ext_gate gate;
 } ext_scalable;
 
 static const char *const ext_stage_kinds[] = {[RBF_KIND_CLASSIC] = "classic", [RBF_KIND_BLOCKED] = "blocked"};
 
-static inline void ext_scalable_lock(ext_scalable *self) {
-#ifdef Py_GIL_DISABLED
-    PyMutex_Lock(&self->mutex);
-#else
-    (void)self;
-#endif
-}
+static inline void ext_scalable_lock(ext_scalable *self) { ext_gate_lock(&self->gate); }
+static inline void ext_scalable_unlock(ext_scalable *self) { ext_gate_unlock(&self->gate); }
 
-static inline void ext_scalable_unlock(ext_scalable *self) {
-#ifdef Py_GIL_DISABLED
-    PyMutex_Unlock(&self->mutex);
-#else
-    (void)self;
-#endif
+static ext_scalable *ext_scalable_alloc(PyTypeObject *type) {
+    ext_scalable *self = (ext_scalable *)type->tp_alloc(type, 0); /* zeroed: open, unlocked, no stage */
+    if (self != NULL) ext_gate_init(&self->gate);
+    return self;
 }
 
 static inline int ext_scalable_is_closed(ext_scalable *self) {
@@ -67,7 +60,7 @@ static PyObject *ext_scalable_new(PyTypeObject *type, PyObject *args, PyObject *
     }
     /* The arguments are those of a first stage of that kind: checked the same way, before any memory is asked for. */
     if (ext_sizing_args(type, stage_kind, "initial_capacity", capacity_obj, fpr_obj, seed_obj, &p) < 0) return NULL;
-    ext_scalable *self = (ext_scalable *)type->tp_alloc(type, 0);
+    ext_scalable *self = ext_scalable_alloc(type);
     if (self == NULL) return NULL;
     if (rbf_scalable_init(&self->core, stage_kind, p.capacity, rbf_grid_fpr(p.grid), p.seed) != RBF_OK) {
         Py_DECREF(self);
@@ -170,23 +163,25 @@ static PyObject *ext_scalable_contains_many(PyObject *op, PyObject *keys) {
 }
 
 /* The *_fixed methods: hash the items 256 at a time, then add them (`writing`) or test them. Returns
- * how many were new or present, or -1 with an exception set (the chunks before a stop are in). */
+ * how many were new or present, or -1 with an exception set (the chunks before a stop are in).
+ * As for the other classes (ext_fixed.c), a long buffer is worked through with the thread state
+ * released; a stage opened on the way gets its memory from the system, not from Python. */
 static Py_ssize_t ext_scalable_fixed_run(ext_scalable *self, const ext_fixed *fx, int writing, uint8_t *flags) {
     rbf_pair pairs[EXT_CHUNK];
     const uint8_t *data = fx->view.buf;
-    PyThreadState *attached = NULL;
     ext_pacer pacer = {0};
     rbf_status why = RBF_OK;
     size_t total = 0, done = 0;
+    int rc = 0, interrupted = 0;
+    int detached = (size_t)fx->view.len > EXT_DETACH_BYTES && (!writing || EXT_HAVE_MUTEX);
+    if (detached) ext_pacer_begin(&pacer);
+    PyThreadState *ts = ext_detach_if(detached);
     while (done < fx->n) {
         size_t n = fx->n - done < EXT_CHUNK ? fx->n - done : EXT_CHUNK;
         rbf_hash_fixed(data + done * fx->itemsize, fx->itemsize, n, self->core.params.seed, fx->domain, pairs);
         if (writing) {
-            int rc = ext_scalable_apply(self, pairs, n, &total, &why);
-            if (rc != 0) {
-                ext_scalable_raise(self, rc, why);
-                return -1;
-            }
+            rc = ext_scalable_apply(self, pairs, n, &total, &why);
+            if (rc != 0) break;
         } else {
             for (size_t i = 0; i < n; i++) {
                 int hit = rbf_scalable_contains(&self->core, pairs[i]);
@@ -195,9 +190,14 @@ static Py_ssize_t ext_scalable_fixed_run(ext_scalable *self, const ext_fixed *fx
             }
         }
         done += n;
-        if (done < fx->n && ext_pace(&pacer, &attached) < 0) return -1;
+        if (done < fx->n && ext_pace(&pacer, &ts) < 0) {
+            interrupted = 1;
+            break;
+        }
     }
-    return (Py_ssize_t)total;
+    ext_attach(ts);
+    if (rc != 0) ext_scalable_raise(self, rc, why);
+    return rc != 0 || interrupted ? -1 : (Py_ssize_t)total;
 }
 
 static PyObject *ext_scalable_fixed(PyObject *op, PyObject *args, PyObject *kwargs, const char *format, int writing,

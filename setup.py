@@ -5,6 +5,8 @@ RBF_BUILD selects the build flavour:
   dev       optimised, warnings are errors, test hooks compiled in
   coverage  -O0 with gcov instrumentation, test hooks compiled in
   sanitize  ASan + UBSan (use CC=clang), test hooks compiled in
+  tsan      ThreadSanitizer (CC=clang, and an interpreter built with it: tools/tsan_python.py),
+            test hooks compiled in
 
 RBF_OVERLAY, if set, is a directory searched for sources before src/c. Only the
 test tooling uses it, to build a deliberately broken extension without touching
@@ -53,6 +55,10 @@ elif MODE == "sanitize":
     cflags += ["-O1", "-g", *san]
     ldflags += [*san, "-shared-libasan"]
     macros += [("RBF_TESTING", "1"), ("RBF_SANITIZE", "1")]
+elif MODE == "tsan":
+    cflags += ["-O1", "-g", "-fsanitize=thread", "-fno-omit-frame-pointer"]
+    ldflags += ["-fsanitize=thread"]
+    macros += [("RBF_TESTING", "1")]
 else:
     raise SystemExit(f"unknown RBF_BUILD={MODE!r}")
 

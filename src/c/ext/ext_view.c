@@ -63,9 +63,9 @@ static PyObject *ext_view_new(PyTypeObject *type, PyObject *args, PyObject *kwar
     self->exported = 1;
     /* Validation reads every byte once (two checksums). The buffer is pinned by the export, so a
      * long one is read with the thread state released. */
-    PyThreadState *ts = self->buffer.len > EXT_DETACH_BYTES ? PyEval_SaveThread() : NULL;
+    PyThreadState *ts = ext_detach_if(self->buffer.len > EXT_DETACH_BYTES);
     rbf_status status = rbf_view_open(&self->core, self->buffer.buf, (size_t)self->buffer.len, &version, &in_stages);
-    if (ts != NULL) PyEval_RestoreThread(ts);
+    ext_attach(ts);
     if (status != RBF_OK) { /* the exception from_bytes() of the snapshot's own class raises */
         if (in_stages) {
             ext_scalable_stage_error(type, status);
@@ -124,7 +124,7 @@ static Py_ssize_t ext_view_fixed_run(ext_view *self, const ext_fixed *fx, uint8_
     ext_pacer pacer = {0};
     int detached = fx->view.len > EXT_DETACH_BYTES;
     if (detached) ext_pacer_begin(&pacer);
-    PyThreadState *ts = detached ? PyEval_SaveThread() : NULL;
+    PyThreadState *ts = ext_detach_if(detached);
     while (done < fx->n) {
         size_t n = fx->n - done < EXT_CHUNK ? fx->n - done : EXT_CHUNK;
         rbf_hash_fixed(data + done * fx->itemsize, fx->itemsize, n, self->core.params.seed, fx->domain, pairs);
@@ -135,7 +135,7 @@ static Py_ssize_t ext_view_fixed_run(ext_view *self, const ext_fixed *fx, uint8_
             break;
         }
     }
-    if (ts != NULL) PyEval_RestoreThread(ts);
+    ext_attach(ts);
     return interrupted ? -1 : (Py_ssize_t)total;
 }
 

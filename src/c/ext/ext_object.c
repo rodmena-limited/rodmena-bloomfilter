@@ -7,20 +7,12 @@
  *
  * Writers (SPEC 2.3). Keys are turned into hash pairs first and applied to the bits
  * afterwards, 256 at a time: nothing that can call back into Python, allocate or raise
- * runs inside a write section. What keeps writers apart:
- *
- *   concurrent=False  the GIL, or on a free-threaded build the filter's mutex
- *   concurrent=True   nothing: the atomic OR makes any number of writers safe
+ * runs inside a write section. What keeps writers apart is the filter's gate (ext_gate.c).
  *
  * Readers never lock. */
-#include <sched.h>
 #include <time.h>
 
 #define EXT_CHUNK 256
-#define EXT_DETACH_MIN 4096  /* items from which a call is worth running without the GIL */
-/* Input bytes above which a call that holds every input pinned runs with the thread state
- * released (SPEC 17 L10). */
-#define EXT_DETACH_BYTES 4096
 
 typedef struct {
     PyObject_HEAD
@@ -30,10 +22,7 @@ typedef struct {
     int file_backed;
     int concurrent;     /* fixed when the object is created */
     uint32_t closed;    /* 0, then 1 by close(); RBF_FORK_FLAG in a forked child (file-backed only) */
-    uint32_t in_flight; /* writers inside a write section that no lock covers */
-#ifdef Py_GIL_DISABLED
-    PyMutex mutex; /* the writers of a non-concurrent filter, one at a time */
-#endif
+    ext_gate gate;      /* who may write */
 } ext_filter;
 
 /* What differs between the filter classes; everything else is shared. Indexed by kind. */
@@ -63,6 +52,7 @@ static ext_filter *ext_filter_alloc(PyTypeObject *type, const rbf_params *p, int
     if (self == NULL) return NULL;
     self->params = *p;
     self->concurrent = concurrent;
+    ext_gate_init(&self->gate);
     rbf_file_init(&self->file);
     self->words = rbf_alloc_aligned((size_t)p->payload_bytes);
     if (self->words == NULL) {
@@ -111,38 +101,44 @@ static inline int ext_refuse_readonly(ext_filter *self) {
 }
 
 /* Enter a write section. Returns 1 when entered, 0 if the filter is closed (nothing to
- * leave). `detached`: the caller runs without the GIL, which only writers of a concurrent
- * filter do. A writer that no lock covers counts itself in and then looks at the closed
- * flag; close() sets the flag and then waits for the count: one of the two sees the other. */
+ * leave). `detached`: the caller has given up the thread state; before CPython 3.13 only writers
+ * of a concurrent filter may. A writer that no lock covers counts itself in and then looks at
+ * the closed flag; close() sets the flag and then waits for the count: one of the two sees the
+ * other. */
 static inline int ext_write_enter(ext_filter *self, int detached) {
-#ifdef Py_GIL_DISABLED
-    (void)detached;
+    ext_gate_check(&self->gate);
+#if EXT_HAVE_MUTEX
     if (!self->concurrent) {
-        PyMutex_Lock(&self->mutex);
+        PyMutex_Lock(&self->gate.mutex);
         if (!ext_is_closed(self)) return 1;
-        PyMutex_Unlock(&self->mutex);
+        PyMutex_Unlock(&self->gate.mutex);
         return 0;
     }
+#endif
+#ifdef Py_GIL_DISABLED
+    (void)detached;
 #else
     if (!detached) return !ext_is_closed(self); /* under the GIL, which close() needs too */
 #endif
-    __atomic_fetch_add(&self->in_flight, 1, __ATOMIC_SEQ_CST);
+    __atomic_fetch_add(&self->gate.in_flight, 1, __ATOMIC_SEQ_CST);
     if (!ext_is_closed(self)) return 1;
-    __atomic_fetch_sub(&self->in_flight, 1, __ATOMIC_SEQ_CST);
+    __atomic_fetch_sub(&self->gate.in_flight, 1, __ATOMIC_SEQ_CST);
     return 0;
 }
 
 static inline void ext_write_leave(ext_filter *self, int detached) {
-#ifdef Py_GIL_DISABLED
-    (void)detached;
+#if EXT_HAVE_MUTEX
     if (!self->concurrent) {
-        PyMutex_Unlock(&self->mutex);
+        PyMutex_Unlock(&self->gate.mutex);
         return;
     }
+#endif
+#ifdef Py_GIL_DISABLED
+    (void)detached;
 #else
     if (!detached) return;
 #endif
-    __atomic_fetch_sub(&self->in_flight, 1, __ATOMIC_SEQ_CST);
+    __atomic_fetch_sub(&self->gate.in_flight, 1, __ATOMIC_SEQ_CST);
 }
 
 /* Set the bits of n hashed keys and add the number that were new to *added.
@@ -224,20 +220,30 @@ static int ext_pace(ext_pacer *p, PyThreadState **ts) {
     return rc;
 }
 
-/* A snapshot copies the whole payload. For a non-concurrent filter on a free-threaded
- * build it keeps the writers out meanwhile, so the copy is the filter at one moment. */
+/* A snapshot copies the whole payload. For a non-concurrent filter it keeps the one writer
+ * out meanwhile (its mutex, or before CPython 3.13 the GIL the caller holds), so the copy is the
+ * filter at one moment and may be taken with memcpy. */
 static inline void ext_copy_begin(ext_filter *self) {
-#ifdef Py_GIL_DISABLED
-    if (!self->concurrent) PyMutex_Lock(&self->mutex);
-#else
-    (void)self;
-#endif
+    ext_gate_check(&self->gate);
+    if (!self->concurrent) ext_gate_lock(&self->gate);
 }
 
 static inline void ext_copy_end(ext_filter *self) {
-#ifdef Py_GIL_DISABLED
-    if (!self->concurrent) PyMutex_Unlock(&self->mutex);
-#else
-    (void)self;
-#endif
+    if (!self->concurrent) ext_gate_unlock(&self->gate);
+}
+
+/* 1 if the payload may change under a copy that holds ext_copy_begin: lock-free writers, or
+ * another process writing the file. Such a payload is copied a word at a time, each word with
+ * one load (rbf_words_copy). */
+static inline int ext_is_shared(const ext_filter *self) { return self->concurrent || self->file_backed; }
+
+/* The payload into params.payload_bytes bytes at `dst`. */
+static void ext_copy_payload(ext_filter *self, uint8_t *dst) {
+    ext_copy_begin(self);
+    if (ext_is_shared(self)) {
+        rbf_words_copy(dst, self->words, (size_t)(self->params.payload_bytes / 8));
+    } else {
+        memcpy(dst, self->words, (size_t)self->params.payload_bytes);
+    }
+    ext_copy_end(self);
 }

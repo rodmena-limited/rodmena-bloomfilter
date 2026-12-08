@@ -35,7 +35,8 @@ static const PyMethodDef ext_filter_methods[] = {
     "add_fixed($self, /, data, itemsize, *, domain='bytes')\n--\n\n"                                    \
     "Add many keys of `itemsize` bytes laid end to end in one buffer; returns how many were new.\n\n"   \
     "domain='bytes': each item is a bytes key. domain='int': each item is a little-endian int64\n"      \
-    "(itemsize 8), the same key as that int. On a concurrent filter a large call runs without the GIL."
+    "(itemsize 8), the same key as that int. Over more than 4096 bytes of keys the call lets other\n"   \
+    "threads run (on a filter without concurrent=True: from CPython 3.13 on)."
 #define EXT_DOC_CREATE                                                              \
     "create($type, path, capacity, fpr=0.01, *, seed=0, concurrent=False)\n--\n\n" \
     "A new filter kept in a file at `path` (which must not exist). Other processes can open it."

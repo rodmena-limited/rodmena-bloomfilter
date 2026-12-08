@@ -15,11 +15,11 @@ import pathlib
 import shutil
 import subprocess
 import sys
-import sysconfig
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import degenerate_threads  # noqa: E402
 import degenerate_views  # noqa: E402
 import red_check  # noqa: E402
 
@@ -73,8 +73,8 @@ DEGENERATES = {
                  "rbf_word_store(&words[pos >> 6], old | bit);", 1,
                  ["test_threads.py::test_four_threads_adding_disjoint_keys_equal_one_thread[add_fixed-concurrent]",
                   "test_files.py::test_four_threads_adding_to_a_file_backed_filter_equal_one_thread[concurrent-classic]"]),
-    "close-does-not-wait": ("ext/ext_filter.c", "while (__atomic_load_n(&self->in_flight, __ATOMIC_SEQ_CST) != 0) "
-                            "sched_yield();", "(void)sched_yield;", 1,
+    "close-does-not-wait": ("ext/ext_filter.c", "while (__atomic_load_n(&self->gate.in_flight, __ATOMIC_SEQ_CST) "
+                            "!= 0) sched_yield();", "(void)sched_yield;", 1,
                             ["test_threads.py::test_close_returns_only_after_writes_in_flight_have_finished"]),
     "never-pauses": ("ext/ext_object.c", "    if (ext_now() < p->due) return 0;\n",
                      "    if (p->due != 0) return 0;\n", 1,
@@ -119,8 +119,8 @@ DEGENERATES = {
                                             ["test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace["
                                              "contains_many-ScalableBloomFilter]"]),
     "scalable-fixed-never-pauses": ("ext/ext_scalable.c",
-                                    "        if (done < fx->n && ext_pace(&pacer, &attached) < 0) return -1;\n",
-                                    "        if (0 && ext_pace(&pacer, &attached) < 0) return -1;\n", 1,
+                                    "        if (done < fx->n && ext_pace(&pacer, &ts) < 0) {",
+                                    "        if (0 && ext_pace(&pacer, &ts) < 0) {", 1,
                                     ["test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[add_fixed-"
                                      "ScalableBloomFilter]",
                                      "test_pacing.py::test_every_long_call_keeps_pausing_at_that_pace[count_fixed-"
@@ -371,27 +371,9 @@ DEGENERATES = {
                                  "rbf_checksum_end(&sum) ? RBF_OK : RBF_OK;", 1,
                                  ["test_savefile.py::test_load_rejects_what_from_bytes_rejects_and_live_files[blocked]"]),
 }
-# Only on a free-threaded interpreter (run this tool with one): there the GIL keeps nobody apart.
-FREE_THREADED_ONLY = {
-    "no-mutex": ("ext/ext_object.c", "#include <sched.h>\n",
-                 "#include <sched.h>\n#undef PyMutex_Lock\n#undef PyMutex_Unlock\n"
-                 "#define PyMutex_Lock(m) ((void)(m))\n#define PyMutex_Unlock(m) ((void)(m))\n", 1,
-                 ["test_threads.py::test_four_threads_adding_disjoint_keys_equal_one_thread[update-plain]",
-                  "test_threads.py::test_four_threads_adding_disjoint_keys_equal_one_thread[add_fixed-plain]"]),
-    "no-mutex-scalable": ("ext/ext_object.c", "#include <sched.h>\n",
-                          "#include <sched.h>\n#undef PyMutex_Lock\n#undef PyMutex_Unlock\n"
-                          "#define PyMutex_Lock(m) ((void)(m))\n#define PyMutex_Unlock(m) ((void)(m))\n", 1,
-                          ["test_scalable.py::test_four_threads_adding_disjoint_keys_lose_none_and_count_them_all"]),
-    "no-mutex-counting": ("ext/ext_object.c", "#include <sched.h>\n",
-                          "#include <sched.h>\n#undef PyMutex_Lock\n#undef PyMutex_Unlock\n"
-                          "#define PyMutex_Lock(m) ((void)(m))\n#define PyMutex_Unlock(m) ((void)(m))\n", 1,
-                          ["test_counting.py::test_four_threads_adding_disjoint_keys_leave_what_one_thread_leaves",
-                           "test_counting.py::test_four_threads_adding_and_removing_their_own_keys_leave_an_empty_"
-                           "filter"]),
-}
 DEGENERATES.update(degenerate_views.DEGENERATES)
-if sysconfig.get_config_var("Py_GIL_DISABLED"):
-    DEGENERATES.update(FREE_THREADED_ONLY)
+DEGENERATES.update(degenerate_threads.DEGENERATES)  # with those this interpreter can show
+WITH_A_MUTEX, FREE_THREADED_ONLY = degenerate_threads.WITH_A_MUTEX, degenerate_threads.FREE_THREADED_ONLY
 
 
 def build(name, patch):

@@ -21,6 +21,37 @@ VIEW, SCALABLE = "core/rbf_view.c", "core/rbf_scalable.c"
 
 # name: (file under src/c, text to replace, replacement, filter for the tests to run, environment)
 DEFECTS = {
+    # --- SPEC 17 L11, L18: the fork count, word-wise copies, the guard of a save ---
+    "fork-not-counted": (STORAGE, "    __atomic_fetch_add(&rbf_registry.epoch, 1, __ATOMIC_SEQ_CST);\n", "",
+                         "fork_count", {}),
+    "fork-counted-in-the-parent": (
+        STORAGE, "static void rbf_registry_in_parent(void) { pthread_mutex_unlock(&rbf_registry.lock); }",
+        "static void rbf_registry_in_parent(void) {\n"
+        "    __atomic_fetch_add(&rbf_registry.epoch, 1, __ATOMIC_SEQ_CST);\n"
+        "    pthread_mutex_unlock(&rbf_registry.lock);\n}", "fork_count", {}),
+    "words-copied-one-short": ("core/rbf_atomic.h", "    for (size_t i = 0; i < n; i++) {\n        uint64_t word",
+                               "    for (size_t i = 0; i + 1 < n; i++) {\n        uint64_t word", "words_are_copied",
+                               {}),
+    "words-zeroed-one-too-many": (
+        "core/rbf_atomic.h", "    for (size_t i = 0; i < n; i++) rbf_word_store(&words[i], 0);",
+        "    for (size_t i = 0; i <= n; i++) rbf_word_store(&words[i], 0);", "words_are_copied", {}),
+    "shared-snapshot-copies-half": ("core/rbf_format.c",
+                                    "rbf_words_copy(out + RBF_HEADER_BYTES, words, (size_t)(p->payload_bytes / 8));",
+                                    "rbf_words_copy(out + RBF_HEADER_BYTES, words, (size_t)(p->payload_bytes / 16));",
+                                    "copied_word_by_word", {}),
+    "guard-held-while-the-block-is-written": (
+        "core/rbf_snapfile.c",
+        "        if (guard != NULL) guard->leave(guard->owner);\n        rbf_checksum_update(&sum, block, n);\n"
+        "        if (rbf_sys_pwrite_full(fd, block, n, (off_t)(RBF_HEADER_BYTES + done)) != 0) goto out;\n",
+        "        rbf_checksum_update(&sum, block, n);\n"
+        "        if (rbf_sys_pwrite_full(fd, block, n, (off_t)(RBF_HEADER_BYTES + done)) != 0) goto out;\n"
+        "        if (guard != NULL) guard->leave(guard->owner);\n", "guarded_save", {}),
+    "guard-entered-once-for-the-whole-payload": (
+        "core/rbf_snapfile.c", "        if (guard != NULL) guard->enter(guard->owner);\n",
+        "        if (guard != NULL && done == 0) guard->enter(guard->owner);\n", "guarded_save", {}),
+    "clear-wipes-the-first-stage-only": (
+        SCALABLE, "    for (uint32_t i = 0; i < count; i++) {\n        rbf_words_zero(",
+        "    for (uint32_t i = 0; i < count && i < 1; i++) {\n        rbf_words_zero(", "taken_into_use_again", {}),
     # --- SPEC 17 L4, L5: views, and counts read once ---
     "view-stage-bits-misplaced": (VIEW, "stage->bits = payload + at + 8 + RBF_HEADER_BYTES;",
                                   "stage->bits = payload + at + 8;", "view_of_a_scalable", {}),

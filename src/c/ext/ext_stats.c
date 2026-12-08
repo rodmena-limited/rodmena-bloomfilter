@@ -100,9 +100,7 @@ static PyObject *ext_filter_copy(PyObject *op, PyObject *ignored) {
     if (ext_is_closed(self)) return ext_raise_closed(self);
     ext_filter *out = ext_filter_alloc(Py_TYPE(op), &self->params, self->concurrent);
     if (out == NULL) return NULL;
-    ext_copy_begin(self); /* as to_bytes(): the copy is the filter at one moment, or holds each racing key in part */
-    memcpy(out->words, self->words, (size_t)self->params.payload_bytes);
-    ext_copy_end(self);
+    ext_copy_payload(self, (uint8_t *)out->words); /* as to_bytes(): the filter at one moment, or each racing key in part */
     return (PyObject *)out;
 }
 

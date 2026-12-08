@@ -11,11 +11,11 @@
   "line": "static int rbf_cpu_detect_override = -1;",
   "why": "Initial value of the test-only detection override: -1 means 'not overridden'. The only reader tests 'override >= 0', so -2 behaves the same. Test-hook state, not shipped (RBF_TESTING)."
  },
- "core/rbf_snapfile.c:102:50:0->1": {
+ "core/rbf_snapfile.c:110:50:0->1": {
   "line": "uint8_t header[RBF_HEADER_BYTES], file_type = 0;",
   "why": "Initial value of a variable that is read only after rbf_header_decode has returned RBF_OK, which always stores the file's own type in it. The initialiser is there for the compiler's uninitialised-use warning."
  },
- "core/rbf_snapfile.c:109:66:0->1": {
+ "core/rbf_snapfile.c:117:66:0->1": {
   "line": "s->fd = rbf_sys_open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK, 0);",
   "why": "The mode argument of open(2), which the kernel reads only with O_CREAT or O_TMPFILE. Neither is set here."
  },
@@ -23,43 +23,43 @@
   "line": "int fd = -1, saved;",
   "why": "'No descriptor' marker of a local variable, only ever tested with fd < 0 and fd >= 0; -2 is as negative as -1."
  },
- "core/rbf_snapfile.c:55:10:1->2": {
+ "core/rbf_snapfile.c:58:10:1->2": {
   "line": "fd = -1;",
   "why": "As the initial value above: the local `fd` is marked closed so the exit path does not close it twice; the exit path tests fd >= 0."
  },
- "core/rbf_storage.c:141:108:1->2": {
+ "core/rbf_storage.c:160:108:1->2": {
   "line": "void *area = rbf_sys_mmap(NULL, mapped + page, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1);",
   "why": "Descriptor argument of an anonymous mmap: Linux ignores it with MAP_ANONYMOUS. Equivalent on Linux only; to be re-examined for FreeBSD and macOS (same note as rbf_sys.c)."
  },
- "core/rbf_storage.c:156:31:1->2": {
+ "core/rbf_storage.c:175:31:1->2": {
   "line": "static const uint8_t zeros[1 << 16];",
   "why": "Size of the block of zeros written where fallocate is missing (128 KiB for 64 KiB). The file written is the same; only the number of write calls differs."
  },
- "core/rbf_storage.c:156:36:16->17": {
+ "core/rbf_storage.c:175:36:16->17": {
   "line": "static const uint8_t zeros[1 << 16];",
   "why": "As above: a 128 KiB block of zeros writes the same file in half the calls."
  },
- "core/rbf_storage.c:161:23:0->1": {
+ "core/rbf_storage.c:180:23:0->1": {
   "line": "for (size_t done = 0; done < bytes;) { /* no fallocate here (musl on some file systems): write it out */",
   "why": "Start offset of the zero fill. From offset 1 the file still ends at the same byte, byte 0 is a hole that reads as zero, and the header is written over bytes 0-127 straight afterwards, which allocates that block. Same content, same allocation."
  },
- "core/rbf_storage.c:171:67:0->1": {
+ "core/rbf_storage.c:190:67:0->1": {
   "line": "int fd = rbf_sys_open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0);",
   "why": "The mode argument of open(2) for the directory to sync: ignored without O_CREAT or O_TMPFILE."
  },
- "core/rbf_storage.c:198:61:^->&": {
+ "core/rbf_storage.c:217:61:^->&": {
   "line": "unsigned long long salt = (unsigned long long)now.tv_nsec ^ ((unsigned long long)now.tv_sec << 30U);",
   "why": "Salt of a temporary file name. Any value is correct: the name is opened with O_EXCL and another is tried if it exists (the retry is tested with 15 and 16 taken names). Only the chance of a first-try collision changes."
  },
- "core/rbf_storage.c:198:96:<<->>>": {
+ "core/rbf_storage.c:217:96:<<->>>": {
   "line": "unsigned long long salt = (unsigned long long)now.tv_nsec ^ ((unsigned long long)now.tv_sec << 30U);",
   "why": "As above: the salt of a temporary name may be anything."
  },
- "core/rbf_storage.c:198:99:30->31": {
+ "core/rbf_storage.c:217:99:30->31": {
   "line": "unsigned long long salt = (unsigned long long)now.tv_nsec ^ ((unsigned long long)now.tv_sec << 30U);",
   "why": "As above: the salt of a temporary name may be anything."
  },
- "core/rbf_storage.c:299:50:0->1": {
+ "core/rbf_storage.c:318:50:0->1": {
   "line": "uint8_t header[RBF_HEADER_BYTES], file_type = 0;",
   "why": "As in rbf_snapfile.c: read only after rbf_header_decode has returned RBF_OK and stored the real value."
  },

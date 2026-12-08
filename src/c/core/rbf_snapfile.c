@@ -8,8 +8,8 @@ static int rbf_same_file(const struct stat *a, const struct stat *b) {
     return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
 }
 
-RBF_INTERNAL rbf_status rbf_snapshot_save(const char *path, const rbf_params *p, const uint64_t *words,
-                                          const rbf_file *own) {
+RBF_INTERNAL rbf_status rbf_snapshot_save_guarded(const char *path, const rbf_params *p, const uint64_t *words,
+                                                  const rbf_file *own, const rbf_guard *guard) {
     uint8_t header[RBF_HEADER_BYTES], trailer[RBF_TRAILER_BYTES];
     struct stat at_path, mine;
     rbf_checksum_state sum;
@@ -42,8 +42,11 @@ RBF_INTERNAL rbf_status rbf_snapshot_save(const char *path, const rbf_params *p,
     rbf_checksum_begin(&sum);
     for (size_t done = 0; done < payload;) {
         size_t n = payload - done < RBF_SNAP_BLOCK ? payload - done : RBF_SNAP_BLOCK;
-        /* Copy, then sum and write the copy: bits set meanwhile cannot make the checksum wrong. */
-        memcpy(block, (const uint8_t *)words + done, n);
+        /* Copy, then sum and write the copy: bits set meanwhile cannot make the checksum wrong.
+         * The copy is a load per word, with the payload's one writer kept out if it has one. */
+        if (guard != NULL) guard->enter(guard->owner);
+        rbf_words_copy(block, words + done / 8, n / 8);
+        if (guard != NULL) guard->leave(guard->owner);
         rbf_checksum_update(&sum, block, n);
         if (rbf_sys_pwrite_full(fd, block, n, (off_t)(RBF_HEADER_BYTES + done)) != 0) goto out;
         done += n;
@@ -66,6 +69,11 @@ out:
     rbf_scratch_free(dir);
     errno = saved;
     return status;
+}
+
+RBF_INTERNAL rbf_status rbf_snapshot_save(const char *path, const rbf_params *p, const uint64_t *words,
+                                          const rbf_file *own) {
+    return rbf_snapshot_save_guarded(path, p, words, own, NULL);
 }
 
 /* Read the whole payload and compare its checksum with the one in the file. out == NULL:

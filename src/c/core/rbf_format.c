@@ -109,11 +109,21 @@ RBF_INTERNAL uint64_t rbf_snapshot_bytes(const rbf_params *p) {
     return RBF_HEADER_BYTES + p->payload_bytes + RBF_TRAILER_BYTES;
 }
 
-RBF_INTERNAL void rbf_snapshot_write(const rbf_params *p, const void *payload, uint8_t *out) {
+/* The header before and the checksum behind a payload that is already in its place in `out`. */
+static void rbf_snapshot_seal(const rbf_params *p, uint8_t *out) {
     uint8_t *body = out + RBF_HEADER_BYTES;
     rbf_header_encode(p, RBF_FILE_SNAPSHOT, out);
-    memcpy(body, payload, (size_t)p->payload_bytes);
     rbf_put64(body + p->payload_bytes, rbf_checksum64(body, (size_t)p->payload_bytes));
+}
+
+RBF_INTERNAL void rbf_snapshot_write(const rbf_params *p, const void *payload, uint8_t *out) {
+    memcpy(out + RBF_HEADER_BYTES, payload, (size_t)p->payload_bytes);
+    rbf_snapshot_seal(p, out);
+}
+
+RBF_INTERNAL void rbf_snapshot_write_shared(const rbf_params *p, const uint64_t *words, uint8_t *out) {
+    rbf_words_copy(out + RBF_HEADER_BYTES, words, (size_t)(p->payload_bytes / 8));
+    rbf_snapshot_seal(p, out);
 }
 
 RBF_INTERNAL rbf_status rbf_snapshot_check_seen(const uint8_t *data, size_t len, rbf_params *p, unsigned *version) {

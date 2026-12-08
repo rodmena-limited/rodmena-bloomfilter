@@ -201,7 +201,7 @@ static PyObject *ext_filter_clear(PyObject *op, PyObject *noargs) {
         return ext_raise(Py_TYPE(op), RBF_E_MODE, "clear() is not available on a concurrent filter");
     }
     if (!ext_write_enter(self, 0)) return ext_raise_closed(self);
-    memset(self->words, 0, (size_t)self->params.payload_bytes);
+    rbf_words_zero(self->words, (size_t)(self->params.payload_bytes / 8)); /* readers may be loading them */
     ext_write_leave(self, 0);
     Py_RETURN_NONE;
 }
@@ -212,13 +212,13 @@ static PyObject *ext_filter_close(PyObject *op, PyObject *noargs) {
     ext_filter *self = (ext_filter *)op;
     (void)noargs;
     uint32_t open_ = 0;
-    ext_copy_begin(self); /* free-threaded, non-concurrent: wait for the writer that holds the mutex */
+    ext_copy_begin(self); /* non-concurrent: wait for the writer that holds the mutex */
     /* Only an open filter becomes closed: one that died in a fork stays what it is. */
     __atomic_compare_exchange_n(&self->closed, &open_, 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
     ext_copy_end(self);
-    if (__atomic_load_n(&self->in_flight, __ATOMIC_SEQ_CST) != 0) {
+    if (__atomic_load_n(&self->gate.in_flight, __ATOMIC_SEQ_CST) != 0) {
         Py_BEGIN_ALLOW_THREADS /* a writer in flight finishes at most one chunk of 256 keys */
-        while (__atomic_load_n(&self->in_flight, __ATOMIC_SEQ_CST) != 0) sched_yield();
+        while (__atomic_load_n(&self->gate.in_flight, __ATOMIC_SEQ_CST) != 0) sched_yield();
         Py_END_ALLOW_THREADS
     }
     if (self->file_backed) return ext_file_close(self);

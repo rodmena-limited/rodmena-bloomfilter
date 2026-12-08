@@ -178,11 +178,29 @@ static int ext_key_init(PyTypeObject *type, ext_key *k, PyObject *obj) {
     return rc;
 }
 
+/* A key of more than EXT_DETACH_BYTES is hashed with the thread state released (SPEC 17 L10).
+ * Its bytes cannot move or change meanwhile: they are in a buffer this call holds exported, in
+ * memory of the call's own, or in an immutable object (bytes, ASCII str) that the reference
+ * taken here keeps. Out of line: one key in a million is this long, and the others should not
+ * pay for the registers this saves. */
+__attribute__((noinline, cold)) static rbf_pair ext_key_hash_long(const ext_key *k, PyObject *obj, uint64_t seed) {
+    Py_INCREF(obj);
+    PyThreadState *ts = ext_detach();
+    rbf_pair h = rbf_hash_key(k->data, k->len, seed, k->domain);
+    PyEval_RestoreThread(ts);
+    Py_DECREF(obj);
+    return h;
+}
+
 /* (h1, h2) of a key for a filter seed. 0 on success, -1 with an exception set. */
 static int ext_key_hash(PyTypeObject *type, PyObject *obj, uint64_t seed, rbf_pair *out) {
     ext_key k;
     if (ext_key_init(type, &k, obj) < 0) return -1;
-    *out = rbf_hash_key(k.data, k.len, seed, k.domain);
+    if (__builtin_expect(k.len > EXT_DETACH_BYTES, 0)) {
+        *out = ext_key_hash_long(&k, obj, seed);
+    } else {
+        *out = rbf_hash_key(k.data, k.len, seed, k.domain);
+    }
     ext_key_release(&k);
     return 0;
 }

@@ -1,7 +1,7 @@
 /* rodmena_bloomfilter.CountingBloomFilter: the filter object of ext_object.c with 4-bit counters
  * behind it, and remove(). Included by ext_filter.c. Counting has no concurrent mode - a remove
  * cannot be made all-or-nothing across counters without a lock - so adds and removes are always
- * done one at a time: under the GIL, or the filter's mutex on a free-threaded build. */
+ * done one at a time: under the filter's mutex, or before CPython 3.13 under the GIL (ext_gate.c). */
 
 static PyObject *ext_counting_remove(PyObject *op, PyObject *key) {
     ext_filter *self = (ext_filter *)op;

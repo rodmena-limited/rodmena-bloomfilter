@@ -32,7 +32,11 @@ static PyObject *ext_filter_to_bytes(PyObject *op, PyObject *noargs) {
         /* The checksum is taken over the copy, so a snapshot made while keys are being
          * added still verifies: it holds each of those keys entirely or in part. */
         ext_copy_begin(self);
-        rbf_snapshot_write(&self->params, self->words, (uint8_t *)PyBytes_AS_STRING(out));
+        if (ext_is_shared(self)) {
+            rbf_snapshot_write_shared(&self->params, self->words, (uint8_t *)PyBytes_AS_STRING(out));
+        } else {
+            rbf_snapshot_write(&self->params, self->words, (uint8_t *)PyBytes_AS_STRING(out));
+        }
         ext_copy_end(self);
     }
     return out;
@@ -51,9 +55,13 @@ static PyObject *ext_filter_from_bytes(PyObject *cls, PyObject *args, PyObject *
     ext_filter *self = NULL;
     if (ext_get_buffer((PyTypeObject *)cls, data, &view, "data must be a C-contiguous buffer, not %.200s") < 0) return NULL;
     /* Everything is validated on the caller's bytes; memory is requested only for a
-     * snapshot that is intact and exactly as long as its header says (P2). */
+     * snapshot that is intact and exactly as long as its header says (P2). The bytes are pinned
+     * by the export: a long snapshot is checked and copied with the thread state released. */
     unsigned version;
+    int detached = (size_t)view.len > EXT_DETACH_BYTES;
+    PyThreadState *ts = ext_detach_if(detached);
     rbf_status status = rbf_snapshot_check_seen(view.buf, (size_t)view.len, &p, &version);
+    ext_attach(ts);
     if (status != RBF_OK) {
         ext_raise_snapshot_error((PyTypeObject *)cls, status, version);
     } else if (p.kind != ext_kind_of((PyTypeObject *)cls)) { /* intact, but another class's: not damage */
@@ -61,7 +69,11 @@ static PyObject *ext_filter_from_bytes(PyObject *cls, PyObject *args, PyObject *
                   ext_classes[p.kind].name, ext_classes[p.kind].name);
     } else {
         self = ext_filter_alloc((PyTypeObject *)cls, &p, concurrent);
-        if (self != NULL) memcpy(self->words, (const uint8_t *)view.buf + RBF_HEADER_BYTES, (size_t)p.payload_bytes);
+        if (self != NULL) {
+            ts = ext_detach_if(detached);
+            memcpy(self->words, (const uint8_t *)view.buf + RBF_HEADER_BYTES, (size_t)p.payload_bytes);
+            ext_attach(ts);
+        }
     }
     PyBuffer_Release(&view);
     return (PyObject *)self;

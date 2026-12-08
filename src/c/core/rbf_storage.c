@@ -28,7 +28,8 @@ static struct {
     pthread_mutex_t lock;
     rbf_file *head;
     size_t count;
-    bool handlers; /* the fork handlers are installed */
+    bool handlers;  /* the fork handlers are installed */
+    uint32_t epoch; /* forks between the first process and this one (rbf_fork_epoch) */
 } rbf_registry = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
 /* fork() takes the lock first, so the child's copy of the list is never half-changed. */
@@ -51,19 +52,37 @@ static void rbf_registry_in_child(void) {
     }
     rbf_registry.head = NULL;
     rbf_registry.count = 0;
+    __atomic_fetch_add(&rbf_registry.epoch, 1, __ATOMIC_SEQ_CST);
     pthread_mutex_init(&rbf_registry.lock, NULL);
 }
+
+/* Install the fork handlers once. Called with the registry locked. 0, or -1 with errno set. */
+static int rbf_registry_watch(void) {
+    if (rbf_registry.handlers) return 0;
+    if (pthread_atfork(rbf_registry_before_fork, rbf_registry_in_parent, rbf_registry_in_child) != 0) {
+        errno = ENOMEM;
+        return -1;
+    }
+    rbf_registry.handlers = true;
+    return 0;
+}
+
+RBF_INTERNAL int rbf_fork_watch(void) {
+    pthread_mutex_lock(&rbf_registry.lock);
+    int rc = rbf_registry_watch(), saved = errno;
+    pthread_mutex_unlock(&rbf_registry.lock);
+    errno = saved;
+    return rc;
+}
+
+RBF_INTERNAL uint32_t rbf_fork_epoch(void) { return __atomic_load_n(&rbf_registry.epoch, __ATOMIC_RELAXED); }
 
 /* Open a descriptor and enter the handle in the registry as one step: a fork in between
  * would give the child a descriptor nobody closes, and with it a share in the lock. */
 static int rbf_registry_open(rbf_file *f, const char *path, int flags, mode_t mode) {
     int rc = -1, saved;
     pthread_mutex_lock(&rbf_registry.lock);
-    if (!rbf_registry.handlers &&
-        pthread_atfork(rbf_registry_before_fork, rbf_registry_in_parent, rbf_registry_in_child) != 0) {
-        errno = ENOMEM;
-    } else {
-        rbf_registry.handlers = true;
+    if (rbf_registry_watch() == 0) {
         f->fd = rbf_sys_open(path, flags, mode);
         if (f->fd >= 0) {
             f->prev = NULL;

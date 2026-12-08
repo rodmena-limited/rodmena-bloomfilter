@@ -11,14 +11,21 @@ static PyObject *ext_scalable_stage_error(PyTypeObject *type, rbf_status status)
 }
 
 /* A new object from the payload of a snapshot whose header (*outer) and checksum are good. The
- * payload is the caller's: each stage's count is read from it once (SPEC 17 L5). */
+ * payload is the caller's and stays where it is for the call: each stage's count is read from it
+ * once (SPEC 17 L5), and a long one is checked and copied with the thread state released. */
 static PyObject *ext_scalable_from_payload(PyTypeObject *type, const rbf_params *outer, const uint8_t *payload) {
     uint64_t seen[RBF_STAGES_MAX];
+    int detached = outer->payload_bytes > EXT_DETACH_BYTES;
+    PyThreadState *ts = ext_detach_if(detached);
     rbf_status status = rbf_scalable_check_seen(outer, payload, seen);
+    ext_attach(ts);
     if (status != RBF_OK) return ext_scalable_stage_error(type, status);
-    ext_scalable *self = (ext_scalable *)type->tp_alloc(type, 0);
+    ext_scalable *self = ext_scalable_alloc(type);
     if (self == NULL) return NULL;
-    if (rbf_scalable_load_seen(&self->core, outer, payload, seen) != RBF_OK) {
+    ts = ext_detach_if(detached);
+    status = rbf_scalable_load_seen(&self->core, outer, payload, seen);
+    ext_attach(ts);
+    if (status != RBF_OK) {
         Py_DECREF(self);
         return ext_raise_nomem(type);
     }
@@ -33,7 +40,9 @@ static PyObject *ext_scalable_to_bytes(PyObject *op, PyObject *noargs) {
         /* The size is read, the bytes object made with no lock held (making it may run other
          * code), and the filter written only if it still has that size: a stage may have been
          * opened in between. */
+        ext_scalable_lock(self);
         uint64_t bytes = rbf_snapshot_bytes(&self->core.params);
+        ext_scalable_unlock(self);
         PyObject *out = PyBytes_FromStringAndSize(NULL, (Py_ssize_t)bytes);
         if (out == NULL) return NULL;
         ext_scalable_lock(self);
@@ -51,7 +60,9 @@ static PyObject *ext_scalable_from_bytes(PyObject *cls, PyObject *data) {
     PyObject *out = NULL;
     unsigned version;
     if (ext_get_buffer((PyTypeObject *)cls, data, &view, "data must be a C-contiguous buffer, not %.200s") < 0) return NULL;
+    PyThreadState *ts = ext_detach_if((size_t)view.len > EXT_DETACH_BYTES);
     rbf_status status = rbf_snapshot_check_seen(view.buf, (size_t)view.len, &p, &version);
+    ext_attach(ts);
     if (status != RBF_OK) {
         ext_raise_snapshot_error((PyTypeObject *)cls, status, version);
     } else if (p.kind != RBF_KIND_SCALABLE) { /* intact, but another class's: not damage */
@@ -159,7 +170,7 @@ static PyObject *ext_scalable_copy(PyObject *op, PyObject *ignored) {
     uint64_t *payload = rbf_scalable_payload_copy(&self->core);
     ext_scalable_unlock(self);
     if (payload == NULL) return ext_raise_nomem(Py_TYPE(op));
-    ext_scalable *out = (ext_scalable *)Py_TYPE(op)->tp_alloc(Py_TYPE(op), 0);
+    ext_scalable *out = ext_scalable_alloc(Py_TYPE(op));
     if (out != NULL && rbf_scalable_load(&out->core, &outer, (const uint8_t *)payload) != RBF_OK) {
         Py_CLEAR(out);
         ext_raise_nomem(Py_TYPE(op));

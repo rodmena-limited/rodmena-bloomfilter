@@ -92,6 +92,9 @@ RBF_INTERNAL uint64_t rbf_snapshot_bytes(const rbf_params *p);
 /* Write a snapshot of `payload` into `out` (rbf_snapshot_bytes(p) bytes). The checksum is taken
  * over the copy, so a writer racing with this cannot produce a snapshot that fails to load. */
 RBF_INTERNAL void rbf_snapshot_write(const rbf_params *p, const void *payload, uint8_t *out);
+/* The same for a payload that writers may be changing meanwhile: copied a word at a time, each
+ * word with one load (rbf_atomic.h). */
+RBF_INTERNAL void rbf_snapshot_write_shared(const rbf_params *p, const uint64_t *words, uint8_t *out);
 /* Validate a complete snapshot image without allocating anything. On RBF_OK *p is filled and
  * the payload is the p->payload_bytes bytes at data + RBF_HEADER_BYTES; otherwise *p is untouched. */
 RBF_INTERNAL rbf_status rbf_snapshot_check(const uint8_t *data, size_t len, rbf_params *p);

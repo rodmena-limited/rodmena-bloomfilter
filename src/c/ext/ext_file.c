@@ -47,6 +47,7 @@ static PyObject *ext_file_filter(PyTypeObject *type, PyObject *path, const rbf_p
     rbf_status status;
     int code;
     if (self == NULL) return NULL;
+    ext_gate_init(&self->gate);
     rbf_file_init(&self->file);
     self->file_backed = 1;
     self->concurrent = concurrent;
@@ -138,6 +139,9 @@ static PyObject *ext_filter_get_readonly(PyObject *op, void *closure) {
 
 /* ---- Snapshot files ---------------------------------------------------------------------- */
 
+static void ext_save_enter(void *owner) { ext_gate_lock(&((ext_filter *)owner)->gate); }
+static void ext_save_leave(void *owner) { ext_gate_unlock(&((ext_filter *)owner)->gate); }
+
 static PyObject *ext_filter_save(PyObject *op, PyObject *arg) {
     ext_filter *self = (ext_filter *)op;
     PyObject *path = NULL;
@@ -145,13 +149,16 @@ static PyObject *ext_filter_save(PyObject *op, PyObject *arg) {
     int code;
     if (ext_is_closed(self)) return ext_raise_closed(self);
     if (!PyUnicode_FSConverter(arg, &path)) return NULL;
-    ext_copy_begin(self); /* as to_bytes(): on a free-threaded build the one writer of a non-concurrent filter waits */
+    /* The payload goes out a block at a time. The one writer of a non-concurrent filter is kept
+     * out while a block is copied and let in again while that block is written to the file. */
+    const rbf_guard guard = {ext_save_enter, ext_save_leave, self};
+    ext_gate_check(&self->gate);
     Py_BEGIN_ALLOW_THREADS
-    status = rbf_snapshot_save(PyBytes_AS_STRING(path), &self->params, self->words,
-                               self->file_backed ? &self->file : NULL);
+    status = rbf_snapshot_save_guarded(PyBytes_AS_STRING(path), &self->params, self->words,
+                                       self->file_backed ? &self->file : NULL,
+                                       EXT_HAVE_MUTEX && !self->concurrent ? &guard : NULL);
     code = errno;
     Py_END_ALLOW_THREADS
-    ext_copy_end(self);
     if (status == RBF_E_OWNFILE) {
         ext_raise(Py_TYPE(op), status, "save() would replace the file this filter lives in");
     } else if (status != RBF_OK) {

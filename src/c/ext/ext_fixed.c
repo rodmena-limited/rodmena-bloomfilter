@@ -51,11 +51,12 @@ static Py_ssize_t ext_fixed_run(ext_filter *self, const ext_fixed *fx, int writi
     size_t total = 0, done = 0;
     int closed = 0, interrupted = 0;
     ext_pacer pacer = {0};
-    /* Without the GIL where nothing needs it: tests, and adds to a concurrent filter. A short
-     * call keeps it: getting the GIL back can take longer than the call. */
-    int detached = fx->n >= EXT_DETACH_MIN && (!writing || self->concurrent);
+    /* The keys are pinned by the caller's buffer: more than EXT_DETACH_BYTES of them are worked
+     * through with the thread state released. Before CPython 3.13 the adds to a non-concurrent
+     * filter keep it: there the GIL is what keeps its writers apart (ext_gate.c). */
+    int detached = (size_t)fx->view.len > EXT_DETACH_BYTES && (!writing || self->concurrent || EXT_HAVE_MUTEX);
     if (detached) ext_pacer_begin(&pacer);
-    PyThreadState *ts = detached ? PyEval_SaveThread() : NULL;
+    PyThreadState *ts = ext_detach_if(detached);
     while (done < fx->n) {
         size_t n = fx->n - done < EXT_CHUNK ? fx->n - done : EXT_CHUNK;
         rbf_hash_fixed(data + done * fx->itemsize, fx->itemsize, n, self->params.seed, fx->domain, pairs);
@@ -72,7 +73,7 @@ static Py_ssize_t ext_fixed_run(ext_filter *self, const ext_fixed *fx, int writi
             break;
         }
     }
-    if (ts != NULL) PyEval_RestoreThread(ts);
+    ext_attach(ts);
     if (closed) ext_raise_closed(self);
     return closed || interrupted ? -1 : (Py_ssize_t)total;
 }

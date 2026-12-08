@@ -28,6 +28,14 @@ typedef struct rbf_file {
 } rbf_file;
 
 #define RBF_FORK_FLAG 2
+
+/* How many forks lie between the first process that loaded the library and this one: 0 there, one
+ * more in every child. What a process inherits from its parent's other threads - a lock one of
+ * them held, a count of them - belongs to an older number (SPEC 17 L18). Counted from the first
+ * rbf_fork_watch() or the first file opened; rbf_fork_watch returns -1 if the handler could not
+ * be installed (ENOMEM). */
+RBF_INTERNAL int rbf_fork_watch(void);
+RBF_INTERNAL uint32_t rbf_fork_epoch(void);
 #define RBF_NFS_SUPER_MAGIC 0x6969
 
 /* Make *f an empty handle (no descriptor, no mapping). */
@@ -68,6 +76,16 @@ RBF_INTERNAL void rbf_file_release(rbf_file *f);
  * RBF_E_OS (errno), RBF_E_OWNFILE. No temporary file is left behind. */
 RBF_INTERNAL rbf_status rbf_snapshot_save(const char *path, const rbf_params *p, const uint64_t *words,
                                           const rbf_file *own);
+/* What keeps the one writer of a payload out while a block of it is copied. */
+typedef struct {
+    void (*enter)(void *owner);
+    void (*leave)(void *owner);
+    void *owner;
+} rbf_guard;
+/* The same with `guard` (or NULL) entered for the copy of each block of 1 MiB and left again
+ * before that block is written: no lock is held across file I/O. */
+RBF_INTERNAL rbf_status rbf_snapshot_save_guarded(const char *path, const rbf_params *p, const uint64_t *words,
+                                                  const rbf_file *own, const rbf_guard *guard);
 
 typedef struct {
     int fd; /* -1: not open */
