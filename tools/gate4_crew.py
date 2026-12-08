@@ -4,6 +4,7 @@ A scenario runs with a switch interval of 0.5 ms, ten times the usual hand-overs
 A crew started inside another crew's thread can end after it, so the interval that was usual is
 put back by the last crew to end.
 """
+import gc
 import sys
 import threading
 import time
@@ -53,14 +54,26 @@ class Crew:
 
 
 def noted(threads):
-    """For each thread 'job: innermost call:line < its caller ...', six calls at most."""
-    frames, notes = sys._current_frames(), []
-    for t in threads:
-        frame, calls = frames.get(t.ident), []
-        while frame is not None and len(calls) < 6:
-            calls.append(f"{frame.f_code.co_name}:{frame.f_lineno}")
-            frame = frame.f_back
-        notes.append(f"{t.name}: " + " < ".join(calls))
+    """For each thread 'job: innermost call:line < its caller ...', six calls at most.
+
+    No collection begins in here. CPython 3.11 makes the frame object of a caller when f_back is
+    first read, and holds a pointer into the other thread's stack while it allocates. A collection
+    begun by that allocation runs finalizers; one that gives up the GIL lets the thread return and
+    end, and the getter then reads memory that has been given back. sys._current_frames allocates
+    under a lock that an ending thread needs, which the same collection turns into a deadlock."""
+    collecting, notes = gc.isenabled(), []
+    gc.disable()
+    try:
+        frames = sys._current_frames()
+        for t in threads:
+            frame, calls = frames.get(t.ident), []
+            while frame is not None and len(calls) < 6:
+                calls.append(f"{frame.f_code.co_name}:{frame.f_lineno}")
+                frame = frame.f_back
+            notes.append(f"{t.name}: " + " < ".join(calls))
+    finally:
+        if collecting:
+            gc.enable()
     return notes
 
 
