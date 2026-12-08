@@ -1,0 +1,86 @@
+{
+ "mode": "instructions",
+ "environment": {
+  "date": "2026-12-08",
+  "python": "3.13.7",
+  "python_compiler": "GCC 11.5.0 20240719 (Red Hat 11.5.0-11)",
+  "cpu_model": "Intel(R) Core(TM) i7-6600U CPU @ 2.60GHz",
+  "pinned_cpu": 3,
+  "load_average": [
+   "0.97",
+   "0.74",
+   "1.17"
+  ],
+  "rodmena_bloomfilter": "1.1.0",
+  "module_file": "site-packages/rodmena_bloomfilter/__init__.py",
+  "simd": "avx2",
+  "built_with": "GCC: (GNU) 14.2.1 20250110 (Red Hat 14.2.1-11); GCC: (GNU) 8.5.0 20210514 (Red Hat 8.5.0-29)"
+ },
+ "rows": [
+  {
+   "row": "classic/bytes/add",
+   "instructions_per_key": 618.15
+  },
+  {
+   "row": "classic/bytes/update",
+   "instructions_per_key": 346.23
+  },
+  {
+   "row": "classic/str/add",
+   "instructions_per_key": 631.15
+  },
+  {
+   "row": "classic/str/update",
+   "instructions_per_key": 359.23
+  },
+  {
+   "row": "classic/int/add",
+   "instructions_per_key": 683.77
+  },
+  {
+   "row": "classic/int/update",
+   "instructions_per_key": 411.86
+  },
+  {
+   "row": "classic/fixed/add",
+   "instructions_per_key": 222.67
+  },
+  {
+   "row": "classic/fixed/add+hit",
+   "instructions_per_key": 391.51
+  },
+  {
+   "row": "blocked/fixed/add",
+   "instructions_per_key": 81.64
+  },
+  {
+   "row": "blocked/fixed/add+hit",
+   "instructions_per_key": 153.55
+  },
+  {
+   "row": "counting/fixed/add",
+   "instructions_per_key": 265.51
+  },
+  {
+   "row": "counting/fixed/add+hit",
+   "instructions_per_key": 455.36
+  },
+  {
+   "row": "scalable/fixed/add",
+   "instructions_per_key": 449.34
+  },
+  {
+   "row": "scalable/fixed/add+hit",
+   "instructions_per_key": 703.16
+  },
+  {
+   "row": "concurrent/fixed/add",
+   "instructions_per_key": 253.17
+  },
+  {
+   "row": "concurrent/fixed/add+hit",
+   "instructions_per_key": 422.0
+  }
+ ],
+ "not_run": []
+}

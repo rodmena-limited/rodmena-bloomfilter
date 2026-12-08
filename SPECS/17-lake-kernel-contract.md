@@ -820,14 +820,30 @@ What happened and what was run:
   | `add`, `concurrent=True` | 285.6 | 281.3 | -1.5 % | 444 / 464 |
   | `in`, key present | 151.9 | 148.0 | -2.6 % | 471 / 471 |
 
-- Rows of the instruction baseline that moved by more than 2 % against 1.0.0 (m11), on the
-  same trial wheel. The single adds rose: `classic/bytes/add` 595.16 to 654.82, `str/add`
-  607.16 to 667.82 and `int/add` 663.79 to 740.07, which is 10.0 to 11.5 %, and
-  `classic/int/update` 409.80 to 429.20. The buffer rows fell by 7.6 to 26.5 %:
-  `classic/fixed/add` 251.13 to 222.34, `blocked/fixed/add` 109.11 to 81.32,
-  `counting/fixed/add` 291.91 to 265.18, `scalable/fixed/add` 485.70 to 449.01 and
-  `concurrent/fixed/add` 280.72 to 252.84. They fell because the hash is inline in their
-  loop again.
+- Rows of the instruction baseline that moved by more than 2 % against 1.0.0, both wheels
+  measured in one session under the same interpreter, CPython 3.13.7 (`out/l20_perf.sh`,
+  results in `bench/baselines/m12-*`). The single adds rose by 3.0 to 3.9 %:
+  `classic/bytes/add` 595.17 to 618.15, `str/add` 607.17 to 631.15 and `int/add` 663.79 to
+  683.77. The buffer rows fell by 7.5 to 26.4 %: `classic/fixed/add` 251.14 to 222.67,
+  `blocked/fixed/add` 109.11 to 81.64, `counting/fixed/add` 291.92 to 265.51,
+  `scalable/fixed/add` 485.70 to 449.34 and `concurrent/fixed/add` 280.70 to 253.17. They
+  fell because the hash is inline in their loop again. The `update` rows moved by 0.5 to
+  1.7 %. A first reading of this record gave 10 to 11.5 % for the single adds. It had set
+  rows counted under CPython 3.13.18 against a baseline counted under 3.13.7, and the
+  interpreter's share of a row differs between the two.
+- The rival gate on that wheel (L20): 48 rows measured, 48 WIN, no LOSS, 12 not run for
+  the reasons 1.0.0 had. The closest row is `rbloom` on lookups of absent `int` keys at
+  1.41 with an interval of 1.38 to 1.44. 1.0.0 in the same session: 1.44, 1.43 to 1.46.
+  The large-filter row is a WIN at 0.234.
+- The calls over a whole filter (`bench/whole_filter.py`), 1.1.0 over 1.0.0 in the same
+  session: `clear` 1.8 to 2.4 times, `to_bytes` of a `concurrent=True` filter of 1 MiB
+  1.23 times, the other 23 rows of `copy`, `to_bytes` and `save` between 0.90 and 1.03.
+  Two runs of 1.0.0 against each other gave 0.99 to 1.00 on the last row.
+- Found while writing the test for those files: the gate had recorded the full path of the
+  measured module, with the home directory of this machine, in six results that were
+  published with 1.0.0 (m10 and m11). The tool now records the path from `site-packages`
+  on, and that one field was rewritten in the six files. The sdist of 1.0.0 on PyPI keeps
+  them as they were.
 - Why a single add takes more instructions and about the same cycles. The compiler built
   `add(key)` in three ways from sources that differed little, and the wheel was measured
   each time. With the write inlined by the compiler's own choice an add took 357

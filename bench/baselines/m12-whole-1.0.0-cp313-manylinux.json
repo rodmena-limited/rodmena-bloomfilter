@@ -1,0 +1,157 @@
+{
+ "version": "1.0.0",
+ "python": "3.13.7",
+ "reps": 15,
+ "rows": [
+  {
+   "row": "classic/1MiB/copy",
+   "microseconds": 640.2,
+   "payload_bytes": 1051272
+  },
+  {
+   "row": "classic/1MiB/to_bytes",
+   "microseconds": 92.5,
+   "payload_bytes": 1051272
+  },
+  {
+   "row": "classic/1MiB/save",
+   "microseconds": 7876.2,
+   "payload_bytes": 1051272
+  },
+  {
+   "row": "classic/1MiB/clear",
+   "microseconds": 22.0,
+   "payload_bytes": 1051272
+  },
+  {
+   "row": "classic-concurrent/1MiB/copy",
+   "microseconds": 638.6,
+   "payload_bytes": 1051272
+  },
+  {
+   "row": "classic-concurrent/1MiB/to_bytes",
+   "microseconds": 92.8,
+   "payload_bytes": 1051272
+  },
+  {
+   "row": "classic-concurrent/1MiB/save",
+   "microseconds": 7985.7,
+   "payload_bytes": 1051272
+  },
+  {
+   "row": "blocked/1MiB/copy",
+   "microseconds": 681.1,
+   "payload_bytes": 1106760
+  },
+  {
+   "row": "blocked/1MiB/to_bytes",
+   "microseconds": 99.2,
+   "payload_bytes": 1106760
+  },
+  {
+   "row": "blocked/1MiB/save",
+   "microseconds": 8019.8,
+   "payload_bytes": 1106760
+  },
+  {
+   "row": "blocked/1MiB/clear",
+   "microseconds": 23.1,
+   "payload_bytes": 1106760
+  },
+  {
+   "row": "counting/1MiB/copy",
+   "microseconds": 1750.8,
+   "payload_bytes": 4204656
+  },
+  {
+   "row": "counting/1MiB/to_bytes",
+   "microseconds": 562.2,
+   "payload_bytes": 4204656
+  },
+  {
+   "row": "counting/1MiB/save",
+   "microseconds": 20091.0,
+   "payload_bytes": 4204656
+  },
+  {
+   "row": "counting/1MiB/clear",
+   "microseconds": 120.0,
+   "payload_bytes": 4204656
+  },
+  {
+   "row": "classic/64MiB/copy",
+   "microseconds": 46361.1,
+   "payload_bytes": 67272280
+  },
+  {
+   "row": "classic/64MiB/to_bytes",
+   "microseconds": 52031.8,
+   "payload_bytes": 67272280
+  },
+  {
+   "row": "classic/64MiB/save",
+   "microseconds": 262927.2,
+   "payload_bytes": 67272280
+  },
+  {
+   "row": "classic/64MiB/clear",
+   "microseconds": 2497.2,
+   "payload_bytes": 67272280
+  },
+  {
+   "row": "classic-concurrent/64MiB/copy",
+   "microseconds": 46708.9,
+   "payload_bytes": 67272280
+  },
+  {
+   "row": "classic-concurrent/64MiB/to_bytes",
+   "microseconds": 48685.8,
+   "payload_bytes": 67272280
+  },
+  {
+   "row": "classic-concurrent/64MiB/save",
+   "microseconds": 264479.6,
+   "payload_bytes": 67272280
+  },
+  {
+   "row": "blocked/64MiB/copy",
+   "microseconds": 48604.6,
+   "payload_bytes": 70820680
+  },
+  {
+   "row": "blocked/64MiB/to_bytes",
+   "microseconds": 54552.7,
+   "payload_bytes": 70820680
+  },
+  {
+   "row": "blocked/64MiB/save",
+   "microseconds": 278431.5,
+   "payload_bytes": 70820680
+  },
+  {
+   "row": "blocked/64MiB/clear",
+   "microseconds": 2591.0,
+   "payload_bytes": 70820680
+  },
+  {
+   "row": "counting/64MiB/copy",
+   "microseconds": 184563.1,
+   "payload_bytes": 269088704
+  },
+  {
+   "row": "counting/64MiB/to_bytes",
+   "microseconds": 205983.9,
+   "payload_bytes": 269088704
+  },
+  {
+   "row": "counting/64MiB/save",
+   "microseconds": 1056038.0,
+   "payload_bytes": 269088704
+  },
+  {
+   "row": "counting/64MiB/clear",
+   "microseconds": 9903.0,
+   "payload_bytes": 269088704
+  }
+ ]
+}

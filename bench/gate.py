@@ -48,6 +48,16 @@ def built_with(module_file):
     return "; ".join(found) or "unknown"
 
 
+def where(module_file):
+    """The measured module's path from site-packages or from the source tree on. That tells an installed
+    wheel from the tree, and the directories of the machine stay out of a result that is published."""
+    parts = pathlib.Path(module_file).parts
+    for anchor in ("site-packages", "src"):
+        if anchor in parts:
+            return "/".join(parts[len(parts) - 1 - parts[::-1].index(anchor):])
+    return parts[-1]
+
+
 def environment(cpu):
     model = next((line.split(":", 1)[1].strip() for line in pathlib.Path("/proc/cpuinfo").read_text().splitlines()
                   if line.startswith("model name")), "unknown")
@@ -56,7 +66,7 @@ def environment(cpu):
             "python_compiler": platform.python_compiler(), "cpu_model": model, "pinned_cpu": cpu,
             "load_average": pathlib.Path("/proc/loadavg").read_text().split()[:3],
             "rodmena_bloomfilter": importlib.metadata.version("rodmena-bloomfilter"),
-            "module_file": rodmena_bloomfilter.__file__, "simd": rodmena_bloomfilter._ext.build_info()["simd"],
+            "module_file": where(rodmena_bloomfilter.__file__), "simd": rodmena_bloomfilter._ext.build_info()["simd"],
             "built_with": built_with(rodmena_bloomfilter.__file__)}
 
 

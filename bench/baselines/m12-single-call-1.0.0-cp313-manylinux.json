@@ -1,0 +1,56 @@
+{
+ "version": "1.0.0",
+ "build": {
+  "scheme": 1,
+  "simd": "avx2",
+  "testing": false
+ },
+ "python": "3.13.18",
+ "keys": 200000,
+ "reps": 7,
+ "rows": {
+  "add": {
+   "cycles": 128.6,
+   "cycles_min": 125.9,
+   "cycles_max": 132.1,
+   "instructions": 409.0,
+   "clean": 1.0
+  },
+  "add blocked": {
+   "cycles": 78.0,
+   "cycles_min": 76.9,
+   "cycles_max": 83.8,
+   "instructions": 260.0,
+   "clean": 1.0
+  },
+  "add counting": {
+   "cycles": 168.6,
+   "cycles_min": 164.6,
+   "cycles_max": 173.5,
+   "instructions": 364.0,
+   "clean": 1.0
+  },
+  "add scalable": {
+   "cycles": 201.0,
+   "cycles_min": 195.4,
+   "cycles_max": 212.9,
+   "instructions": 464.2,
+   "clean": 1.0
+  },
+  "add concurrent": {
+   "cycles": 287.1,
+   "cycles_min": 281.9,
+   "cycles_max": 317.1,
+   "instructions": 444.5,
+   "clean": 0.99
+  },
+  "hit": {
+   "cycles": 151.1,
+   "cycles_min": 150.0,
+   "cycles_max": 160.1,
+   "instructions": 471.0,
+   "clean": 1.0
+  }
+ },
+ "label": "1.0.0"
+}

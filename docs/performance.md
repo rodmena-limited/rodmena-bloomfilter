@@ -111,6 +111,55 @@ The 3.13 run was made while the machine was busier, which lengthened both column
 - Prefer `BloomFilter` over `ScalableBloomFilter` when you can estimate the number of keys. A
   scalable filter that has grown checks several stages for each key.
 
+## Release 1.1.0 against 1.0.0
+
+The figures above are those of 1.0.0. On 8 December 2026 a wheel of 1.1.0 for CPython 3.13, built
+in the image the release wheels are built in, was measured against the 1.0.0 wheel on the same
+laptop in the same session.
+
+Against the other libraries the result is that of 1.0.0. Of the 60 planned rows, 48 rows could be
+measured and all 48 were wins. The closest was `rbloom` on lookups of absent `int` keys, at
+1.41 with an interval of 1.38 to 1.44.
+
+One call with a 16-byte `bytes` key, in CPU cycles with the cost of the loop taken off:
+
+| Call | Cycles, 1.0.0 | Cycles, 1.1.0 | Change | Instructions, 1.0.0 / 1.1.0 |
+|---|---|---|---|---|
+| `add(key)` | 129 | 129 | +0.5 % | 409 / 432 |
+| `add(key)`, `BlockedBloomFilter` | 78 | 83 | +5.9 % | 260 / 284 |
+| `add(key)`, `CountingBloomFilter` | 169 | 177 | +5.0 % | 364 / 435 |
+| `add(key)`, `ScalableBloomFilter` | 201 | 197 | -1.9 % | 464 / 494 |
+| `add(key)`, `concurrent=True` | 287 | 285 | -0.9 % | 444 / 464 |
+| `key in f`, key present | 151 | 147 | -3.0 % | 471 / 471 |
+
+A single `add` takes more instructions than it did and about the same time on a `BloomFilter`.
+On a `BlockedBloomFilter` and a `CountingBloomFilter` it takes about 5 % longer. The cycle counts
+of two runs of the same wheel differ by up to 3 % on this laptop.
+
+Machine instructions per key, which do not vary between runs:
+
+| Call | 1.0.0 | 1.1.0 | Change |
+|---|---|---|---|
+| `add(key)` of a `bytes` key | 595 | 618 | +3.9 % |
+| `update(keys)` of `bytes` keys | 341 | 346 | +1.5 % |
+| `add_fixed`, `BloomFilter` | 251 | 223 | -11.3 % |
+| `add_fixed`, `BlockedBloomFilter` | 109 | 82 | -25.2 % |
+| `add_fixed`, `CountingBloomFilter` | 292 | 266 | -9.0 % |
+| `add_fixed`, `ScalableBloomFilter` | 486 | 449 | -7.5 % |
+| `add_fixed`, `concurrent=True` | 281 | 253 | -9.8 % |
+
+The buffer calls take fewer instructions because the hash is compiled into their loop again.
+
+The calls that go over a whole filter were timed on filters of 1 MiB and 64 MiB. `clear()` takes
+1.8 to 2.4 times as long as in 1.0.0, 52 microseconds against 22 for 1 MiB of a `BloomFilter`,
+because each word is now written atomically and another thread may read the filter meanwhile. `to_bytes` of
+a `concurrent=True` filter of 1 MiB took 1.23 times as long. The other 23 rows of `copy`, `to_bytes`
+and `save` took between 0.90 and 1.03 times what they took in 1.0.0.
+
+One thread adding single keys to a filter while another adds a million keys at a time to it
+manages 88 to 95 % of the adds per second it managed with 1.0.0
+([Threads and processes](threads-and-processes.md)).
+
 ## What was not measured
 
 - Any interpreter other than CPython 3.13 for the comparison with other libraries.

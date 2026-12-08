@@ -52,17 +52,18 @@ that 1.0.0 wrote, and the same arguments and keys give the same bits.
   unaffected. Code that compares the whole message text needs the new text.
 - A closed filter raises `FilterStateError` where 1.0.0 raised a plain `ValueError`, and a
   non-contiguous buffer raises `BufferContractError` where 1.0.0 raised a plain `TypeError`.
-- `add` of one key takes 6 to 12 % more machine instructions than in 1.0.0 and about the same
+- `add` of one key takes 3 to 6 % more machine instructions than in 1.0.0 and about the same
   time. Measured in CPU cycles on the CPython 3.13 wheel, an `add` of a 16-byte key moved by
-  under 1 % on a default filter and rose by about 6 % on a Blocked and on a Counting filter.
-  `update` takes 1 to 5 % more instructions, and the buffer adds take 8 to 26 % fewer.
+  under 1 % on a default filter and rose by 5 to 6 % on a Blocked and on a Counting filter.
+  `update` takes 0.5 to 2 % more instructions, and the buffer adds take 7 to 25 % fewer
+  ([Performance](performance.md)).
 - With CPython 3.13 or later the default filter has a lock of its own, which a buffer add takes
   while it works without the GIL. A call made with the GIL held takes it only while such a
   buffer add is at work on the same filter
   ([Threads and processes](threads-and-processes.md)).
-- `clear()` of a filter of 1 MiB takes about twice the time it took, `save` 1.2 to 1.4 times and
-  `to_bytes` of a `concurrent=True` filter 1.4 times, for the atomic reads and writes named above.
-  `to_bytes` and `copy` of a default filter cost what they did.
+- `clear()` takes 1.8 to 2.4 times as long as it did and `to_bytes` of a `concurrent=True` filter
+  of 1 MiB 1.2 times, for the atomic reads and writes named above. `copy`, `save` and the other
+  `to_bytes` calls take within 3 % of what they took, apart from one row that got 10 % faster.
 
 ### Where it runs
 

@@ -12,7 +12,7 @@
    "2.55"
   ],
   "rodmena_bloomfilter": "1.0.0",
-  "module_file": "/home/wesponser/develop/rodmena-bloomfilter/.venvs/rivals/lib/python3.13/site-packages/rodmena_bloomfilter/__init__.py",
+  "module_file": "site-packages/rodmena_bloomfilter/__init__.py",
   "simd": "avx2",
   "built_with": "GCC: (GNU) 14.2.1 20250110 (Red Hat 14.2.1-11); GCC: (GNU) 8.5.0 20210514 (Red Hat 8.5.0-29)"
  },

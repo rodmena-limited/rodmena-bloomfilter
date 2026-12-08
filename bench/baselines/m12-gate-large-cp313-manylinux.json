@@ -1,0 +1,37 @@
+{
+ "mode": "large",
+ "environment": {
+  "date": "2026-12-08",
+  "python": "3.13.7",
+  "python_compiler": "GCC 11.5.0 20240719 (Red Hat 11.5.0-11)",
+  "cpu_model": "Intel(R) Core(TM) i7-6600U CPU @ 2.60GHz",
+  "pinned_cpu": 3,
+  "load_average": [
+   "1.08",
+   "0.91",
+   "1.17"
+  ],
+  "rodmena_bloomfilter": "1.1.0",
+  "module_file": "site-packages/rodmena_bloomfilter/__init__.py",
+  "simd": "avx2",
+  "built_with": "GCC: (GNU) 14.2.1 20250110 (Red Hat 14.2.1-11); GCC: (GNU) 8.5.0 20210514 (Red Hat 8.5.0-29)"
+ },
+ "rows": [
+  {
+   "reps": 15,
+   "pairs": 15,
+   "limit": 0.75,
+   "mib": {
+    "classic": 256.3,
+    "blocked": 269.8
+   },
+   "ratio": 0.234,
+   "ratio_low": 0.231,
+   "ratio_high": 0.237,
+   "classic_cycles_per_key": 312.55,
+   "blocked_cycles_per_key": 71.85,
+   "verdict": "WIN"
+  }
+ ],
+ "not_run": []
+}
