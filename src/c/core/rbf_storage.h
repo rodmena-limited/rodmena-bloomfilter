@@ -36,6 +36,13 @@ typedef struct rbf_file {
  * be installed (ENOMEM). */
 RBF_INTERNAL int rbf_fork_watch(void);
 RBF_INTERNAL uint32_t rbf_fork_epoch(void);
+
+/* A hold keeps fork() out while fields that belong together are changed (SPEC 17 L21): no fork
+ * copies the process while a thread is between rbf_fork_hold() and rbf_fork_release(). Inside,
+ * a thread takes no lock, does not wait and does not fork. Works once rbf_fork_watch() has
+ * installed the handlers; before that a fork does not wait. */
+RBF_INTERNAL uint32_t *rbf_fork_hold(void);
+RBF_INTERNAL void rbf_fork_release(uint32_t *hold);
 #define RBF_NFS_SUPER_MAGIC 0x6969
 
 /* Make *f an empty handle (no descriptor, no mapping). */

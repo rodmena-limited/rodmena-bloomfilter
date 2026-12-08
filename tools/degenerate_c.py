@@ -16,6 +16,8 @@ import harness_run
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "out" / "degenerate-c"
 STORAGE = "core/rbf_storage.c"
+FORK_WAITS = ("        while (__atomic_load_n(&rbf_registry.inside[place * RBF_FORK_PLACE_WORDS], "
+              "__ATOMIC_SEQ_CST) != 0) sched_yield();\n")
 
 VIEW, SCALABLE = "core/rbf_view.c", "core/rbf_scalable.c"
 
@@ -41,10 +43,18 @@ DEFECTS = {
     "fork-not-counted": (STORAGE, "    __atomic_fetch_add(&rbf_registry.epoch, 1, __ATOMIC_SEQ_CST);\n", "",
                          "fork_count", {}),
     "fork-counted-in-the-parent": (
-        STORAGE, "static void rbf_registry_in_parent(void) { pthread_mutex_unlock(&rbf_registry.lock); }",
+        STORAGE, "static void rbf_registry_in_parent(void) {\n",
         "static void rbf_registry_in_parent(void) {\n"
-        "    __atomic_fetch_add(&rbf_registry.epoch, 1, __ATOMIC_SEQ_CST);\n"
-        "    pthread_mutex_unlock(&rbf_registry.lock);\n}", "fork_count", {}),
+        "    __atomic_fetch_add(&rbf_registry.epoch, 1, __ATOMIC_SEQ_CST);\n", "fork_count", {}),
+    # --- SPEC 17 L21: no fork while a thread is inside a hold ---
+    "fork-does-not-wait-for-a-hold": (STORAGE, FORK_WAITS, "        (void)place;\n", "inside_a_hold", {}),
+    "fork-does-not-wait-between-two-changes": (STORAGE, FORK_WAITS, "        (void)place;\n",
+                                               "inside_one_hold", {}),
+    "hold-begins-during-a-fork": (
+        STORAGE, "        if (__atomic_load_n(&rbf_registry.forking, __ATOMIC_SEQ_CST) == 0) return inside;\n",
+        "        if (inside != NULL) return inside;\n", "inside_one_hold", {}),
+    "fork-stays-under-way-in-the-parent": (
+        STORAGE, "    __atomic_fetch_sub(&rbf_registry.forking, 1, __ATOMIC_SEQ_CST);\n}", "}", "inside_a_hold", {}),
     "words-copied-one-short": ("core/rbf_atomic.h", "    for (size_t i = 0; i < n; i++) {\n        uint64_t word",
                                "    for (size_t i = 0; i + 1 < n; i++) {\n        uint64_t word", "words_are_copied",
                                {}),

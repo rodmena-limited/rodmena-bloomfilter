@@ -9,6 +9,7 @@ import sys
 import sysconfig
 
 FORKED = "test_fork.py::test_a_child_forked_while_other_threads_write_can_add_snapshot_and_close"
+WHOLE = "test_fork.py::test_a_child_forked_while_a_scalable_filter_is_changed_gets_a_filter_that_its_keys_give"
 SAME_BYTES = "test_gate4.py::test_sixteen_threads_leave_the_bytes_one_thread_would"
 LOOKUPS = "test_detach.py::test_lookups_over_more_than_4096_bytes_of_keys_release_the_thread_state"
 ADDS = ("test_detach.py::test_adds_of_more_than_4096_bytes_release_it_where_a_lock_of_the_filters_own_keeps_"
@@ -56,6 +57,13 @@ WITH_A_MUTEX = {
     "fork-leaves-the-mutex-taken": ("ext/ext_gate.c", "            g->mutex = (PyMutex){0};\n", "", 1,
                                     [f"{FORKED}[BloomFilter-plain]", f"{FORKED}[CountingBloomFilter-plain]",
                                      f"{FORKED}[ScalableBloomFilter-plain]"]),
+    # L21: a fork lands between the bits of a key and the count of its stage. (That fork() waits
+    # for a hold is shown through the C harness, tools/degenerate_c.py. From Python a fork that
+    # does not wait is not caught: a write section ends sooner than fork() gets from its
+    # handlers to the copy.)
+    "scalable-adds-take-no-hold": (
+        "ext/ext_scalable.c", "    uint32_t *hold = rbf_fork_hold();\n    if (ext_scalable_is_closed(self)) rc = -1;",
+        "    uint32_t nothing = 1, *hold = &nothing;\n    if (ext_scalable_is_closed(self)) rc = -1;", 1, [WHOLE]),
 }
 
 # Only on a free-threaded interpreter (run the tool with one): there the GIL keeps nobody apart.

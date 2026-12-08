@@ -74,6 +74,9 @@ static PyObject *ext_scalable_new(PyTypeObject *type, PyObject *args, PyObject *
 static int ext_scalable_apply(ext_scalable *self, const rbf_pair *pairs, size_t n, size_t *added, rbf_status *why) {
     int rc = 0;
     ext_scalable_lock(self);
+    /* A key is in when its bits are set and its stage has counted it. A fork between the two
+     * would give the child a filter no calls produce, with a snapshot that may be refused. */
+    uint32_t *hold = rbf_fork_hold();
     if (ext_scalable_is_closed(self)) rc = -1;
     for (size_t i = 0; rc == 0 && i < n; i++) {
         int one = rbf_scalable_add(&self->core, pairs[i], why);
@@ -83,6 +86,7 @@ static int ext_scalable_apply(ext_scalable *self, const rbf_pair *pairs, size_t 
             *added += (size_t)one;
         }
     }
+    rbf_fork_release(hold);
     ext_scalable_unlock(self);
     return rc;
 }
@@ -249,8 +253,10 @@ static PyObject *ext_scalable_clear(PyObject *op, PyObject *noargs) {
     ext_scalable *self = (ext_scalable *)op;
     (void)noargs;
     ext_scalable_lock(self);
+    uint32_t *hold = rbf_fork_hold(); /* the stages are emptied and their counts set to 0 as one change */
     int closed = ext_scalable_is_closed(self);
     if (!closed) rbf_scalable_clear(&self->core);
+    rbf_fork_release(hold);
     ext_scalable_unlock(self);
     if (closed) return ext_scalable_raise_closed(self);
     Py_RETURN_NONE;

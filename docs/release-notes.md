@@ -34,7 +34,9 @@ that 1.0.0 wrote, and the same arguments and keys give the same bits.
 
 - **A forked child could hang.** If one thread was adding to a `concurrent=True` filter at the
   moment another thread called `fork`, the child's `close()` of that filter waited forever for a
-  writer that does not exist in the child. The child's filter now works.
+  writer that does not exist in the child. The child's filter now works. For a Scalable filter,
+  `fork` waits until an add or a `clear` that is in progress has finished
+  ([Threads and processes](threads-and-processes.md)).
 - **Copies raced with writers.** `to_bytes`, `copy` and `save` of a filter that other threads were
   adding to, and `clear` under readers, copied or zeroed the bits with `memcpy` and `memset` next
   to lock-free access. The C standard calls that a data race, and ThreadSanitizer reports it. They

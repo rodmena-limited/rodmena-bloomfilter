@@ -82,6 +82,11 @@ arranged (ticket #19); questions about the contract go to `lake-kernel-team-a906
 - **L18** (UNWNT) If a process forks while another thread is writing or saving a filter, then in
   the child that filter shall still accept `add`, `to_bytes` and `close` within 5 s. (Ticket #18:
   in 1.0.0 `close()` in the child hangs for a `concurrent=True` filter.)
+- **L21** (UNWNT, added 8 December, ticket #34) If a process forks while another thread adds to
+  a Scalable filter or clears it, then the child's filter shall be one that a sequence of calls
+  produces: its snapshot shall equal that of a new filter given a first part of the same keys in
+  the same order. `fork` shall wait for the change in progress, which is at most 256 keys or
+  one `clear`. A change asked for while a fork is under way shall begin after it.
 - **L19** (UBIQ) Every promise of 1.0.0 shall still hold. A live file, a snapshot and a pickle
   written by 1.0.0 installed from PyPI shall be read by 1.1.0. A test that must change is changed
   in a test-only commit and shown red first.
@@ -648,3 +653,73 @@ What happened and what was run:
 - Not shown yet: a pipeline with these changes, the two nightly jobs, and whether a job can
   download the CPython source for the ThreadSanitizer build. The first scheduled run is at
   01:30 UTC on 9 December.
+- Pipeline 8826 at `07a3ae7`, read from the API: `suite-312`, `suite-314` and `fuzz-pr`
+  succeeded. On `g10` the C harness under ASan gave 138 tests, 4430 checks, 0 failures, which
+  is the NOT RUN side of C3 on a real node. The sanitizer job then failed at the Python
+  suite: Debian names clang's shared ASan runtime `libclang_rt.asan-x86_64.so`, the Makefile
+  asked for `libclang_rt.asan.so`, and clang prints an unknown name back as it is.
+  `tools/asan_runtime.sh` now tries both names and takes only an absolute path, and
+  `make sanitize` stops with a message if there is none. Here it finds the runtime of clang 23
+  and the sanitizer suite passes. On Debian it has not run yet. `suite-313` failed one test,
+  which is the next record.
+
+### A fork during a change of a Scalable filter (8 December, ticket #34): L21
+
+- Found by the house CI. In pipeline 8826 the test of L18 failed for the Scalable filter in one
+  of three suite jobs: child 20 of 25 left with status 3. Run here with 150 forks the same
+  script failed in 3 runs of 4, and the child's own `from_bytes(to_bytes())` raised
+  `CorruptFilterError`. Two snapshots were kept: a last stage that counts 41 keys with 454 bits
+  set, where 41 keys of 11 bits can set 451, and one that counts 44 with 492 against 484. One
+  key had some of its bits set and its stage had not counted it yet.
+- The cause is W6. An add of more than 4,096 bytes to a filter without `concurrent=True` gives
+  up the thread state on CPython 3.13 and later, and a fork in another thread can then copy the
+  process between the two changes that make up one add. 1.0.0 kept the GIL for these adds on
+  builds that have one. No release has the defect.
+- The test of L18 saw it only when a fork fell into the first few hundred keys of a new stage,
+  where no two keys share a bit and one key half in is more bits than the count allows. A new
+  test has an exact oracle. One thread adds 102,400 keys in one call, clears, and starts again.
+  Each of 40 children reads the count from its snapshot, adds the keys in order to a new
+  filter until as many are counted there, and compares the bytes. Before the fix 10 to 19 of
+  40 children had a filter that no first part of the keys gives, and at most one of those was
+  refused as a snapshot. The others would have gone unnoticed.
+- The fix: `rbf_fork_hold` and `rbf_fork_release` in `core/rbf_storage.c`. A thread counts
+  itself in before it changes fields that belong together and then looks whether a fork is
+  under way. The handler that runs before a fork says that one is under way and then waits
+  until nobody is counted in. The binding takes a hold around the adds of a write section of a
+  Scalable filter (at most 256 keys) and around `clear`, inside the filter's mutex. The holds
+  are counted in 8 places a cache line apart, chosen by thread, and the counts live in the
+  registry of the file API, so the release build has no new writable symbol.
+- Alternatives that lost. An order of the two stores that is valid at every instant does not
+  exist: count first gives a counted key without a bit, bits first gives bits in a stage that
+  counts nothing, and the snapshot rules of 1.0.0 refuse both. A repair in the child cannot
+  tell the bits of half a key from others. Locking every Scalable filter in the handler needs
+  a registry of objects and would wait for a `PyMutex` in the middle of CPython's own
+  preparation for the fork.
+- After the fix: the new test gives 40 whole children of 40 in 3 runs on CPython 3.13 and 5 on free-threaded 3.14 runs, and the script of
+  L18 with 150 forks passes 4 runs of 4. Red first: the C harness did not compile, and the new
+  Python test failed with 29 whole, 1 refused and 10 different.
+- `tests/c/test_gate.c`, 2 tests: a fork made while a thread sits in a hold for 0.1 s gives the
+  child memory in which the thread has left, and the parent takes a hold again within 5 s;
+  with three threads changing two numbers in one hold each, none of 40 children sees the two
+  differ. Planted, through the C harness: a fork that does not wait (both tests), a hold that
+  begins during a fork, a fork that stays under way in the parent. 4 of 4 detected, with the
+  two older fork defects whose lines moved.
+- Planted, through the Python suite: adds that take no hold, detected 1 of 1. A fork that does
+  not wait was planted too and the Python test passed with it. A write section ends sooner
+  than `fork()` gets from its handlers to the copy, so from Python the handler's wait cannot
+  be told from its absence. The entry was taken out, and that defect is shown by the C harness
+  only.
+- Fast checks on this tree: C harness 142 tests, 4479 checks; `clang --analyze` and clang-tidy
+  report nothing; `ruff` and `mypy.stubtest` clean; assertion density 5.16 over 610 tests; ASan
+  and UBSan 1710 passed, 28 skipped; 7 writable symbols in the release build, all on the
+  allow-list. The suite on dev builds: CPython 3.13 1 failed and 1746 passed, 3.10 2 failed
+  and 1742 passed, free-threaded 3.14 1 failed and 1744 passed. The failure on all three was
+  the table of justified equivalent mutants, whose nine entries for `rbf_storage.c` named
+  lines that had moved by 43. The second on 3.10 was this record's own test, which asked to
+  see the filter at two sizes from the forking thread and on 3.10 always saw one. It now
+  states the number of stages a round goes through, which is 3. Both were corrected and the
+  two test files run again on the three interpreters, with no failure. The whole suite was
+  not run a second time here. The heavy round does that.
+- Not shown: the wait under a load of many forking threads; a fork from a signal handler that
+  interrupts a thread inside a hold, which would wait for itself. Python runs its signal
+  handlers between two calls and never inside one.

@@ -68,7 +68,10 @@ sanitize:
 	RBF_BUILD=sanitize CC=$(CC_CLANG) $(PY) setup.py -q build_ext --inplace --force --build-temp build/temp.san
 	@readelf -Ws --dyn-syms src/rodmena_bloomfilter/_ext.*.so | grep -q __asan_init \
 	    || (echo "sanitize: the built extension is NOT instrumented"; exit 1)
-	LD_PRELOAD=$$($(CC_CLANG) -print-file-name=libclang_rt.asan.so) ASAN_OPTIONS=detect_leaks=0:$(SANOPT) PYTHONPATH=src \
+	@rt="$$(sh tools/asan_runtime.sh $(CC_CLANG))"; \
+	[ -n "$$rt" ] || { echo "sanitize: clang has no shared ASan runtime here"; exit 1; }; \
+	echo "sanitize: preloading $$rt"; \
+	LD_PRELOAD=$$rt ASAN_OPTIONS=detect_leaks=0:$(SANOPT) PYTHONPATH=src \
 	    $(PY) -m pytest -p no:cacheprovider $(TMP) --ignore=tests/test_planted.py --ignore=tests/test_tools.py
 
 # Q4: clang ThreadSanitizer over the C harness. The binding: tsan-py, below.

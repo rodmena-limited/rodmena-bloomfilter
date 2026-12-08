@@ -20,7 +20,9 @@
  * thread held stays locked, a writer that was in flight stays counted, and neither thread
  * exists in the child. The core counts the forks behind a process (rbf_fork_epoch); a gate last
  * used under an older count is made new before it is used again (SPEC 17 L18). The bits are
- * what they were: of the up to 256 keys a writer had in hand, some are in and some are not. */
+ * what they were: of the up to 256 keys a writer had in hand, some are in and some are not.
+ * A Scalable filter is the exception: a key there is bits and a count, and a fork waits for
+ * the writer (rbf_fork_hold, SPEC 17 L21). */
 #include <sched.h>
 
 #define EXT_DETACH_BYTES 4096

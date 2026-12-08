@@ -141,6 +141,12 @@ the moment of the `fork`. The child holds the bits as they were at that moment, 
 `to_bytes` and `close` return. In release 1.0.0 the child's `close()` of a `concurrent=True` filter
 could wait forever in that case, and this is fixed in 1.1.0.
 
+Of the keys that thread was adding, the child may hold some bits of one whose `add` had not
+returned. A Scalable filter is the exception. It keeps a count of keys beside the bits of each
+stage, and a snapshot whose count and bits disagree is refused. `fork` therefore waits for a
+thread that is in the middle of adding to a Scalable filter or clearing one. The wait lasts for
+at most 256 keys or one `clear`, and the child then holds each of those keys whole or not at all.
+
 With `multiprocessing`, pass the path to the worker and open the file inside it, as the example
 does. That works under every start method.
 

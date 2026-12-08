@@ -24,17 +24,56 @@ RBF_INTERNAL void rbf_storage_test_before_stat(void (*hook)(void)) { rbf_storage
 
 /* ---- The registry: every handle that owns a descriptor --------------------------------- */
 
+/* Holds are counted in a few places and a thread always uses the same one, so threads that
+ * change different filters seldom write to the same cache line. */
+#define RBF_FORK_PLACES 8
+#define RBF_FORK_PLACE_WORDS 16 /* 64 bytes of uint32_t: a cache line each */
+
 static struct {
     pthread_mutex_t lock;
     rbf_file *head;
     size_t count;
-    bool handlers;  /* the fork handlers are installed */
-    uint32_t epoch; /* forks between the first process and this one (rbf_fork_epoch) */
+    bool handlers;    /* the fork handlers are installed */
+    uint32_t epoch;   /* forks between the first process and this one (rbf_fork_epoch) */
+    uint32_t forking; /* threads of this process that are inside fork() */
+    uint32_t inside[RBF_FORK_PLACES * RBF_FORK_PLACE_WORDS]; /* threads inside a hold, by place */
 } rbf_registry = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
-/* fork() takes the lock first, so the child's copy of the list is never half-changed. */
-static void rbf_registry_before_fork(void) { pthread_mutex_lock(&rbf_registry.lock); }
-static void rbf_registry_in_parent(void) { pthread_mutex_unlock(&rbf_registry.lock); }
+/* A hold: the caller is about to change fields that belong together, and a fork must not copy
+ * the process in between (SPEC 17 L21). fork() waits until nobody is inside one, and a hold
+ * asked for while a fork is under way begins after it. Inside a hold a thread takes no lock,
+ * does not wait and does not fork. Returns what rbf_fork_release wants back.
+ *
+ * The thread says it is inside and then looks for a fork; fork() says it is under way and then
+ * looks for threads inside. Whatever the order, one of the two sees the other. */
+RBF_INTERNAL uint32_t *rbf_fork_hold(void) {
+    uintptr_t self = (uintptr_t)pthread_self();
+    size_t place = (size_t)(((uint64_t)self * 0x9E3779B97F4A7C15ULL) >> 61); /* 0 to RBF_FORK_PLACES - 1 */
+    uint32_t *inside = &rbf_registry.inside[place * RBF_FORK_PLACE_WORDS];
+    for (;;) {
+        __atomic_fetch_add(inside, 1, __ATOMIC_SEQ_CST);
+        if (__atomic_load_n(&rbf_registry.forking, __ATOMIC_SEQ_CST) == 0) return inside;
+        __atomic_fetch_sub(inside, 1, __ATOMIC_SEQ_CST);
+        while (__atomic_load_n(&rbf_registry.forking, __ATOMIC_SEQ_CST) != 0) sched_yield();
+    }
+}
+
+RBF_INTERNAL void rbf_fork_release(uint32_t *hold) { __atomic_fetch_sub(hold, 1, __ATOMIC_SEQ_CST); }
+
+/* fork() waits for the holds to end, then takes the lock, so the child's copy of the list and
+ * of every filter is never half-changed. */
+static void rbf_registry_before_fork(void) {
+    __atomic_fetch_add(&rbf_registry.forking, 1, __ATOMIC_SEQ_CST);
+    for (size_t place = 0; place < RBF_FORK_PLACES; place++) {
+        while (__atomic_load_n(&rbf_registry.inside[place * RBF_FORK_PLACE_WORDS], __ATOMIC_SEQ_CST) != 0) sched_yield();
+    }
+    pthread_mutex_lock(&rbf_registry.lock);
+}
+
+static void rbf_registry_in_parent(void) {
+    pthread_mutex_unlock(&rbf_registry.lock);
+    __atomic_fetch_sub(&rbf_registry.forking, 1, __ATOMIC_SEQ_CST);
+}
 
 /* In the child: give up every descriptor (the lock would otherwise be held for as long as the
  * child lives) and mark the handles dead. The mappings were not inherited. */
@@ -54,6 +93,10 @@ static void rbf_registry_in_child(void) {
     rbf_registry.count = 0;
     __atomic_fetch_add(&rbf_registry.epoch, 1, __ATOMIC_SEQ_CST);
     pthread_mutex_init(&rbf_registry.lock, NULL);
+    /* The one thread of the child is this one, and it is not inside fork() any more. Another
+     * thread of the parent may have been inside fork() as well: its count goes too. */
+    memset(rbf_registry.inside, 0, sizeof rbf_registry.inside);
+    __atomic_store_n(&rbf_registry.forking, 0, __ATOMIC_SEQ_CST);
 }
 
 /* Install the fork handlers once. Called with the registry locked. 0, or -1 with errno set. */
