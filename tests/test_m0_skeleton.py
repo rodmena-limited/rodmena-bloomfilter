@@ -18,7 +18,7 @@ def cpuinfo_has_avx2():
 
 
 def test_version_is_the_declared_one():
-    assert rodmena_bloomfilter.__version__ == "1.0.0"
+    assert rodmena_bloomfilter.__version__ == "1.1.0"
 
 
 def test_build_info_reports_scheme_one():
