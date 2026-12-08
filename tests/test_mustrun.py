@@ -3,8 +3,10 @@ import os
 import pathlib
 import subprocess
 import sys
+import sysconfig
 
 import mustrun
+import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIST = "wheel,dev tests/a.py::test_one\nwheel tests/b.py::test_two  # a comment\n\n# nothing\ndev tests/c.py\n"
@@ -14,6 +16,30 @@ def test_entries_are_selected_by_tier():
     assert mustrun.entries(LIST, "wheel") == ["tests/a.py::test_one", "tests/b.py::test_two"]
     assert mustrun.entries(LIST, "dev") == ["tests/a.py::test_one", "tests/c.py"]
     assert mustrun.entries(LIST, "full") == []
+
+
+def test_an_entry_can_bind_only_the_interpreters_that_can_run_its_test():
+    """The heavy round of 8 December failed on CPython 3.10, 3.14t and 3.15t with every test passed:
+    seven tests of the GIL's cover were on the list for every dev build and can run only where a
+    GIL and a mutex meet."""
+    listing = "dev tests/a.py\ndev@gil-covers tests/b.py\nwheel,dev@gil-covers tests/c.py\n"
+    assert mustrun.entries(listing, "dev", holds={"gil-covers"}) == ["tests/a.py", "tests/b.py", "tests/c.py"]
+    assert mustrun.entries(listing, "dev", holds=set()) == ["tests/a.py"]
+    assert mustrun.entries(listing, "wheel", holds=set()) == ["tests/c.py"]
+    with pytest.raises(ValueError, match="gil-cover "):
+        mustrun.entries("dev@gil-cover tests/a.py\n", "dev", holds=set())      # a misspelt one would bind nobody
+    # what this interpreter is: from how it was built, and nothing the extension under test says
+    covered = sys.version_info >= (3, 13) and not sysconfig.get_config_var("Py_GIL_DISABLED")
+    assert mustrun.conditions() == ({"gil-covers"} if covered else set())
+    here = mustrun.entries(mustrun.LIST.read_text(), "dev")
+    cover = "tests/test_gil_cover.py::"
+    assert (cover + "test_a_bulk_add_goes_on_under_the_gil_once_another_thread_writes_to_the_filter" in here) == covered
+    assert len([e for e in here if e.startswith(cover)]) == (9 if covered else 2)
+    # the two that every dev build runs stay bound everywhere
+    assert cover + "test_every_thread_that_takes_the_mutex_without_the_thread_state_has_said_so" in here
+    everywhere = mustrun.entries(mustrun.LIST.read_text(), "dev", holds=set())
+    assert len([e for e in everywhere if e.startswith(cover)]) == 2
+    assert len(mustrun.entries(mustrun.LIST.read_text(), "dev", holds={"gil-covers"})) == len(everywhere) + 7
 
 
 def test_a_passed_entry_is_no_problem_and_a_skipped_or_absent_one_is():

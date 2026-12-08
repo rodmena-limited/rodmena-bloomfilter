@@ -156,5 +156,6 @@ def test_the_fuzzers_find_every_planted_decoder_defect():
     r = subprocess.run([sys.executable, str(ROOT / "tools" / "fuzz.py"), "control"], capture_output=True, text=True,
                        cwd=ROOT, check=False)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert r.stdout.count("DETECTED") == 11 and "MISSED" not in r.stdout
-    assert "fuzz-control: 11/11 planted defects found" in r.stdout
+    # 11 until 1.1.0, which added the harnesses for a view and for the offsets of the *_var calls
+    assert r.stdout.count("DETECTED") == 17 and "MISSED" not in r.stdout
+    assert "fuzz-control: 17/17 planted defects found" in r.stdout
