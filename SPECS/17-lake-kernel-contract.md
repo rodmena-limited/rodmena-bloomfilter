@@ -1102,6 +1102,16 @@ What happened and what was run:
   are not in the result. They read +11.3 %, +11.4 % and +40.2 % for the Blocked filter, and
   the third of them read +21 % for a lookup, which runs the same 510 instructions in both
   releases.
+- Pipeline 8934 on `3ca408f` failed in one job of five, the suite for CPython 3.14 on `g10`
+  (job 44438). A check of the C harness read 610 blocks for a sparse file that it had read
+  as 2 blocks a moment before. The file system of that node copies on write and counts a
+  file's blocks when it next syncs, which SPEC cause 2 above had met in another check. Three
+  checks compared two readings of one file for equality. They now ask for the same count
+  where the file system accounts for blocks at once, and elsewhere that the file is still
+  less than half blocks. The rule is checked in both directions with the node's own two
+  readings. The planted defects of the two tests are detected as before, 3 of 3, and the
+  harness passes under ASan and UBSan, under TSan and under valgrind (140 tests, 4450
+  checks). The commit under test had changed documents and a benchmark tool only.
 - The release files are built once more, from the commit that carries this record.
   `RELEASE.md` has their sizes and hashes and what ran on them. It is written after the
   build and is not in the source distribution.
