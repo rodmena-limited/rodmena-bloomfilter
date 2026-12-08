@@ -17,6 +17,18 @@ static void ho_sparse(const char *path, const rbf_params *p, const uint64_t *wor
     if (ftruncate(fd, (off_t)(RBF_HEADER_BYTES + p->payload_bytes)) != 0 || close(fd) != 0) abort();
 }
 
+/* 1 if the file has the holes it had when ho_sparse left it with `sparse` blocks. A file system that
+ * accounts for its blocks at once must report that very count. One that copies on write counts them
+ * when it next syncs, and the count of a file nobody touches moves by itself: 2 blocks and then 610
+ * on a CI node (pipeline 8934, 8 December). There the file must still be less than half blocks. */
+static int ho_sparse_count(long long now, long long sparse, long long size, int keeps) {
+    return keeps ? now == sparse : now >= 0 && now * 512 < size / 2;
+}
+
+static int ho_still_sparse(const char *path, long long sparse, long long size) {
+    return ho_sparse_count(ho_blocks(path), sparse, size, st_fs_keeps_blocks());
+}
+
 /* 1 if the file holds the header for *p, then `written` bytes of `words`, then zeros to its end. */
 static int ho_holds(const char *path, const rbf_params *p, const uint64_t *words, size_t written) {
     size_t size = RBF_HEADER_BYTES + (size_t)p->payload_bytes;
@@ -44,13 +56,18 @@ TEST(a_writable_open_gives_a_sparse_file_its_blocks_and_changes_no_byte) {
     ho_sparse(path, &p, words, written);
     long long sparse = ho_blocks(path);
     CHECK(sparse > 0 && sparse * 512 < size / 2); /* the file system really left a hole */
+    /* the rule for a count that moves by itself takes the two readings of the CI node for one sparse
+     * file and refuses a file that has its blocks; the rule for a count that keeps still refuses both */
+    CHECK(ho_sparse_count(2, 2, size, 0) && ho_sparse_count(610, 2, size, 0));
+    CHECK(!ho_sparse_count(size / 512, 2, size, 0) && !ho_sparse_count(-1, 2, size, 0));
+    CHECK(ho_sparse_count(2, 2, size, 1) && !ho_sparse_count(610, 2, size, 1));
 
     /* read-only: nothing is reserved, the file keeps its holes */
     rbf_sys_reset_stats();
     CHECK_EQ(rbf_file_open(&f, path, 1, RBF_LOCK_NONE, RBF_KIND_CLASSIC, &got), RBF_OK);
     CHECK_EQ(rbf_sys_calls(RBF_SYS_FALLOCATE), 0);
     rbf_file_release(&f);
-    CHECK_EQ(ho_blocks(path), sparse);
+    CHECK(ho_still_sparse(path, sparse, size));
 
     /* a writer: every block is there when open returns, and no byte has changed */
     CHECK_EQ(rbf_file_open(&f, path, 0, RBF_LOCK_EXCLUSIVE, RBF_KIND_CLASSIC, &got), RBF_OK);
@@ -63,7 +80,7 @@ TEST(a_writable_open_gives_a_sparse_file_its_blocks_and_changes_no_byte) {
 
     /* a concurrent writer reserves as well */
     ho_sparse(path, &p, words, written);
-    CHECK_EQ(ho_blocks(path), sparse);
+    CHECK(ho_still_sparse(path, sparse, size));
     CHECK_EQ(rbf_file_open(&f, path, 0, RBF_LOCK_SHARED, RBF_KIND_CLASSIC, &got), RBF_OK);
     if (st_fs_keeps_blocks()) CHECK(ho_blocks(path) * 512 >= size);
     rbf_file_release(&f);
@@ -103,7 +120,7 @@ TEST(a_reservation_that_fails_fails_the_open_unless_the_file_system_has_none) {
     CHECK_EQ(rbf_file_open(&f, path, 0, RBF_LOCK_EXCLUSIVE, RBF_KIND_CLASSIC, &got), RBF_OK);
     CHECK_EQ(rbf_fault_state.armed, 0);
     rbf_fault_disarm();
-    CHECK_EQ(ho_blocks(path), sparse);
+    CHECK(ho_still_sparse(path, sparse, size));
     rbf_file_release(&f);
 
     /* interrupted three times: asked again, and then every block is there */
