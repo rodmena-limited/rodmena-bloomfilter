@@ -5,7 +5,7 @@ CC_CLANG ?= clang
 # Vendored headers are system headers: our warning and analyzer settings do not apply to them.
 # OVERLAY: extra include flags searched before src/c (used to plant a defect for a tool self-test).
 OVERLAY  ?=
-BASE     := -std=gnu11 -march=x86-64 -mtune=generic $(OVERLAY) -Isrc/c -isystem src/c/vendor -Itests/c -D_GNU_SOURCE -DRBF_TESTING=1
+BASE     := -std=gnu11 -ffp-contract=off -march=x86-64 -mtune=generic $(OVERLAY) -Isrc/c -isystem src/c/vendor -Itests/c -D_GNU_SOURCE -DRBF_TESTING=1
 WARN     := -Wall -Wextra -Werror
 SAN      := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 # The tests ask for impossible allocations on purpose and expect NULL, not a sanitizer abort.

@@ -73,6 +73,9 @@ container-engine = "podman"
 manylinux-x86_64-image = "manylinux_2_28"
 musllinux-x86_64-image = "musllinux_1_2"
 build-verbosity = 1
-test-requires = ["pytest", "hypothesis"]
+# xxhash: the reference model's hash. Without it 112 model tests are skipped in the container.
+test-requires = ["pytest", "hypothesis", "xxhash"]
 # Tests run against the wheel installed in the container, from outside the source tree.
+# RBF_REQUIRE: a skipped test of tests/must_run.txt fails the build (tests/mustrun.py).
+test-environment = { RBF_REQUIRE = "wheel" }
 test-command = "pytest -p no:cacheprovider {project}/tests"

@@ -5,6 +5,7 @@ from typing import Literal, TypeAlias, final
 from typing_extensions import Buffer, Self
 
 __all__ = [
+    "WIRE_VERSION",
     "BlockedBloomFilter",
     "BloomFilter",
     "CorruptFilterError",
@@ -16,6 +17,7 @@ __all__ = [
 ]
 
 __version__: str
+WIRE_VERSION: int
 
 _Key: TypeAlias = Buffer | str | int
 _Domain: TypeAlias = Literal["bytes", "int"]

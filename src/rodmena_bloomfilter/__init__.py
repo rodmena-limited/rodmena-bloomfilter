@@ -4,6 +4,7 @@ Zero runtime dependencies. See the project README for guarantees and limits.
 """
 from . import _ext as _ext
 from ._ext import (
+    WIRE_VERSION,
     BlockedBloomFilter,
     BloomFilter,
     CorruptFilterError,
@@ -15,6 +16,7 @@ from ._ext import (
 from ._version import __version__
 
 __all__ = [
+    "WIRE_VERSION",
     "BlockedBloomFilter",
     "BloomFilter",
     "CorruptFilterError",

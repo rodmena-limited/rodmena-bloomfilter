@@ -31,7 +31,11 @@ static PyMethodDef ext_methods[] = {
     {NULL, NULL, 0, NULL},
 };
 
-static int ext_exec(PyObject *module) { return ext_filter_register(module); }
+static int ext_exec(PyObject *module) {
+    /* The version of the snapshot layout: bytes 8-9 of every header (REQ-SYS-011 of the lake kernel). */
+    if (PyModule_AddIntConstant(module, "WIRE_VERSION", RBF_FORMAT_VERSION) < 0) return -1;
+    return ext_filter_register(module);
+}
 
 static PyModuleDef_Slot ext_slots[] = {
     {Py_mod_exec, ext_exec},

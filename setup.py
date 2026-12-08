@@ -28,7 +28,10 @@ depends = sorted(
 )
 
 # Vendored headers are included as system headers: -Werror is for our code, not theirs.
-cflags = ["-std=gnu11", "-fvisibility=hidden", "-isystem", "src/c/vendor"]
+# -ffp-contract=off: no fused multiply-add, so the estimates do not depend on the compiler's
+# choice (REQ-SYS-010 of the lake kernel). No stored byte depends on floating point at all.
+# -frecord-gcc-switches: the command line goes into the .so, where tests/test_wire.py reads it.
+cflags = ["-std=gnu11", "-fvisibility=hidden", "-ffp-contract=off", "-frecord-gcc-switches", "-isystem", "src/c/vendor"]
 ldflags = []
 macros = []
 if platform.machine() in {"x86_64", "AMD64"}:
