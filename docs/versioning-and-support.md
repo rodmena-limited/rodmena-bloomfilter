@@ -26,7 +26,7 @@ it, and so is the status name at the start of a message.
 
 ## Supported environments
 
-| | Version 1.0.0 |
+| | Version 1.1.0 |
 |---|---|
 | Operating system | Linux |
 | Processor | x86-64 |
@@ -37,7 +37,7 @@ Python 3.9 is not supported, because it had reached its end of life before 1.0.0
 
 ## Maturity
 
-Version 1.0.0 is classified as beta on PyPI. Its interface and formats are final for 1.x. The
+Version 1.1.0 is classified as beta on PyPI. Its interface and formats are final for 1.x. The
 classification is there because, at the time of release, the library had not yet been run in
 production. The checks it passed before release are summarised in the
 [Release notes](release-notes.md).
@@ -65,7 +65,7 @@ details = {
     "machine": platform.machine(),
     "system": platform.system(),
 }
-assert details["rodmena-bloomfilter"] == "1.0.0" and details["system"] == "Linux"
+assert details["rodmena-bloomfilter"] == "1.1.0" and details["system"] == "Linux"
 ```
 
 Report a suspected security problem privately to Rodmena, and do not include it in a public issue.

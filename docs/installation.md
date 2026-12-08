@@ -11,7 +11,7 @@
 | Free-threaded Python | CPython 3.14t and 3.15t |
 | Other Python packages | none |
 
-macOS, Windows, FreeBSD, ARM processors and PyPy are not supported in version 1.0.0.
+macOS, Windows, FreeBSD, ARM processors and PyPy are not supported in version 1.1.0.
 
 ## Install from PyPI
 
@@ -25,7 +25,7 @@ machine and no other package is installed.
 To pin the version, which is recommended for anything you deploy:
 
 ```sh
-pip install rodmena-bloomfilter==1.0.0
+pip install rodmena-bloomfilter==1.1.0
 ```
 
 With `uv`, Poetry or a `requirements.txt` file the package name is the same, `rodmena-bloomfilter`.
@@ -34,7 +34,7 @@ The module you import is spelled with an underscore:
 ```python
 import rodmena_bloomfilter
 
-assert rodmena_bloomfilter.__version__ == "1.0.0"
+assert rodmena_bloomfilter.__version__ == "1.1.0"
 ```
 
 ## Check that it works
@@ -51,7 +51,7 @@ assert "installed" in f and "missing" not in f
 
 ## Which file you get
 
-Version 1.0.0 consists of 17 files on PyPI: one source distribution and 16 wheels.
+Version 1.1.0 consists of 17 files on PyPI: one source distribution and 16 wheels.
 
 | Python | glibc Linux (`manylinux`) | Alpine Linux (`musllinux`) |
 |---|---|---|
@@ -64,8 +64,8 @@ Version 1.0.0 consists of 17 files on PyPI: one source distribution and 16 wheel
 | 3.14 free-threaded | yes | yes |
 | 3.15 free-threaded | yes | yes |
 
-Every wheel was tested inside the container that built it. The glibc wheels were tested a second
-time outside the container, on CentOS Stream 9.
+A wheel is uploaded only after the test suite has passed inside the container that built it. The
+glibc wheels are run a second time outside the container, on CentOS Stream 9.
 
 The wheels contain one compiled module, the Python package and its type stubs. The compiled module
 links only against the C library of the system.
@@ -84,7 +84,7 @@ hash. The hashes of all 17 files are published on the package's page on PyPI and
 in the source repository.
 
 ```sh
-pip download rodmena-bloomfilter==1.0.0 --no-deps -d ./wheels
+pip download rodmena-bloomfilter==1.1.0 --no-deps -d ./wheels
 sha256sum ./wheels/*
 ```
 
@@ -92,7 +92,7 @@ To install on a machine without internet access, download the wheel on a connect
 the line above, copy the file across and install it by path:
 
 ```sh
-pip install ./wheels/rodmena_bloomfilter-1.0.0-*.whl
+pip install ./wheels/rodmena_bloomfilter-1.1.0-*.whl
 ```
 
 ## Building from source
@@ -101,7 +101,7 @@ On a supported platform you should not need to. If you want to, the source distr
 with a C compiler and the Python development headers and nothing else:
 
 ```sh
-pip install --no-binary rodmena-bloomfilter rodmena-bloomfilter==1.0.0
+pip install --no-binary rodmena-bloomfilter rodmena-bloomfilter==1.1.0
 ```
 
 The build refuses 32-bit and big-endian targets. It has been built and tested on Linux x86-64

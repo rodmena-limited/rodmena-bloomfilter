@@ -10,7 +10,7 @@ from rodmena_bloomfilter import (
     CorruptFilterError, LockedError, ReadOnlyError,
 )
 
-assert rodmena_bloomfilter.__version__ == "1.0.0"
+assert rodmena_bloomfilter.__version__ == "1.1.0"
 ```
 
 In the signatures, a *key* is a `bytes`-like object, a `str` or an `int`, a *buffer* is any

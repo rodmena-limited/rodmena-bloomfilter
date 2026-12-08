@@ -16,7 +16,7 @@ The package has no dependencies, and `pip` downloads a ready-built wheel. Check 
 ```python
 import rodmena_bloomfilter
 
-assert rodmena_bloomfilter.__version__ == "1.0.0"
+assert rodmena_bloomfilter.__version__ == "1.1.0"
 ```
 
 ## 2. Create a filter and add keys

@@ -141,7 +141,7 @@ very large batch calls in a thread, as you would any long computation.
 
 ### Does it work on macOS, Windows or ARM?
 
-Not in version 1.0.0. Linux on x86-64 only ([Installation](installation.md)).
+Not in version 1.1.0. Linux on x86-64 only ([Installation](installation.md)).
 
 ### What happens to my files when I upgrade?
 
