@@ -1,5 +1,4 @@
 """The Classic filter through the public API (C2, C12, C13), against the reference model."""
-import array
 import pathlib
 import sys
 
@@ -163,11 +162,11 @@ def test_update_refuses_one_string_or_bytes_object():
 
 def test_update_adds_the_keys_before_a_bad_one_then_raises():
     f = BloomFilter(1000)
-    with pytest.raises(TypeError, match="unsupported key type: float"):
+    with pytest.raises(TypeError, match="RBF_E_TYPE: unsupported key type: float"):
         f.update(["a", "b", 1.5, "c"])
     assert f.contains_many(["a", "b", "c"]) == [True, True, False]
     g = BloomFilter(1000)                                  # the same across a chunk boundary
-    with pytest.raises(TypeError, match="unsupported key type: NoneType"):
+    with pytest.raises(TypeError, match="RBF_E_TYPE: unsupported key type: NoneType"):
         g.update([*range(300), None, 999])
     assert g.contains_many(range(300)) == [True] * 300
     assert 999 not in g
@@ -205,7 +204,7 @@ def test_contains_many_returns_one_bool_per_key():
     assert f.contains_many(["a", "zz", 2, 3, b"c", "c"]) == [True, False, True, False, True, True]
     assert f.contains_many([]) == []
     assert f.contains_many(i for i in range(600)) == [i == 2 for i in range(600)]
-    with pytest.raises(TypeError, match="unsupported key type: float"):
+    with pytest.raises(TypeError, match="RBF_E_TYPE: unsupported key type: float"):
         f.contains_many(["a", 1.5])
 
 
@@ -222,10 +221,10 @@ def test_bad_keys_raise_and_change_nothing():
     f = BloomFilter(100)
     f.add("kept")
     before = f.to_bytes()
-    for bad, message in ((1.5, "unsupported key type: float"), (None, "unsupported key type: NoneType"),
-                         (("a",), "unsupported key type: tuple"),
-                         (array.array("i", [1]), "C-contiguous with one-byte items"),
-                         (memoryview(b"abcdef")[::2], "C-contiguous with one-byte items")):
+    for bad, message in ((1.5, "^RBF_E_TYPE: unsupported key type: float"),
+                         (None, "^RBF_E_TYPE: unsupported key type: NoneType"),
+                         (("a",), "^RBF_E_TYPE: unsupported key type: tuple"),
+                         (memoryview(b"abcdef")[::2], "^RBF_E_BUFFER: buffer keys must be C-contiguous$")):
         with pytest.raises(TypeError, match=message):
             f.add(bad)
         with pytest.raises(TypeError, match=message):
@@ -238,27 +237,27 @@ def test_bad_keys_raise_and_change_nothing():
 
 
 BAD_ARGUMENTS = [
-    ((0,), {}, ValueError, r"capacity must be between 1 and 2\*\*40"),
-    ((-1,), {}, ValueError, r"capacity must be between 1 and 2\*\*40"),
-    ((2**40 + 1,), {}, ValueError, r"capacity must be between 1 and 2\*\*40"),
-    ((2**70,), {}, ValueError, r"capacity must be between 1 and 2\*\*40"),
-    ((-2**70,), {}, ValueError, r"capacity must be between 1 and 2\*\*40"),
-    ((1000.0,), {}, TypeError, "capacity must be an int, not float"),
-    (("1000",), {}, TypeError, "capacity must be an int, not str"),
-    ((None,), {}, TypeError, "capacity must be an int, not NoneType"),
-    ((1000, 0.51), {}, ValueError, r"fpr must be between 2\*\*-30 and 0.5"),
-    ((1000, 0.0), {}, ValueError, r"fpr must be between 2\*\*-30 and 0.5"),
-    ((1000, 1e-10), {}, ValueError, r"fpr must be between 2\*\*-30 and 0.5"),
-    ((1000, -0.01), {}, ValueError, r"fpr must be between 2\*\*-30 and 0.5"),
-    ((1000, float("nan")), {}, ValueError, r"fpr must be between 2\*\*-30 and 0.5"),
-    ((1000, float("inf")), {}, ValueError, r"fpr must be between 2\*\*-30 and 0.5"),
-    ((1000, 1), {}, TypeError, "fpr must be a float, not int"),
-    ((1000, "0.01"), {}, TypeError, "fpr must be a float, not str"),
-    ((1000, None), {}, TypeError, "fpr must be a float, not NoneType"),
-    ((1000,), {"seed": -1}, ValueError, r"seed must be between 0 and 2\*\*64 - 1"),
-    ((1000,), {"seed": 2**64}, ValueError, r"seed must be between 0 and 2\*\*64 - 1"),
-    ((1000,), {"seed": 1.0}, TypeError, "seed must be an int, not float"),
-    ((1000,), {"seed": None}, TypeError, "seed must be an int, not NoneType"),
+    ((0,), {}, ValueError, r"RBF_E_CAPACITY: capacity must be between 1 and 2\*\*40"),
+    ((-1,), {}, ValueError, r"RBF_E_CAPACITY: capacity must be between 1 and 2\*\*40"),
+    ((2**40 + 1,), {}, ValueError, r"RBF_E_CAPACITY: capacity must be between 1 and 2\*\*40"),
+    ((2**70,), {}, ValueError, r"RBF_E_CAPACITY: capacity must be between 1 and 2\*\*40"),
+    ((-2**70,), {}, ValueError, r"RBF_E_CAPACITY: capacity must be between 1 and 2\*\*40"),
+    ((1000.0,), {}, TypeError, "RBF_E_TYPE: capacity must be an int, not float"),
+    (("1000",), {}, TypeError, "RBF_E_TYPE: capacity must be an int, not str"),
+    ((None,), {}, TypeError, "RBF_E_TYPE: capacity must be an int, not NoneType"),
+    ((1000, 0.51), {}, ValueError, r"RBF_E_FPR: fpr must be between 2\*\*-30 and 0.5"),
+    ((1000, 0.0), {}, ValueError, r"RBF_E_FPR: fpr must be between 2\*\*-30 and 0.5"),
+    ((1000, 1e-10), {}, ValueError, r"RBF_E_FPR: fpr must be between 2\*\*-30 and 0.5"),
+    ((1000, -0.01), {}, ValueError, r"RBF_E_FPR: fpr must be between 2\*\*-30 and 0.5"),
+    ((1000, float("nan")), {}, ValueError, r"RBF_E_FPR: fpr must be between 2\*\*-30 and 0.5"),
+    ((1000, float("inf")), {}, ValueError, r"RBF_E_FPR: fpr must be between 2\*\*-30 and 0.5"),
+    ((1000, 1), {}, TypeError, "RBF_E_TYPE: fpr must be a float, not int"),
+    ((1000, "0.01"), {}, TypeError, "RBF_E_TYPE: fpr must be a float, not str"),
+    ((1000, None), {}, TypeError, "RBF_E_TYPE: fpr must be a float, not NoneType"),
+    ((1000,), {"seed": -1}, ValueError, r"RBF_E_ARG: seed must be between 0 and 2\*\*64 - 1"),
+    ((1000,), {"seed": 2**64}, ValueError, r"RBF_E_ARG: seed must be between 0 and 2\*\*64 - 1"),
+    ((1000,), {"seed": 1.0}, TypeError, "RBF_E_TYPE: seed must be an int, not float"),
+    ((1000,), {"seed": None}, TypeError, "RBF_E_TYPE: seed must be an int, not NoneType"),
     ((), {}, TypeError, "capacity"),
     ((1000,), {"bogus": 1}, TypeError, "bogus"),
     ((1000, 0.01, 5), {}, TypeError, "positional"),

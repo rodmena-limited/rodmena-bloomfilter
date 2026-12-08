@@ -9,12 +9,14 @@ import sys
 
 import pytest
 
-from rodmena_bloomfilter import _ext
+from rodmena_bloomfilter import BufferContractError, _ext
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 pytestmark = pytest.mark.skipif(not _ext.build_info()["testing"],
                                 reason="NOT RUN: needs a dev build with test hooks (a release wheel has none)")
+
+DOMAIN_BYTES = 0
 
 CASES = [
     (b"abc", 0, b"abc"),
@@ -94,17 +96,27 @@ def test_strings_of_every_width_encode_like_utf8_across_the_stack_buffer_edge(ch
 
 @pytest.mark.parametrize("key", [1.5, None, (1, 2), [b"a"], object(), {1}, 1j])
 def test_unsupported_key_types_raise_type_error(key):
-    with pytest.raises(TypeError, match="unsupported key type"):
+    with pytest.raises(TypeError, match="RBF_E_TYPE: unsupported key type"):
         _ext._t_canonical(key)
-    with pytest.raises(TypeError, match="unsupported key type"):
+    with pytest.raises(TypeError, match="RBF_E_TYPE: unsupported key type"):
         _ext._t_hash_key(key)
 
 
-def test_multibyte_and_non_contiguous_buffers_raise_type_error():
-    for bad in (array.array("H", [1, 2]), array.array("d", [1.0]), memoryview(b"abcdef")[::2],
-                memoryview(b"abcdefgh").cast("I")):
-        with pytest.raises(TypeError, match="C-contiguous with one-byte items"):
+def test_a_buffer_of_wider_items_is_the_key_of_its_raw_bytes():
+    for typed in (array.array("H", [1, 2]), array.array("d", [1.0, -0.0]), memoryview(b"abcdefgh").cast("I"),
+                  array.array("q", [-1]), array.array("i")):
+        raw = bytes(memoryview(typed).cast("B"))
+        assert len(raw) == len(typed) * memoryview(typed).itemsize
+        assert _ext._t_canonical(typed) == (DOMAIN_BYTES, raw)
+        assert _ext._t_hash_key(typed, 7) == _ext._t_hash_key(raw, 7)
+
+
+def test_a_buffer_that_is_not_contiguous_is_refused_as_a_buffer_and_as_a_type_error():
+    for bad in (memoryview(b"abcdef")[::2], memoryview(b"abcdefgh").cast("I")[::-1]):
+        with pytest.raises(BufferContractError, match=r"^RBF_E_BUFFER: buffer keys must be C-contiguous$") as caught:
             _ext._t_canonical(bad)
+        assert isinstance(caught.value, TypeError) and isinstance(caught.value, BufferError)
+        assert caught.value.status == "RBF_E_BUFFER"
 
 
 @pytest.mark.parametrize("s,start", [("\ud800", 0), ("ab\udfffcd", 2), ("€" * 300 + "\udc00", 300),
@@ -126,7 +138,7 @@ def test_a_buffer_error_from_the_exporter_becomes_type_error():
         def __buffer__(self, flags):
             raise BufferError("no")
 
-    with pytest.raises(TypeError, match="C-contiguous with one-byte items"):
+    with pytest.raises(TypeError, match=r"^RBF_E_BUFFER: buffer keys must be C-contiguous$"):
         _ext._t_canonical(Refuses())
 
 

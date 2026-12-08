@@ -138,7 +138,7 @@ def test_close_disables_every_method_and_keeps_the_parameters(concurrent):
              f.clear, f.to_bytes, lambda: f.add_fixed(b"12345678", 8), lambda: f.contains_fixed(b"12345678", 8),
              lambda: f.count_fixed(b"12345678", 8), lambda: f.add(object()), lambda: f.add_fixed(b"123", 2)]
     for call in calls:
-        with pytest.raises(ValueError, match=r"^filter is closed$"):
+        with pytest.raises(ValueError, match=r"^RBF_E_CLOSED: filter is closed$"):
             call()
     assert (f.capacity, f.seed, f.num_bits, f.num_hashes, f.size_in_bytes) == (1000, 9, 14400, 10, 1800)
     assert f.fpr == 2.0 ** (-319 / 32)
@@ -157,7 +157,7 @@ def test_closing_inside_update_stops_it_at_the_chunk_boundary(concurrent):
         f.close()
         yield from range(600, 700)
 
-    with pytest.raises(ValueError, match=r"^filter is closed$"):
+    with pytest.raises(ValueError, match=r"^RBF_E_CLOSED: filter is closed$"):
         f.update(keys())
     # Keys are applied 256 at a time: two chunks were in before the filter was closed.
     assert reference.update(range(512)) == 512
@@ -188,7 +188,7 @@ def test_close_returns_only_after_writes_in_flight_have_finished():
         after_close = _ext._t_payload(f)
         thread.join(60)
         stable += _ext._t_payload(f) == after_close
-        interrupted += outcome == ["filter is closed"]
+        interrupted += outcome == ["RBF_E_CLOSED: filter is closed"]
     assert stable == 20            # nothing was written after close() had returned
     assert interrupted >= 10       # and the writer really was in flight when it was called
 
@@ -241,7 +241,7 @@ def test_clear_is_refused_on_a_concurrent_filter():
     f = BloomFilter(100, concurrent=True)
     f.add(b"key")
     before = f.to_bytes()
-    with pytest.raises(ValueError, match=r"^clear\(\) is not available on a concurrent filter$"):
+    with pytest.raises(ValueError, match=r"^RBF_E_MODE: clear\(\) is not available on a concurrent filter$"):
         f.clear()
     assert f.to_bytes() == before
     assert b"key" in f
@@ -253,7 +253,7 @@ def test_concurrent_is_a_keyword_only_bool_and_shows_in_repr():
     assert BloomFilter(10, concurrent=True).concurrent is True
     shown = repr(BloomFilter(10, 0.5, seed=3, concurrent=True))
     assert shown == "BloomFilter(capacity=10, fpr=0.5, seed=3, concurrent=True)"
-    with pytest.raises(TypeError, match=r"^concurrent must be a bool, not int$"):
+    with pytest.raises(TypeError, match=r"^RBF_E_TYPE: concurrent must be a bool, not int$"):
         BloomFilter(10, concurrent=1)
     with pytest.raises(TypeError):
         BloomFilter(10, 0.5, 0, True)
@@ -271,7 +271,7 @@ def test_from_bytes_takes_the_mode_of_the_new_filter():
     assert loaded.concurrent is True
     assert loaded.to_bytes() == data
     assert loaded.add(12345) is True
-    with pytest.raises(TypeError, match=r"^concurrent must be a bool, not str$"):
+    with pytest.raises(TypeError, match=r"^RBF_E_TYPE: concurrent must be a bool, not str$"):
         BloomFilter.from_bytes(data, concurrent="yes")
 
 

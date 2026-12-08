@@ -110,7 +110,7 @@ def test_from_bytes_reads_any_bytes_like_object():
     padded = memoryview(b"xx" + GOLDEN + b"yy")[2:-2]
     assert BloomFilter.from_bytes(padded).to_bytes() == GOLDEN
     for bad in ("text", None, 5, [1, 2]):
-        with pytest.raises(TypeError, match="bytes-like object"):
+        with pytest.raises(TypeError, match=r"^RBF_E_TYPE: data must be a C-contiguous buffer, not "):
             BloomFilter.from_bytes(bad)
 
 
@@ -174,13 +174,13 @@ SEALED_BAD_FIELDS = [
 @pytest.mark.parametrize("offset, fmt, value", SEALED_BAD_FIELDS)
 def test_bad_fields_under_valid_checksums_are_rejected(offset, fmt, value):
     forged = sealed(GOLDEN, offset, fmt, value)
-    with pytest.raises(CorruptFilterError, match="header fields are inconsistent"):
+    with pytest.raises(CorruptFilterError, match="RBF_E_FIELD: header fields are inconsistent"):
         BloomFilter.from_bytes(forged)
     assert BloomFilter.from_bytes(sealed(GOLDEN)).to_bytes() == GOLDEN     # control: sealing itself is sound
 
 
 def test_a_newer_format_version_is_reported_as_such_not_as_corruption():
-    with pytest.raises(ValueError, match="format version 2 is not supported") as caught:
+    with pytest.raises(ValueError, match="RBF_E_VERSION: format version 2 is not supported") as caught:
         BloomFilter.from_bytes(sealed(GOLDEN, 8, "<H", 2))
     assert type(caught.value) is ValueError
 

@@ -72,7 +72,7 @@ def test_a_file_backed_filter_is_copied_into_memory_and_is_not_pickled(cls, tmp_
         twin = handle.copy()
         assert type(twin) is cls and twin.to_bytes() == filled(cls).to_bytes() and twin.readonly is False
         assert twin.add("only in the copy") is True and "only in the copy" not in handle
-        with pytest.raises(TypeError, match=r"^a file-backed filter cannot be pickled") as caught:
+        with pytest.raises(TypeError, match=r"^RBF_E_TYPE: a file-backed filter cannot be pickled") as caught:
             pickle.dumps(handle)
         assert type(caught.value) is TypeError
     f.close()
@@ -86,7 +86,7 @@ def test_a_closed_filter_is_neither_copied_nor_pickled(cls):
     f = filled(cls)
     f.close()
     for attempt in (f.copy, lambda: copy.copy(f), lambda: copy.deepcopy(f), lambda: pickle.dumps(f)):
-        with pytest.raises(ValueError, match=r"^filter is closed$"):
+        with pytest.raises(ValueError, match=r"^RBF_E_CLOSED: filter is closed$"):
             attempt()
 
 
@@ -103,10 +103,11 @@ def test_what_a_pickle_names_rebuilds_our_classes_from_intact_snapshots_and_noth
     with pytest.raises(CorruptFilterError):
         pickle.loads(pickle.dumps(f).replace(f.to_bytes(), bytes(damaged)))
     other = next(c for c in CLASSES if c is not cls)
-    with pytest.raises(ValueError, match=r"^this snapshot holds a "):
+    with pytest.raises(ValueError, match=r"^RBF_E_KIND: this snapshot holds a "):
         _ext._unpickle(other, f.to_bytes(), False)         # the class a pickle names must be the snapshot's
     for not_ours in (dict, object, bytes, 5, None):
-        with pytest.raises(TypeError, match=r"^_unpickle\(\) rebuilds the filter classes of this library only"):
+        with pytest.raises(TypeError,
+                           match=r"^RBF_E_TYPE: _unpickle\(\) rebuilds the filter classes of this library only"):
             _ext._unpickle(not_ours, f.to_bytes(), False)
     with pytest.raises(TypeError):
         _ext._unpickle(cls, f.to_bytes(), "yes")           # the mode is a bool

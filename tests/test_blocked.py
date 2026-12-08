@@ -98,7 +98,7 @@ BAD_RATES = [0.5, 0.1, 0.064, gen_sizing.grid_double(127), 2.0**-31, 0.0, -0.01,
 
 @pytest.mark.parametrize("fpr", BAD_RATES)
 def test_rates_outside_the_blocked_range_are_refused(fpr):
-    with pytest.raises(ValueError, match=r"^fpr must be between 2\*\*-30 and 2\*\*-4$"):
+    with pytest.raises(ValueError, match=r"^RBF_E_FPR: fpr must be between 2\*\*-30 and 2\*\*-4$"):
         BlockedBloomFilter(100, fpr)
 
 
@@ -106,13 +106,13 @@ def test_the_ends_of_the_range_are_accepted_and_other_arguments_checked_as_for_b
     assert BlockedBloomFilter(100, 2.0**-4).fpr == 0.0625
     assert BlockedBloomFilter(100, 2.0**-30).fpr == 2.0**-30
     assert BlockedBloomFilter(2, fpr=0.0626).fpr == 0.0625       # rounds down to the grid, like every request
-    with pytest.raises(ValueError, match=r"^capacity must be between 1 and 2\*\*40$"):
+    with pytest.raises(ValueError, match=r"^RBF_E_CAPACITY: capacity must be between 1 and 2\*\*40$"):
         BlockedBloomFilter(0)
-    with pytest.raises(TypeError, match=r"^capacity must be an int, not float$"):
+    with pytest.raises(TypeError, match=r"^RBF_E_TYPE: capacity must be an int, not float$"):
         BlockedBloomFilter(10.0)
-    with pytest.raises(TypeError, match=r"^concurrent must be a bool, not int$"):
+    with pytest.raises(TypeError, match=r"^RBF_E_TYPE: concurrent must be a bool, not int$"):
         BlockedBloomFilter(10, concurrent=1)
-    with pytest.raises(ValueError, match=r"^seed must be between 0 and 2\*\*64 - 1$"):
+    with pytest.raises(ValueError, match=r"^RBF_E_ARG: seed must be between 0 and 2\*\*64 - 1$"):
         BlockedBloomFilter(10, seed=-1)
     with pytest.raises(TypeError, match="BlockedBloomFilter"):
         BlockedBloomFilter()
@@ -239,13 +239,14 @@ def test_from_bytes_restores_an_equal_filter_and_refuses_the_other_kind():
     assert g.to_bytes() == data
     assert (g.capacity, g.fpr, g.seed, g.num_bits, g.num_hashes) == (2000, 2.0**-15, 8, f.num_bits, 16)
     assert all(g.contains_many(mixed_keys(2000)))
-    with pytest.raises(ValueError, match=r"^this snapshot holds a BlockedBloomFilter; load it with "
+    with pytest.raises(ValueError, match=r"^RBF_E_KIND: this snapshot holds a BlockedBloomFilter; load it with "
                                          r"BlockedBloomFilter\.from_bytes\(\)$") as caught:
         BloomFilter.from_bytes(data)
     assert type(caught.value) is ValueError               # a different kind is not damage
     classic = BloomFilter(2000, 2.0**-15, seed=8).to_bytes()
     with pytest.raises(ValueError,
-                       match=r"^this snapshot holds a BloomFilter; load it with BloomFilter\.from_bytes\(\)$"):
+                       match=r"^RBF_E_KIND: this snapshot holds a BloomFilter; load it with "
+                             r"BloomFilter\.from_bytes\(\)$"):
         BlockedBloomFilter.from_bytes(classic)
 
 
@@ -279,7 +280,7 @@ def test_damaged_and_forged_blocked_snapshots_are_rejected():
     forged = [(13, "<B", 1), (13, "<B", 3), (32, "<Q", blocks + 1), (32, "<Q", blocks * 512), (40, "<Q", blocks * 8),
               (14, "<H", 127), (24, "<Q", 701 * 1000), (10, "<B", 3), (10, "<B", 1)]
     for offset, fmt, value in forged:
-        with pytest.raises(CorruptFilterError, match=r"^header fields are inconsistent$"):
+        with pytest.raises(CorruptFilterError, match=r"^RBF_E_FIELD: header fields are inconsistent$"):
             BlockedBloomFilter.from_bytes(sealed(data, offset, fmt, value))
     assert BlockedBloomFilter.from_bytes(sealed(data, 16, "<Q", 5)).seed == 5      # control: a valid change loads
 
@@ -333,7 +334,7 @@ def test_four_threads_adding_disjoint_keys_equal_one_thread(method, concurrent):
 def test_close_and_clear_follow_the_rules_of_bloomfilter():
     f = BlockedBloomFilter(100, concurrent=True)
     f.add(b"key")
-    with pytest.raises(ValueError, match=r"^clear\(\) is not available on a concurrent filter$"):
+    with pytest.raises(ValueError, match=r"^RBF_E_MODE: clear\(\) is not available on a concurrent filter$"):
         f.clear()
     assert b"key" in f
     f.close()
@@ -341,6 +342,6 @@ def test_close_and_clear_follow_the_rules_of_bloomfilter():
     assert repr(f) == f"<closed BlockedBloomFilter(capacity=100, fpr={GRID_213!r}, seed=0, concurrent=True)>"
     for call in (lambda: f.add(b"x"), lambda: b"key" in f, lambda: f.update([1]), lambda: f.contains_many([1]),
                  f.to_bytes, lambda: f.add_fixed(b"12345678", 8), lambda: f.count_fixed(b"12345678", 8)):
-        with pytest.raises(ValueError, match=r"^filter is closed$"):
+        with pytest.raises(ValueError, match=r"^RBF_E_CLOSED: filter is closed$"):
             call()
     assert (f.capacity, f.num_bits, f.num_hashes) == (100, 1024, 8)

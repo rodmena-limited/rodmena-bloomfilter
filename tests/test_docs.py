@@ -2,7 +2,6 @@
 names every public member, its figures are the library's and the benchmark files', and the tool
 that publishes it does what it says.
 """
-import array
 import doctest
 import json
 import os
@@ -104,11 +103,12 @@ def test_the_reference_names_every_public_member():
     for gone in ("num_hashes", "concurrent", "readonly", "flush", "create", "open", "__or__"):  # "has no ..."
         assert not hasattr(ScalableBloomFilter(10), gone), gone
     exceptions = section(page, "Exceptions")
-    for name in ("CorruptFilterError", "ReadOnlyError", "LockedError"):
+    for name in ("CorruptFilterError", "ReadOnlyError", "LockedError", "BufferContractError", "FilterStateError"):
         assert name in exceptions and name in rodmena_bloomfilter.__all__
     assert set(rodmena_bloomfilter.__all__) - {"__version__"} == {
         "BloomFilter", "BlockedBloomFilter", "CountingBloomFilter", "ScalableBloomFilter",
-        "CorruptFilterError", "ReadOnlyError", "LockedError", "WIRE_VERSION"}
+        "CorruptFilterError", "ReadOnlyError", "LockedError", "BufferContractError", "FilterStateError",
+        "WIRE_VERSION"}
     assert all(f"## {name}" in page for name in ("BloomFilter", "BlockedBloomFilter", "CountingBloomFilter",
                                                  "ScalableBloomFilter"))
 
@@ -135,7 +135,7 @@ def test_the_error_messages_on_the_troubleshooting_page_are_the_ones_the_library
         lambda: BloomFilter(0), lambda: BloomFilter(1.0), lambda: BloomFilter(10, 0.9),
         lambda: BlockedBloomFilter(10, 0.1), lambda: BloomFilter(10, 1), lambda: BloomFilter(10, seed=-1),
         lambda: BloomFilter(10, concurrent=1), lambda: ScalableBloomFilter(10, kind="x"),
-        lambda: BloomFilter(10).add(1.5), lambda: BloomFilter(10).add(array.array("q", [1])),
+        lambda: BloomFilter(10).add(1.5), lambda: BloomFilter(10).add(memoryview(b"abcdef")[::2]),
         lambda: BloomFilter(10).update("abc"), lambda: BloomFilter(10).add_fixed(bytes(4000), 3),
         lambda: BloomFilter(10).add_fixed(bytes(8), 4, domain="int"), lambda: closed.add(1),
         lambda: reader.add(1), lambda: BloomFilter(10, concurrent=True).clear(),
@@ -145,13 +145,15 @@ def test_the_error_messages_on_the_troubleshooting_page_are_the_ones_the_library
     for call in raised:
         text = message_of(call)
         assert f"`{text}" in page, text                              # the row begins with exactly this text
-    differ = "ValueError: the filters differ in size, number of hashes or seed"     # the page gives its first half
+    differ = "ValueError: RBF_E_MISMATCH: the filters differ in size, number of hashes or seed"   # its first half
     assert message_of(lambda: BloomFilter(100) | BloomFilter(200)).startswith(differ) and f"`{differ}`" in page
     assert message_of(lambda: BloomFilter.open(live)).startswith("LockedError: [Errno 11] another writer has the")
     assert "`LockedError: another writer has the filter open`" in page
-    assert message_of(lambda: pickle.dumps(writer)).startswith("TypeError: a file-backed filter cannot be pickled")
-    assert "`TypeError: a file-backed filter cannot be pickled`" in page
-    assert "a file-backed filter cannot be used in a forked child; open the file again" in page   # tested in test_files
+    pickled = "TypeError: RBF_E_TYPE: a file-backed filter cannot be pickled"
+    assert message_of(lambda: pickle.dumps(writer)).startswith(pickled) and f"`{pickled}`" in page
+    forked = ("FilterStateError: RBF_E_FORKED: a file-backed filter cannot be used in a forked child; "
+              "open the file again")
+    assert f"`{forked}`" in page                           # raised in a child process: tests/test_status.py
     writer.close()
 
 

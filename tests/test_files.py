@@ -71,17 +71,17 @@ def test_create_takes_the_arguments_of_the_constructor_and_refuses_bad_ones(tmp_
     assert BloomFilter.create(os.fsencode(tmp_path / "b"), capacity=10, fpr=0.25, seed=3, concurrent=True).seed == 3
     assert BlockedBloomFilter.create(tmp_path / "c", 10, 0.0625).fpr == 0.0625
     assert sorted(os.listdir(tmp_path)) == ["a", "b", "c"]
-    bad = [((tmp_path / "x", 0), {}, ValueError, r"^capacity must be between 1 and 2\*\*40$"),
-           ((tmp_path / "x", 10.0), {}, TypeError, r"^capacity must be an int, not float$"),
-           ((tmp_path / "x", 10, 0.9), {}, ValueError, r"^fpr must be between 2\*\*-30 and 0\.5$"),
-           ((tmp_path / "x", 10), {"seed": -1}, ValueError, r"^seed must be between 0 and 2\*\*64 - 1$"),
-           ((tmp_path / "x", 10), {"concurrent": 1}, TypeError, r"^concurrent must be a bool, not int$"),
+    bad = [((tmp_path / "x", 0), {}, ValueError, r"^RBF_E_CAPACITY: capacity must be between 1 and 2\*\*40$"),
+           ((tmp_path / "x", 10.0), {}, TypeError, r"^RBF_E_TYPE: capacity must be an int, not float$"),
+           ((tmp_path / "x", 10, 0.9), {}, ValueError, r"^RBF_E_FPR: fpr must be between 2\*\*-30 and 0\.5$"),
+           ((tmp_path / "x", 10), {"seed": -1}, ValueError, r"^RBF_E_ARG: seed must be between 0 and 2\*\*64 - 1$"),
+           ((tmp_path / "x", 10), {"concurrent": 1}, TypeError, r"^RBF_E_TYPE: concurrent must be a bool, not int$"),
            ((7, 10), {}, TypeError, "str, bytes or os.PathLike"),
            ((tmp_path / "x",), {}, TypeError, "create")]
     for args, kwargs, error, message in bad:
         with pytest.raises(error, match=message):
             BloomFilter.create(*args, **kwargs)
-    with pytest.raises(ValueError, match=r"^fpr must be between 2\*\*-30 and 2\*\*-4$"):
+    with pytest.raises(ValueError, match=r"^RBF_E_FPR: fpr must be between 2\*\*-30 and 2\*\*-4$"):
         BlockedBloomFilter.create(tmp_path / "x", 10, 0.5)
     assert sorted(os.listdir(tmp_path)) == ["a", "b", "c"]      # a refused request creates nothing
 
@@ -139,8 +139,8 @@ def test_open_arguments(tmp_path):
     assert (f.readonly, f.concurrent) == (False, True)
     f.close()
     assert BloomFilter.open(path, readonly=True).readonly is True
-    for kwargs, message in (({"readonly": 1}, r"^readonly must be a bool, not int$"),
-                            ({"concurrent": "yes"}, r"^concurrent must be a bool, not str$")):
+    for kwargs, message in (({"readonly": 1}, r"^RBF_E_TYPE: readonly must be a bool, not int$"),
+                            ({"concurrent": "yes"}, r"^RBF_E_TYPE: concurrent must be a bool, not str$")):
         with pytest.raises(TypeError, match=message):
             BloomFilter.open(path, **kwargs)
     with pytest.raises(TypeError):
@@ -170,25 +170,26 @@ def test_open_rejects_what_is_not_an_intact_live_file_of_the_class(cls, readonly
         assert type(caught.value) is error
         assert filekit.open_fds() == fds and filekit.unlocked(bad)
 
-    refused(snapshot, ValueError, r"^this file is a snapshot, not a live filter file; read it with load\(\)$")
+    refused(snapshot, ValueError, r"^RBF_E_FILETYPE: this file is a snapshot, not a live filter "
+                                  r"file; read it with load\(\)$")
     for content in (b"", data[:127]):
-        refused(content, CorruptFilterError, r"^file is shorter than a header$")
+        refused(content, CorruptFilterError, r"^RBF_E_SHORT: file is shorter than a header$")
     for content in (data[:128], data[:-1], data + b"\0", data + bytes(8)):
-        refused(content, CorruptFilterError, r"^file length does not match its header$")
-    refused(b"X" + data[1:], CorruptFilterError, r"^not a rodmena_bloomfilter file \(bad magic\)$")
+        refused(content, CorruptFilterError, r"^RBF_E_LENGTH: file length does not match its header$")
+    refused(b"X" + data[1:], CorruptFilterError, r"^RBF_E_MAGIC: not a rodmena_bloomfilter file \(bad magic\)$")
     for bit in range(64, 128 * 8, 53):
         flipped = bytearray(data)
         flipped[bit // 8] ^= 1 << (bit % 8)
-        refused(bytes(flipped), CorruptFilterError, r"^header checksum mismatch$")
+        refused(bytes(flipped), CorruptFilterError, r"^RBF_E_CHECKSUM: header checksum mismatch$")
     units = header_of(data)["units"]
     for offset, fmt, value in ((32, "<Q", units + 1), (40, "<Q", len(data) - 128 + 8), (14, "<H", 31), (10, "<B", 9)):
-        refused(sealed(data, offset, fmt, value), CorruptFilterError, r"^header fields are inconsistent$")
-    refused(sealed(data, 8, "<H", 2), ValueError, r"^format version 2 is not supported by this release$")
+        refused(sealed(data, offset, fmt, value), CorruptFilterError, r"^RBF_E_FIELD: header fields are inconsistent$")
+    refused(sealed(data, 8, "<H", 2), ValueError, r"^RBF_E_VERSION: format version 2 is not supported by this release$")
     other = OTHER[cls].create(tmp_path / "other", 700, 2.0**-10)
     other.close()
     name = OTHER[cls].__name__
     refused(filekit.read(tmp_path / "other"), ValueError,
-            rf"^this file holds a {name}; open it with {name}\.open\(\)$")
+            rf"^RBF_E_KIND: this file holds a {name}; open it with {name}\.open\(\)$")
     bad.write_bytes(data)                             # control: the untouched bytes do open
     assert cls.open(bad, readonly=readonly).count_fixed(ints(0, 700), 8, domain="int") == 700
 
@@ -207,7 +208,7 @@ def test_a_read_only_handle_reads_and_refuses_every_change(cls, tmp_path):
     changes = (lambda: r.add(10**9), lambda: r.update([10**9]), lambda: r.add_fixed(ints(10**9, 1), 8, domain="int"),
                r.clear)
     for change in changes:
-        with pytest.raises(ReadOnlyError, match=r"^filter is read-only$") as caught:
+        with pytest.raises(ReadOnlyError, match=r"^RBF_E_READONLY: filter is read-only$") as caught:
             change()
         assert type(caught.value) is ReadOnlyError and isinstance(caught.value, ValueError)
     assert 10**9 not in r
@@ -265,7 +266,7 @@ def test_close_and_destruction_release_the_descriptor_and_closed_handles_refuse_
     assert f.close() is None                          # twice is fine
     for call in (lambda: f.add(b"x"), lambda: b"key" in f, lambda: f.update([1]), f.to_bytes, f.flush,
                  lambda: f.count_fixed(ints(0, 1), 8)):
-        with pytest.raises(ValueError, match=r"^filter is closed$"):
+        with pytest.raises(ValueError, match=r"^RBF_E_CLOSED: filter is closed$"):
             call()
     assert (f.capacity, f.readonly) == (1000, False)
     g = cls.open(path)
@@ -282,7 +283,7 @@ def test_flush_on_a_heap_filter_does_nothing():
     f.add(1)
     assert f.flush() is None and 1 in f
     f.close()
-    with pytest.raises(ValueError, match=r"^filter is closed$"):
+    with pytest.raises(ValueError, match=r"^RBF_E_CLOSED: filter is closed$"):
         f.flush()
 
 
@@ -417,7 +418,7 @@ def test_closing_a_file_backed_filter_under_writers_stops_them_cleanly(tmp_path)
     assert filekit.unlocked(path)
     for t in threads:
         t.join(60)
-    assert stopped == ["filter is closed"] * 3
+    assert stopped == ["RBF_E_CLOSED: filter is closed"] * 3
     g = BloomFilter.open(path)                            # the file is whole and can be taken at once
     assert g.count_fixed(block[:8000], 8, domain="int") == 1000
 

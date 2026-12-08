@@ -25,12 +25,14 @@ needs_hooks = pytest.mark.skipif(not HOOKS,
                                  reason="NOT RUN: needs a dev build with test hooks (a release wheel has none)")
 CLASSES = (BloomFilter, BlockedBloomFilter, CountingBloomFilter)
 BOTH = pytest.mark.parametrize("cls", CLASSES, ids=["classic", "blocked", "counting"])   # every class, since M7
-FIELDS_WRONG = "header fields are inconsistent"
+FIELDS_WRONG = "RBF_E_FIELD: header fields are inconsistent"
+CHECKSUM_WRONG = "RBF_E_CHECKSUM: header checksum mismatch"
 # What each reader says when: the magic is wrong / there is no whole header / the length is wrong.
-SNAPSHOT_WORDS = ("not a rodmena_bloomfilter snapshot (bad magic)", "snapshot is shorter than a header",
-                  "snapshot is truncated or has extra bytes")
-FILE_WORDS = ("not a rodmena_bloomfilter file (bad magic)", "file is shorter than a header",
-              "file length does not match its header")
+SNAPSHOT_WORDS = ("RBF_E_MAGIC: not a rodmena_bloomfilter snapshot (bad magic)",
+                  "RBF_E_SHORT: snapshot is shorter than a header",
+                  "RBF_E_LENGTH: snapshot is truncated or has extra bytes")
+FILE_WORDS = ("RBF_E_MAGIC: not a rodmena_bloomfilter file (bad magic)", "RBF_E_SHORT: file is shorter than a header",
+              "RBF_E_LENGTH: file length does not match its header")
 # offset and struct format of every header field (SPEC 4)
 AT = {"version": (8, "<H"), "kind": (10, "B"), "scheme": (11, "B"), "file_type": (12, "B"), "k": (13, "B"),
       "grid": (14, "<H"), "seed": (16, "<Q"), "capacity": (24, "<Q"), "units": (32, "<Q"),
@@ -105,10 +107,10 @@ def refusal(image, base, words, payload_is_summed):
     if image[:8] != decoder.MAGIC:
         return magic
     if image[:128] != base[:128]:
-        return "header checksum mismatch"
+        return "RBF_E_CHECKSUM: header checksum mismatch"
     if len(image) != len(base):
         return length
-    return "payload checksum mismatch" if payload_is_summed and image != base else None
+    return "RBF_E_PAYLOAD: payload checksum mismatch" if payload_is_summed and image != base else None
 
 
 def outcome(call):
@@ -168,7 +170,7 @@ def test_bytes_that_were_never_a_filter_are_corrupt_to_every_reader(cls, box, ju
                                     (lambda: cls.load(box / "junk"), SNAPSHOT_WORDS),
                                     (lambda: cls.open(box / "junk"), FILE_WORDS),
                                     (lambda: cls.open(box / "junk", readonly=True), FILE_WORDS)):
-        want = short if len(junk) < 128 else magic if junk[:8] != decoder.MAGIC else "header checksum mismatch"
+        want = short if len(junk) < 128 else magic if junk[:8] != decoder.MAGIC else CHECKSUM_WRONG
         assert outcome(read) == (CorruptFilterError, want)
     assert fds() == before and filekit.unlocked(box / "junk") and filekit.read(box / "junk") == junk
 
@@ -209,7 +211,7 @@ def sealed_verdict(base, image, wrong_type):
     the checks of H3."""
     was, now = decoder.decode(base), decoder.decode(image)
     if now["version"] != 1:
-        return {(ValueError, f"format version {now['version']} is not supported by this release")}
+        return {(ValueError, f"RBF_E_VERSION: format version {now['version']} is not supported by this release")}
     changed = {name for name in decoder.FIELDS if was[name] != now[name]} - {"header_sum"}
     same_type = now["file_type"] == was["file_type"]
     if changed <= {"seed"}:
@@ -238,9 +240,9 @@ def test_a_sealed_snapshot_with_edited_fields_is_refused_or_is_the_one_encoding(
     (box / "sealed").write_bytes(image)
     payload = len(image) - 136
     for read, wrong_type, scratch in (
-            (lambda: cls.from_bytes(image), "this is a live filter file, not a snapshot", 0),
+            (lambda: cls.from_bytes(image), "RBF_E_FILETYPE: this is a live filter file, not a snapshot", 0),
             (lambda: cls.load(box / "sealed"),
-             "this file is a live filter file, not a snapshot; open it with open()", 2)):
+             "RBF_E_FILETYPE: this file is a live filter file, not a snapshot; open it with open()", 2)):
         want = sealed_verdict(base, image, wrong_type)
         if HOOKS:
             _ext._t_sys_reset_stats()
@@ -264,7 +266,8 @@ def test_a_sealed_live_file_with_edited_fields_is_refused_or_is_what_create_writ
     image = resealed(base, changes, reserved, False)
     path = box / "sealed-live"
     path.write_bytes(image)
-    want = sealed_verdict(base, image, "this file is a snapshot, not a live filter file; read it with load()")
+    want = sealed_verdict(base, image,
+                          "RBF_E_FILETYPE: this file is a snapshot, not a live filter file; read it with load()")
     before = fds()
     if HOOKS:
         _ext._t_sys_reset_stats()

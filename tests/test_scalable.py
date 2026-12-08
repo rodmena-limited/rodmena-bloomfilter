@@ -34,7 +34,7 @@ needs_hooks = pytest.mark.skipif(not HOOKS,
 KINDS = pytest.mark.parametrize("kind", ["classic", "blocked"])
 GOLDEN = ROOT / "tests" / "fixtures" / "scalable_golden.bin"
 SEED = 0x1122334455667788
-STAGES_WRONG = "the stages are not those of a filter"
+STAGES_WRONG = "RBF_E_FIELD: the stages are not those of a filter"
 
 
 def ints(start, n):
@@ -69,15 +69,15 @@ def test_arguments_and_properties_of_a_new_filter():
 
 
 @pytest.mark.parametrize(("args", "kwargs", "error", "message"), [
-    ((0,), {}, ValueError, r"^initial_capacity must be between 1 and 2\*\*40$"),
-    ((2**40 + 1,), {}, ValueError, r"^initial_capacity must be between 1 and 2\*\*40$"),
-    ((10.0,), {}, TypeError, r"^initial_capacity must be an int, not float$"),
-    ((10, 0.6), {}, ValueError, r"^fpr must be between 2\*\*-30 and 0\.5$"),
-    ((10, 0.1), {"kind": "blocked"}, ValueError, r"^fpr must be between 2\*\*-30 and 2\*\*-4$"),
-    ((10, 1), {}, TypeError, r"^fpr must be a float, not int$"),
-    ((10,), {"seed": -1}, ValueError, r"^seed must be between 0 and 2\*\*64 - 1$"),
-    ((10,), {"kind": "counting"}, ValueError, r"^kind must be 'classic' or 'blocked'$"),
-    ((10,), {"kind": 1}, TypeError, r"^kind must be a str, not int$"),
+    ((0,), {}, ValueError, r"^RBF_E_CAPACITY: initial_capacity must be between 1 and 2\*\*40$"),
+    ((2**40 + 1,), {}, ValueError, r"^RBF_E_CAPACITY: initial_capacity must be between 1 and 2\*\*40$"),
+    ((10.0,), {}, TypeError, r"^RBF_E_TYPE: initial_capacity must be an int, not float$"),
+    ((10, 0.6), {}, ValueError, r"^RBF_E_FPR: fpr must be between 2\*\*-30 and 0\.5$"),
+    ((10, 0.1), {"kind": "blocked"}, ValueError, r"^RBF_E_FPR: fpr must be between 2\*\*-30 and 2\*\*-4$"),
+    ((10, 1), {}, TypeError, r"^RBF_E_TYPE: fpr must be a float, not int$"),
+    ((10,), {"seed": -1}, ValueError, r"^RBF_E_ARG: seed must be between 0 and 2\*\*64 - 1$"),
+    ((10,), {"kind": "counting"}, ValueError, r"^RBF_E_ARG: kind must be 'classic' or 'blocked'$"),
+    ((10,), {"kind": 1}, TypeError, r"^RBF_E_TYPE: kind must be a str, not int$"),
     ((10,), {"concurrent": False}, TypeError, r"concurrent"),
     ((), {}, TypeError, r"initial_capacity"),
 ])
@@ -204,7 +204,7 @@ def test_a_filter_that_cannot_grow_any_further_raises_overflowerror_and_keeps_an
     assert f.update(range(5)) == 5
     _ext._t_scalable_exhaust(f)                            # as if stage 0 were full and stage 1 beyond 2**40 keys
     for attempt in (lambda: f.add("new"), lambda: f.update(["new"]), lambda: f.add_fixed(b"new!", 4)):
-        with pytest.raises(OverflowError, match=r"^the filter cannot grow any further") as caught:
+        with pytest.raises(OverflowError, match=r"^RBF_E_FULL: the filter cannot grow any further") as caught:
             attempt()
         assert type(caught.value) is OverflowError
     assert f.num_stages == 1 and "new" not in f and b"new!" not in f
@@ -273,30 +273,35 @@ def test_the_classes_refuse_each_other_and_damage_is_reported(tmp_path):
     data = f.to_bytes()
     f.save(tmp_path / "snap")
     for other in (BloomFilter, BlockedBloomFilter, CountingBloomFilter):
-        with pytest.raises(ValueError, match=r"^this snapshot holds a ScalableBloomFilter; load it with "
+        with pytest.raises(ValueError, match=r"^RBF_E_KIND: this snapshot holds a ScalableBloomFilter; load it with "
                                              r"ScalableBloomFilter\.from_bytes\(\)$") as caught:
             other.from_bytes(data)
         assert type(caught.value) is ValueError
-        with pytest.raises(ValueError, match=r"^this snapshot holds a ScalableBloomFilter; load it with "
+        with pytest.raises(ValueError, match=r"^RBF_E_KIND: this snapshot holds a ScalableBloomFilter; load it with "
                                              r"ScalableBloomFilter\.load\(\)$"):
             other.load(tmp_path / "snap")
         name = other.__name__
         plain = other(100, 0.01)
         plain.save(tmp_path / "plain")
-        with pytest.raises(ValueError, match=rf"^this snapshot holds a {name}; load it with {name}\.from_bytes\(\)$"):
+        with pytest.raises(ValueError,
+                           match=rf"^RBF_E_KIND: this snapshot holds a {name}; load it with {name}\.from_bytes\(\)$"):
             ScalableBloomFilter.from_bytes(plain.to_bytes())
-        with pytest.raises(ValueError, match=rf"^this snapshot holds a {name}; load it with {name}\.load\(\)$"):
+        with pytest.raises(ValueError,
+                           match=rf"^RBF_E_KIND: this snapshot holds a {name}; load it with {name}\.load\(\)$"):
             ScalableBloomFilter.load(tmp_path / "plain")
     BloomFilter.create(tmp_path / "live", 100).close()
-    with pytest.raises(ValueError, match=r"^this file is a live filter file, not a snapshot; open it with open\(\)$"):
+    with pytest.raises(ValueError,
+                       match=r"^RBF_E_FILETYPE: this file is a live filter file, not a snapshot; "
+                             r"open it with open\(\)$"):
         ScalableBloomFilter.load(tmp_path / "live")
     with pytest.raises(FileNotFoundError):
         ScalableBloomFilter.load(tmp_path / "missing")
     for bit in range(0, len(data) * 8, 211):               # a flipped bit anywhere: header, counts, stages, checksums
         flipped = bytearray(data)
         flipped[bit // 8] ^= 1 << (bit % 8)
-        want = ("not a rodmena_bloomfilter snapshot (bad magic)" if bit < 64 else
-                "header checksum mismatch" if bit < 1024 else "payload checksum mismatch")
+        want = ("RBF_E_MAGIC: not a rodmena_bloomfilter snapshot (bad magic)" if bit < 64 else
+                "RBF_E_CHECKSUM: header checksum mismatch" if bit < 1024 else
+                "RBF_E_PAYLOAD: payload checksum mismatch")
         (tmp_path / "flipped").write_bytes(flipped)
         for read in (lambda flipped=flipped: ScalableBloomFilter.from_bytes(bytes(flipped)),
                      lambda: ScalableBloomFilter.load(tmp_path / "flipped")):
@@ -361,7 +366,7 @@ def test_clear_leaves_one_empty_stage_and_close_stops_everything(tmp_path):
     for call in (lambda: f.add(1), lambda: 1 in f, lambda: f.update([1]), lambda: f.contains_many([1]), f.clear,
                  f.to_bytes, lambda: f.save(tmp_path / "x"), lambda: f.add_fixed(b"ab", 2),
                  lambda: f.count_fixed(b"ab", 2), lambda: f.contains_fixed(b"ab", 2)):
-        with pytest.raises(ValueError, match=r"^filter is closed$"):
+        with pytest.raises(ValueError, match=r"^RBF_E_CLOSED: filter is closed$"):
             call()
     assert list(tmp_path.iterdir()) == []
 
@@ -376,9 +381,9 @@ def test_keys_and_arguments_are_checked_as_for_the_other_classes():
             f.contains_many([bad])
     with pytest.raises(TypeError, match=r"takes an iterable of keys, not one key"):
         f.update("abc")
-    with pytest.raises(ValueError, match=r"^domain 'int' needs itemsize 8$"):
+    with pytest.raises(ValueError, match=r"^RBF_E_ARG: domain 'int' needs itemsize 8$"):
         f.add_fixed(b"abcd", 4, domain="int")
-    with pytest.raises(ValueError, match=r"^data length 5 is not a multiple of itemsize 2$"):
+    with pytest.raises(ValueError, match=r"^RBF_E_ARG: data length 5 is not a multiple of itemsize 2$"):
         f.count_fixed(b"abcde", 2)
     with pytest.raises(TypeError):
         f.update([1, 2.5])                                 # the keys before the bad one are in

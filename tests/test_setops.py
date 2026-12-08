@@ -11,6 +11,7 @@ from rodmena_bloomfilter import (
     BlockedBloomFilter,
     BloomFilter,
     CountingBloomFilter,
+    FilterStateError,
     ReadOnlyError,
     ScalableBloomFilter,
 )
@@ -84,11 +85,12 @@ def test_filters_that_cannot_be_combined_are_refused_and_nothing_changes(cls, tm
     assert (near.num_bits, near.num_hashes) == (a.num_bits, a.num_hashes) and bits(a | near) == before
     for different in (cls(3000, 2.0**-7, seed=6), cls(2000, 2.0**-8, seed=6), cls(2000, 2.0**-7, seed=7)):
         for attempt in (lambda d=different: a | d, lambda d=different: a & d, lambda d=different: d | a):
-            with pytest.raises(ValueError, match=r"^the filters differ in size, number of hashes or seed") as caught:
+            with pytest.raises(ValueError, match=r"^RBF_E_MISMATCH: the filters differ in size, number of "
+                                                 r"hashes or seed") as caught:
                 attempt()
             assert type(caught.value) is ValueError
         for in_place in (operator.ior, operator.iand):
-            with pytest.raises(ValueError, match=r"^the filters differ"):
+            with pytest.raises(ValueError, match=r"^RBF_E_MISMATCH: the filters differ"):
                 in_place(a, different)
     for stranger in (other_class(2000, 2.0**-7, seed=6), CountingBloomFilter(2000, 2.0**-7, seed=6),
                      ScalableBloomFilter(2000, 2.0**-7, seed=6), {1, 2}, 5, None, b"bytes"):
@@ -105,17 +107,18 @@ def test_filters_that_cannot_be_combined_are_refused_and_nothing_changes(cls, tm
     for name, change in (("|=", lambda: concurrent.__ior__(a)), ("&=", lambda: concurrent.__iand__(a))):
         with pytest.raises(ValueError) as caught:
             change()
-        assert str(caught.value) == f"{name} is not available on a concurrent filter"
+        assert str(caught.value) == f"RBF_E_MODE: {name} is not available on a concurrent filter"
+        assert type(caught.value) is FilterStateError and caught.value.status == "RBF_E_MODE"
     cls.create(tmp_path / "f.rbf", 2000, 2.0**-7, seed=6).close()
     reader = cls.open(tmp_path / "f.rbf", readonly=True)
     for change in (lambda: reader.__ior__(a), lambda: reader.__iand__(a)):
-        with pytest.raises(ReadOnlyError, match=r"^filter is read-only$"):
+        with pytest.raises(ReadOnlyError, match=r"^RBF_E_READONLY: filter is read-only$"):
             change()
     assert bits(reader) == bytes(len(before)) and bits(a) == before and bits(concurrent) == before
     closed = filled(cls, range(100))
     closed.close()
     for attempt in (lambda: a | closed, lambda: closed | a, lambda: a & closed, lambda: a.__ior__(closed),
                     lambda: closed.__iand__(a)):
-        with pytest.raises(ValueError, match=r"^filter is closed$"):
+        with pytest.raises(ValueError, match=r"^RBF_E_CLOSED: filter is closed$"):
             attempt()
     assert bits(a) == before

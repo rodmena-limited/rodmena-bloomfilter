@@ -120,5 +120,5 @@ def test_statistics_of_a_closed_filter_are_refused_and_of_a_file_are_those_of_it
     for g in (f, reader, heap, CountingBloomFilter(10), ScalableBloomFilter(10)):
         g.close()
         for call in (lambda g=g: g.fill_ratio, g.estimate_count, g.estimated_fpr):
-            with pytest.raises(ValueError, match=r"^filter is closed$"):
+            with pytest.raises(ValueError, match=r"^RBF_E_CLOSED: filter is closed$"):
                 call()

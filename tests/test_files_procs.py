@@ -189,7 +189,8 @@ def test_a_forked_child_cannot_use_the_handle_and_cannot_disturb_the_parent(cls,
                 try:
                     call()
                 except ValueError as e:
-                    refused += str(e) == "a file-backed filter cannot be used in a forked child; open the file again"
+                    refused += str(e) == ("RBF_E_FORKED: a file-backed filter cannot be used in a forked child; "
+                                          "open the file again")
             report = [refused == len(calls), f.closed is True, f.close() is None, f.capacity == 10_000,
                       heap.count_fixed(ints(0, 3000), 8, domain="int") == 3000, heap.add("child") is True,
                       locked(cls, path),           # the parent still holds the file

@@ -78,7 +78,7 @@ def test_sizes_worked_by_hand_and_the_arguments_of_the_class():
                        (lambda: CountingBloomFilter(10.0), TypeError), (lambda: CountingBloomFilter(10, 1), TypeError)):
         with pytest.raises(error):
             bad()
-    with pytest.raises(ValueError, match=r"^fpr must be between 2\*\*-30 and 0\.5$"):
+    with pytest.raises(ValueError, match=r"^RBF_E_FPR: fpr must be between 2\*\*-30 and 0\.5$"):
         CountingBloomFilter(10, 0.6)
 
 
@@ -162,7 +162,7 @@ def test_all_key_kinds_and_the_batch_methods_work_on_counters():
     assert f.clear() is None and payload(f) == bytes(f.size_in_bytes)
     f.close()
     for call in (lambda: f.remove(1), lambda: f.add(1), lambda: 1 in f):
-        with pytest.raises(ValueError, match=r"^filter is closed$"):
+        with pytest.raises(ValueError, match=r"^RBF_E_CLOSED: filter is closed$"):
             call()
 
 
@@ -350,19 +350,20 @@ def test_snapshots_round_trip_and_the_classes_refuse_each_other(tmp_path):
         assert (back.capacity, back.seed, back.num_bits, back.num_hashes) == (1000, SEED, 9632, 7)
         assert back.remove("key-100") is True and back.to_bytes() != data      # a heap filter of its own
     for other in (BloomFilter, BlockedBloomFilter):
-        with pytest.raises(ValueError, match=r"^this snapshot holds a CountingBloomFilter; load it with "
+        with pytest.raises(ValueError, match=r"^RBF_E_KIND: this snapshot holds a CountingBloomFilter; load it with "
                                              r"CountingBloomFilter\.from_bytes\(\)$") as caught:
             other.from_bytes(data)
         assert type(caught.value) is ValueError
-        with pytest.raises(ValueError, match=r"^this snapshot holds a CountingBloomFilter; load it with "
+        with pytest.raises(ValueError, match=r"^RBF_E_KIND: this snapshot holds a CountingBloomFilter; load it with "
                                              r"CountingBloomFilter\.load\(\)$"):
             other.load(tmp_path / "snap")
         name = other.__name__
-        with pytest.raises(ValueError, match=rf"^this snapshot holds a {name}; load it with {name}\.from_bytes\(\)$"):
+        with pytest.raises(ValueError,
+                           match=rf"^RBF_E_KIND: this snapshot holds a {name}; load it with {name}\.from_bytes\(\)$"):
             CountingBloomFilter.from_bytes(other(1000, 0.01).to_bytes())
     flipped = bytearray(data)
     flipped[700] ^= 0x10                                   # one count of one counter
-    with pytest.raises(CorruptFilterError, match=r"^payload checksum mismatch$"):
+    with pytest.raises(CorruptFilterError, match=r"^RBF_E_PAYLOAD: payload checksum mismatch$"):
         CountingBloomFilter.from_bytes(bytes(flipped))
 
 
@@ -378,7 +379,7 @@ def test_a_file_backed_counting_filter_has_one_writer_and_keeps_its_counts(tmp_p
     reader = CountingBloomFilter.open(path, readonly=True)             # a reader never waits
     assert reader.readonly is True and 499 in reader and 5 not in reader
     for change in (lambda: reader.remove(499), lambda: reader.add(1), reader.clear):
-        with pytest.raises(ReadOnlyError, match=r"^filter is read-only$"):
+        with pytest.raises(ReadOnlyError, match=r"^RBF_E_READONLY: filter is read-only$"):
             change()
     assert f.flush() is None
     f.close()
@@ -391,10 +392,11 @@ def test_a_file_backed_counting_filter_has_one_writer_and_keeps_its_counts(tmp_p
     assert again.remove(499) is True and 499 not in again and again.remove(499) is False
     again.close()
     for other in (BloomFilter, BlockedBloomFilter):
-        with pytest.raises(ValueError, match=r"^this file holds a CountingBloomFilter; open it with "
+        with pytest.raises(ValueError, match=r"^RBF_E_KIND: this file holds a CountingBloomFilter; open it with "
                                              r"CountingBloomFilter\.open\(\)$"):
             other.open(path)
     BloomFilter.create(tmp_path / "classic", 1000).close()
-    with pytest.raises(ValueError, match=r"^this file holds a BloomFilter; open it with BloomFilter\.open\(\)$"):
+    with pytest.raises(ValueError,
+                       match=r"^RBF_E_KIND: this file holds a BloomFilter; open it with BloomFilter\.open\(\)$"):
         CountingBloomFilter.open(tmp_path / "classic")
     assert filekit.unlocked(path) and filekit.unlocked(tmp_path / "classic")

@@ -46,7 +46,7 @@ def test_save_writes_the_snapshot_and_load_returns_an_equal_heap_filter(cls, tmp
     assert cls.load(str(path), concurrent=True).concurrent is True
     assert cls.load(os.fsencode(path)).count_fixed(ints(0, 20_000), 8, domain="int") == 20_000
     assert filekit.open_fds() == fds
-    with pytest.raises(TypeError, match=r"^concurrent must be a bool, not int$"):
+    with pytest.raises(TypeError, match=r"^RBF_E_TYPE: concurrent must be a bool, not int$"):
         cls.load(path, concurrent=1)
     with pytest.raises(TypeError):
         cls.load(path, True)
@@ -68,7 +68,7 @@ def test_save_replaces_whatever_is_at_the_path_and_refuses_what_it_cannot_write(
         f.save(tmp_path / "no-such-dir" / "s")
     assert caught.value.filename == str(tmp_path / "no-such-dir" / "s")
     f.close()
-    with pytest.raises(ValueError, match=r"^filter is closed$"):
+    with pytest.raises(ValueError, match=r"^RBF_E_CLOSED: filter is closed$"):
         f.save(tmp_path / "closed")
     assert os.listdir(tmp_path) == ["s.rbf"]
 
@@ -83,7 +83,7 @@ def test_a_file_backed_filter_saves_anywhere_but_onto_its_own_file(cls, tmp_path
     os.symlink(live, link)
     before = filekit.read(live)
     for target in (live, alias, link):                  # the same file, by any of its names
-        with pytest.raises(ValueError, match=r"^save\(\) would replace the file this filter lives in$"):
+        with pytest.raises(ValueError, match=r"^RBF_E_OWNFILE: save\(\) would replace the file this filter lives in$"):
             f.save(target)
     assert filekit.read(live) == before and sorted(os.listdir(tmp_path)) == ["hard-link", "live.rbf", "symlink"]
     assert f.add("still usable") is True
@@ -115,23 +115,26 @@ def test_load_rejects_what_from_bytes_rejects_and_live_files(cls, tmp_path):
             cls.from_bytes(content)
 
     for content in (b"", data[:127]):
-        refused(content, CorruptFilterError, r"^snapshot is shorter than a header$")
+        refused(content, CorruptFilterError, r"^RBF_E_SHORT: snapshot is shorter than a header$")
     for content in (data[:128], data[:-1], data + b"\0", data[:-8]):
-        refused(content, CorruptFilterError, r"^snapshot is truncated or has extra bytes$")
-    refused(b"X" + data[1:], CorruptFilterError, r"^not a rodmena_bloomfilter snapshot \(bad magic\)$")
+        refused(content, CorruptFilterError, r"^RBF_E_LENGTH: snapshot is truncated or has extra bytes$")
+    refused(b"X" + data[1:], CorruptFilterError, r"^RBF_E_MAGIC: not a rodmena_bloomfilter snapshot \(bad magic\)$")
     for bit in range(64, len(data) * 8, 997):
         flipped = bytearray(data)
         flipped[bit // 8] ^= 1 << (bit % 8)
         refused(bytes(flipped), CorruptFilterError,
-                r"^header checksum mismatch$" if bit < 1024 else r"^payload checksum mismatch$")
+                r"^RBF_E_CHECKSUM: header checksum mismatch$" if bit < 1024
+                else r"^RBF_E_PAYLOAD: payload checksum mismatch$")
     name = OTHER[cls].__name__
     refused(OTHER[cls](700, 2.0**-10).to_bytes(), ValueError,
-            rf"^this snapshot holds a {name}; load it with {name}\.(load|from_bytes)\(\)$")
+            rf"^RBF_E_KIND: this snapshot holds a {name}; load it with {name}\.(load|from_bytes)\(\)$")
     if HOOKS:
         assert _ext._t_sys_calls("alloc") == 1          # the other class's filter above, and nothing else:
         assert _ext._t_sys_max_alloc() <= 2048          # no rejected file made load() ask for payload memory
     cls.create(tmp_path / "live", 700, 2.0**-10).close()
-    with pytest.raises(ValueError, match=r"^this file is a live filter file, not a snapshot; open it with open\(\)$"):
+    with pytest.raises(ValueError,
+                       match=r"^RBF_E_FILETYPE: this file is a live filter file, not a snapshot; "
+                             r"open it with open\(\)$"):
         cls.load(tmp_path / "live")
     with pytest.raises(FileNotFoundError):
         cls.load(tmp_path / "missing")
@@ -147,7 +150,8 @@ def test_a_sealed_later_format_version_is_reported_as_such(tmp_path):
     struct.pack_into("<H", raw, 8, 3)
     struct.pack_into("<Q", raw, 120, xxhash.xxh3_64_intdigest(bytes(raw[:120]), seed=0))
     (tmp_path / "v3").write_bytes(raw)
-    with pytest.raises(ValueError, match=r"^format version 3 is not supported by this release$") as caught:
+    with pytest.raises(ValueError,
+                       match=r"^RBF_E_VERSION: format version 3 is not supported by this release$") as caught:
         BloomFilter.load(tmp_path / "v3")
     assert type(caught.value) is ValueError
 
