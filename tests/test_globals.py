@@ -67,7 +67,8 @@ def test_sections_that_are_read_only_after_loading_do_not_count():
 def test_the_dev_build_fails_the_gate_for_its_test_hooks():
     if not _ext.build_info()["testing"]:
         pytest.skip("NOT RUN: this is a release build; the dev build is the control")
-    names = {name for name, _, _ in check_globals.offenders(_ext.__file__)}
+    # clang keeps a small struct as one symbol per member, "rbf_fault_state.0" and so on
+    names = {name.split(".")[0] for name, _, _ in check_globals.offenders(_ext.__file__)}
     assert {"ext_pauses", "rbf_cpu_forced", "rbf_fault_state"} <= names
     # and nothing but test state: the classes, tables and exception types are not globals
     assert not [name for name in names if name.startswith(("ext_", "names")) and name != "ext_pauses"]
