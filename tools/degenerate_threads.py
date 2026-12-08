@@ -25,6 +25,7 @@ STAYS = "test_gil_cover.py::test_a_call_that_reads_more_than_the_filter_waits_fo
 PAUSED = ("test_gil_cover.py::test_a_bulk_add_that_waits_for_the_gil_at_a_pause_keeps_no_writer_waiting_for_"
           "the_mutex")
 SHARES = "test_gil_cover.py::test_a_bulk_add_goes_on_under_the_gil_once_another_thread_writes_to_the_filter"
+BESIDE = "test_gil_cover.py::test_a_bulk_add_that_was_called_back_keeps_the_gil_beside_a_second_bulk_add"
 LEAVES_AGAIN = ("test_gil_cover.py::test_a_bulk_add_that_was_called_back_leaves_the_gil_again_when_it_is_left_"
                 "alone")
 NO_MUTEX = ("#include <sched.h>\n#undef PyMutex_Lock\n#undef PyMutex_Unlock\n"
@@ -112,7 +113,7 @@ WITH_BOTH = {
         [f"{SHARES}[classic]", f"{SHARES}[blocked]"]),
     "a-bulk-add-called-back-gives-up-the-gil-for-the-mutex": (
         "ext/ext_object.c", "b->patience != 0 ? EXT_STAYS_QUIETLY : EXT_MAY_GO;", "EXT_MAY_GO;", 1,
-        [f"{SHARES}[classic]", f"{SHARES}[counting]"]),
+        [f"{BESIDE}[classic]", f"{BESIDE}[blocked]", f"{BESIDE}[counting]"]),
     "a-bulk-add-does-not-hear-a-knock": (
         "ext/ext_object.c", "!= b->heard) {", "!= b->heard && 0) {", 1,
         [f"{SHARES}[classic]", f"{SHARES}[counting]", f"{SHARES}[scalable]"]),
