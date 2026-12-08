@@ -60,6 +60,19 @@ def test_the_file_keeps_to_what_the_ci_takes_and_publishes_nothing():
     assert "      - tests/fuzz/corpus\n" in TEXT
 
 
+def test_the_sanitizer_target_finds_the_runtime_under_either_packaging():
+    # clang's shared ASan runtime is libclang_rt.asan.so in a directory per target (Fedora, RHEL)
+    # and libclang_rt.asan-x86_64.so in lib/linux (Debian, which the CI images are). Asked for a
+    # name it does not have, clang prints the name back, and a preload of that loads nothing:
+    # pipeline 8826 lost its sanitizer job to it.
+    recipe = MAKEFILE.split("\nsanitize:\n", 1)[1].split("\n\n", 1)[0]
+    assert "LD_PRELOAD=$$($(CC_CLANG) -print-file-name" not in recipe
+    assert "tools/asan_runtime.sh $(CC_CLANG)" in recipe and "no shared ASan runtime" in recipe
+    script = (ROOT / "tools" / "asan_runtime.sh").read_text()
+    assert "libclang_rt.asan.so" in script and 'libclang_rt.asan-$(uname -m).so' in script
+    assert "/*) echo" in script                     # only a path that clang resolved is taken
+
+
 def test_there_is_no_workflow_for_another_ci():
     assert not (ROOT / ".github" / "workflows").exists()
     assert sorted(path.name for path in (ROOT / ".rodmena").iterdir()) == ["ci.yml"]

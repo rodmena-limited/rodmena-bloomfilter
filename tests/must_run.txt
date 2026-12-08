@@ -22,6 +22,7 @@ wheel,dev tests/test_view.py::test_what_from_bytes_refuses_a_view_refuses_in_the
 dev       tests/test_view.py::test_a_header_rewritten_after_it_was_read_changes_nothing
 dev       tests/test_view.py::test_an_atomic_load_written_into_the_views_lookups_does_not_compile
 wheel,dev tests/test_fork.py::test_a_child_forked_while_other_threads_write_can_add_snapshot_and_close
+wheel,dev tests/test_fork.py::test_a_child_forked_while_a_scalable_filter_is_changed_gets_a_filter_that_its_keys_give
 wheel,dev tests/test_gate4.py::test_sixteen_threads_leave_the_bytes_one_thread_would
 wheel,dev tests/test_gate4.py::test_a_scalable_filter_under_sixteen_threads_holds_every_key_and_counts_every_add
 wheel,dev tests/test_gate4.py::test_sixteen_threads_get_from_shared_views_what_one_thread_gets
