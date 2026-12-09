@@ -82,3 +82,24 @@ def test_the_sanitizer_target_finds_the_runtime_under_either_packaging():
 def test_there_is_no_workflow_for_another_ci():
     assert not (ROOT / ".github" / "workflows").exists()
     assert sorted(path.name for path in (ROOT / ".rodmena").iterdir()) == ["ci.yml"]
+
+
+def test_a_step_of_the_tsan_build_that_fails_shows_the_end_of_its_log(tmp_path, capsys):
+    """The nightly job of 9 December ended with 'configure: exit 1 (see .../configure.log)', and the log
+    was in a container that no longer existed (pipeline 8954, job 44530)."""
+    import sys
+
+    import pytest
+    sys.path.insert(0, str(ROOT / "tools"))
+    import tsan_python
+    log = tmp_path / "configure.log"
+    noisy = ("for i in range(60): print('checking for thing', i)\n"
+             "print('configure: error: cannot run C compiled programs')\n")
+    with pytest.raises(SystemExit) as stopped:
+        tsan_python.sh([sys.executable, "-c", noisy + "raise SystemExit(77)"], tmp_path, log=log)
+    assert "exit 77" in str(stopped.value) and str(log) in str(stopped.value)
+    shown = capsys.readouterr().err.splitlines()
+    assert shown[-1] == "configure: error: cannot run C compiled programs"
+    assert len(shown) == 41 and shown[0] == f"the last 40 lines of {log}:" and "checking for thing 59" in shown
+    tsan_python.sh([sys.executable, "-c", noisy], tmp_path, log=log)         # a step that works says nothing
+    assert capsys.readouterr().err == "" and len(log.read_text().splitlines()) == 61
