@@ -6,13 +6,35 @@ it unchanged.
 
 # 1.1.0
 
-**State on 2026-12-08: built and checked, not uploaded.** The 17 files are on the build machine.
-PyPI has 1.0.0 only, and no tag `v1.1.0` exists. The upload waits for the owner's answer on the
-locking design, which is the first of the steps left for a person below.
+**State on 2026-12-09: released.** The 17 files are on PyPI
+(https://pypi.org/project/rodmena-bloomfilter/1.1.0/), uploaded on the owner's word, and the
+commit that records this is tagged `v1.1.0`. The files were built and checked on 8 December.
+What was checked after the upload is in the next section.
 
 The requirements this release answers are L1 to L22 in `SPECS/17-lake-kernel-contract.md`.
 Section 5 of that file has the full record of each work package, and this file has what
 concerns the released files.
+
+## After the upload
+
+- PyPI serves 17 files for 1.1.0, and the name, size and SHA-256 of each are those of the table
+  below (compared through PyPI's JSON API). `Requires-Python >=3.10`, no dependency,
+  Apache-2.0. The same comparison was run for 1.0.0 first, where it passes, and for 1.1.0
+  before the upload, where it failed with a 404.
+- All 17 files were downloaded from `files.pythonhosted.org` and hashed here: 17 of 17 have
+  the SHA-256 of the table.
+- Installed from the index with `pip --isolated --no-cache-dir --only-binary=:all:` into new
+  environments for CPython 3.10.22, 3.11.18, 3.12.16, 3.13.18, 3.14.10, 3.15.2 and
+  free-threaded 3.14.10 and 3.15.2. In each: the version and `WIRE_VERSION`; all four classes
+  through add, lookup, snapshot and `from_bytes`; a `FilterView` at an odd alignment; `add_var`;
+  a file-backed filter reopened read-only; `save` and `load`; the status of a closed filter's
+  exception. The golden, canonical and 1.0.0-compatibility tests then passed against the
+  installed copy, 81 of 81 on each.
+- The source distribution, built by pip on CPython 3.12.16 (`--no-binary`), and the musllinux
+  wheels for CPython 3.13 and free-threaded 3.14, installed from the index inside the
+  musllinux_1_2 image: the same script passed.
+- Not done: an install on any machine but the build machine; the other six musllinux wheels
+  from the index, whose files have the hashes of the ones tested before the upload.
 
 ## Artifacts
 
@@ -192,7 +214,6 @@ These are measurements on one laptop.
 - Nothing has run 1.1.0 in production. The classifier says "Beta".
 - **aarch64**: no wheels, nothing run there. Planned for 1.2.0 (ticket #19). macOS and FreeBSD
   likewise.
-- `pip install` of 1.1.0 from the index, until the files are uploaded.
 - The sanitizers on CPython 3.12, 3.14 and 3.15. They ran on 3.10, 3.11 and 3.13.
 - TSan cannot see a lost update, which the payload-equality tests of gate 4 look for, and
   clang's TSan does not instrument the AVX2 kernels.
@@ -209,17 +230,13 @@ These are measurements on one laptop.
 
 ## Steps left for a person
 
-1. **Say whether the locking design stands.** The plan promised a stop if a single `add` cost
-   more than 10 % over 1.0.0. The first design did (+26 %). The design in these files keeps the
-   medians within the bound, at +2.4 %, +6.1 % and +8.3 %. The upload, the tag and the report to
-   the kernel team follow that answer.
-2. The source distribution of 1.0.0 on PyPI holds six benchmark result files that name a
+1. The source distribution of 1.0.0 on PyPI holds six benchmark result files that name a
    directory of the build machine. The files of 1.1.0 do not. A file on PyPI cannot be changed,
    and yanking 1.0.0 is the owner's choice.
 
 ## Left on the build machine
 
-Git-ignored and safe to delete after the upload: `dist/`, `wheelhouse/`, `out/` (logs of every
+Git-ignored and safe to delete: `dist/`, `wheelhouse/`, `out/` (logs of every
 run named here, and the earlier builds of 1.1.0 under `out/w14/`),
 `build/`, `.venv`, `.venvs/`.
 
