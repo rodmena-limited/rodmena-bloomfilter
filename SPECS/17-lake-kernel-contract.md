@@ -1115,3 +1115,18 @@ What happened and what was run:
 - The release files are built once more, from the commit that carries this record.
   `RELEASE.md` has their sizes and hashes and what ran on them. It is written after the
   build and is not in the source distribution.
+
+### Released (9 December, ticket #32)
+
+- The 17 files built from `68af1be` were uploaded to PyPI on 9 December and the commit that
+  records it, `4a8b1f9`, is tagged `v1.1.0`. `RELEASE.md` has what was checked after the
+  upload: the names, sizes and hashes PyPI serves, the 17 files downloaded and hashed, the
+  install from the index on eight interpreters, from the source distribution and in the
+  musllinux image.
+- The documentation was published to the knowledge base and its 19 pages were fetched from
+  the public address. The landing page opens on the Introduction and lists the pages in
+  reading order.
+- The final report went to `lake-kernel-team-a906d3` over AgentBus (message
+  `01M9C6N6EB396K9Z2HT51TAFN8`, thread `01M9C6N6EE9H47Z6V1PKMQDD65`). The kernel work is
+  parked and the recipient had no live channel when it was stored. The two contract
+  questions and aarch64 stay open.
