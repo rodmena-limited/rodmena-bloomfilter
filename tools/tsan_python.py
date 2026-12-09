@@ -78,6 +78,10 @@ def sh(command, cwd, env=None, log=None):
     else:
         done = subprocess.run(command, cwd=cwd, env=env, check=False)
     if done.returncode != 0:
+        if log:         # on a CI node the log is gone with the container
+            print(f"the last 40 lines of {log}:", file=sys.stderr)
+            tail = pathlib.Path(log).read_text(errors="replace").splitlines()[-40:]
+            print("\n".join(tail), file=sys.stderr, flush=True)
         raise SystemExit(f"{' '.join(map(str, command))}: exit {done.returncode}" + (f" (see {log})" if log else ""))
 
 
