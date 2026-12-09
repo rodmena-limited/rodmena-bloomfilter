@@ -217,8 +217,10 @@ These are measurements on one laptop.
 - The sanitizers on CPython 3.12, 3.14 and 3.15. They ran on 3.10, 3.11 and 3.13.
 - TSan cannot see a lost update, which the payload-equality tests of gate 4 look for, and
   clang's TSan does not instrument the AVX2 kernels.
-- The nightly schedule of the house CI (an hour of fuzzing per harness and the suite under a
-  TSan CPython) has not run to its end there. Both ran on the build machine in the heavy round.
+- Gate 4 under a TSan CPython on the house CI. The first nightly run there, pipeline 8954 on
+  9 December after the upload, passed its hour of fuzzing per harness and failed in the other
+  job while configuring CPython itself, before any code of the library ran. Gate 4 under TSan
+  ran on the build machine in the heavy round.
 - The 4-to-64 doubling of a bulk add's patience when it is called back is not under test.
 - The kernel team's answers to the two contract questions (REQ-SYS-001 for the file API,
   REQ-SYS-009 for the lock). The release does not claim conformance with either.

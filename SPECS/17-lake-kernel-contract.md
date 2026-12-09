@@ -1130,3 +1130,11 @@ What happened and what was run:
   `01M9C6N6EB396K9Z2HT51TAFN8`, thread `01M9C6N6EE9H47Z6V1PKMQDD65`). The kernel work is
   parked and the recipient had no live channel when it was stored. The two contract
   questions and aarch64 stay open.
+- The first scheduled pipeline of the house CI, 8954, ran on 9 December after the release
+  (ticket #37). Its fuzzing job passed: 3600 s on each of the five harnesses under ASan and
+  UBSan, nothing reported, on `runflow-07-pl`. Its TSan job failed on `runflow-08-pl`
+  84 s into building the CPython it needs: `./configure --disable-gil
+  --with-thread-sanitizer` left with status 1 and its log went with the container. No code
+  of the library had run. The same build works on the build machine, where gate 4 under
+  TSan ran in the heavy round. `tools/tsan_python.py` now prints the last 40 lines of a
+  failed step's log, red first, and the cause will be read from the next scheduled run.
