@@ -52,7 +52,7 @@ def test_the_file_keeps_to_what_the_ci_takes_and_publishes_nothing():
     assert TEXT.count("containers.rodmena.co.uk/rodmena/ci-python:") == 7 and "rodmenalimited/" not in TEXT
     nightly = re.findall(r"^  ([\w-]+):\n    name: .+\n    image: .+\n    when: \{events: \[schedule\]\}", TEXT,
                          flags=re.MULTILINE)
-    assert nightly == ["fuzz-nightly", "tsan-nightly"] and 'cron: "30 1 * * *", branch: main' in TEXT
+    assert nightly == ["fuzz-nightly", "tsan-nightly"] and not re.search(r"^schedules:", TEXT, flags=re.MULTILINE)
     # A job without `when` runs on every event, the schedule too. The other five say when they run,
     # and `rerun` is among it, or a pipeline started by hand would skip them.
     by_push = re.findall(r"^  ([\w-]+):\n    name: .+\n    image: .+\n    when: \{events: \[(.+)\]\}", TEXT,

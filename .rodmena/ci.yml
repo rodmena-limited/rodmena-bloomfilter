@@ -13,7 +13,8 @@ version: 1
 # A job runs on the events its `when` names. Without one it would run on every event.
 # The run on the wheel prints the first lines of a failure and writes the whole output to
 # out/wheels/pytest-<abi>.log, which is kept when the job fails.
-# Each night on main: 3600 s of fuzzing per harness, and gate 4 under ThreadSanitizer (L11).
+# 3600 s of fuzzing per harness, and gate 4 under ThreadSanitizer (L11), have a job each that names
+# only `schedule`. There is no schedule since 27 December 2026, so run both by hand before a release.
 # The nightly corpus is stored as an artifact. A person commits it: a job has no write access.
 #
 # Not here: the wheels (podman on a release machine, RELEASE.md), the mutation and planted-defect
@@ -22,9 +23,6 @@ version: 1
 concurrency:
   group: "rodmena-bloomfilter-${{ ref }}"
   cancel_in_progress: true
-
-schedules:
-  - {cron: "30 1 * * *", branch: main}
 
 jobs:
   suite-312:
